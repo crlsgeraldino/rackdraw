@@ -1076,6 +1076,7 @@ function InsertTab() {
       <Group label="Pages">
         <Big icon="page" label="New Page" onClick={() => s.addPage(`Network ${n}`, 'network')} title="Add a network diagram page" />
         <Big icon="floorplan" label="Floor Plan" onClick={() => s.addPage(`Floor plan ${n}`, 'floorplan')} title="Add a floor plan page" />
+        <Big icon="logical" label="Logical Network" onClick={() => s.addPage('Logical network', 'logical')} title="Add a page that draws the client's networks (VLANs and subnets from the IP Plan, firewalls, zones) from its data, always up to date" />
       </Group>
       <Group label="Illustrations">
         <Big icon="picture" label="Picture" onClick={() => shapePicRef.current?.click()} title="A picture on the page: a logo, a photo of the rack, a screenshot (you can also paste with Ctrl+V or drag a file in)" />

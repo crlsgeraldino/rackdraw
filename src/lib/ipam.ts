@@ -18,6 +18,8 @@ export interface VlanDef {
   dhcpEnd?: string;
   /** Colour for cables on this VLAN (Design → Cables by VLAN). */
   color?: string;
+  /** Security zone on the logical page (lib/logicalView.ts ZONES); missing = guessed from the name. */
+  zone?: import('./logicalView').ZoneKind;
   notes?: string;
 }
 

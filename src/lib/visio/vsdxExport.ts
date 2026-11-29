@@ -14,7 +14,8 @@ import type { AppNode, CableData, Page, Project, StencilDef } from '../types';
 import { RD_SHAPE, writeVsdx, type VPage, type VPt, type VShape } from './vsdxWriter';
 import { cableText, edgeRole, roleLabel } from '../cableRole';
 import { drawingCables, isRackOnly } from '../rackOnly';
-import { drawsAsSymbol, symbolStencil } from '../logicalIcon';
+import { drawsAsSymbol, logicalKind, logicalSrc, symbolStencil } from '../logicalIcon';
+import { logicalModel, LV, zoneOf } from '../logicalView';
 
 /**
  * "Save as Visio drawing": shows each page in turn and turns what is drawn into Visio shapes — devices as pictures
@@ -158,6 +159,9 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
     };
     pg.nodes.filter((n) => !isRackOnly(n)).forEach((n) => grow(box(n.id))); // rack-only devices aren't drawn here
+    // A Logical network page's networks, zones and routers are drawn from the client's data, not stored as items.
+    const lvIds = pg.kind === 'logical' ? [...document.querySelectorAll<HTMLElement>('.react-flow__node[data-id^="lv:"]')].map((el) => el.dataset.id!) : [];
+    lvIds.forEach((id) => grow(box(id)));
     related(pg).forEach((x) => grow(estimate(x)));
     document.querySelectorAll('.react-flow__viewport .nc-infobox, .react-flow__viewport .nc-device-label').forEach((el) => grow(domBox(el)));
     const sheet = sheetSize(pg.setup ?? DEFAULT_SETUP);
@@ -409,6 +413,56 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       // Everything drawn for an item on a layer (picture, label, info box) goes on that Visio layer.
       const li = layerIdx(layer);
       if (li) [...front.slice(f0), ...texts.slice(t0)].forEach((v) => { v.layers = li; });
+    }
+
+    // Logical page: zone bands, network boxes (header + device list), the ISP side and routers, and their links.
+    if (lvIds.length) {
+      const lm = logicalModel(project, ctx.stencilOf);
+      const devs = new Map([...lm.internet, ...lm.routers].map((d) => [d.id, d]));
+      const nets = new Map(lm.subnets.map((x) => [x.key, x]));
+      const head = LV.header / PX_PER_IN;
+      for (const id of lvIds) {
+        const b = box(id);
+        if (!b || !b.w) continue;
+        const ib = ibox(b);
+        if (id.startsWith('lv:zone:')) {
+          const z = zoneOf(id.slice('lv:zone:'.length));
+          zones.push({ kind: 'rect', name: z.label, box: ib, fill: z.color, fillTransparency: 0.94, line: z.color, lineWeightPt: 1.5, rounding: 0.08,
+            text: { text: z.label.toUpperCase(), sizePt: 9, bold: true, color: z.color, align: 'left', valign: 'top', margin: 0.08 } });
+        } else if (id.startsWith('lv:net:')) {
+          const n = nets.get(id.slice('lv:net:'.length));
+          if (!n) continue;
+          const sub = [[n.cidr, n.gateway && `GW ${n.gateway}`].filter(Boolean).join(' · '), n.dhcp ? `DHCP ${n.dhcp}` : ''].filter(Boolean).join('\n');
+          const rows = n.members.slice(0, LV.maxRows).map((m) => `${m.name}${m.ip ? `   ${m.ip}` : ''}`);
+          if (n.members.length > LV.maxRows) rows.push(`+ ${n.members.length - LV.maxRows} more`);
+          front.push({ kind: 'rect', name: n.name, box: ib, fill: '#FFFFFF', line: n.color, lineWeightPt: 1, rounding: 0.05,
+            text: { text: rows.join('\n') || 'No devices with an IP here yet', sizePt: 8, align: 'left', valign: 'top', margin: 0.06, color: '#1F2937' } });
+          // The header band drawn over the box's top, its text in white.
+          texts.push({ kind: 'rect', name: `${n.name} header`, box: { ...ib, h: head }, fill: n.color, line: null,
+            text: { text: `${n.vlan ? `VLAN ${n.vlan} · ` : ''}${n.name}\n${sub}`, sizePt: 8, bold: true, color: '#FFFFFF', align: 'left', valign: 'top', margin: 0.06 } });
+          // Pushed after the body so it's on top of it; the device list starts below it.
+          front[front.length - 1] = { ...front[front.length - 1], text: { ...(front[front.length - 1] as { text: NonNullable<VShape['text']> }).text, margin: 0.06 }, box: { ...ib, y: ib.y + head - 0.02, h: ib.h - head + 0.02 } } as VShape;
+          front.push({ kind: 'rect', name: `${n.name} frame`, box: ib, fill: null, line: n.color, lineWeightPt: 1, rounding: 0.05 });
+        } else if (id.startsWith('lv:dev:')) {
+          const d = devs.get(id.slice('lv:dev:'.length));
+          const st = d ? ctx.stencilOf(d.stencilId) : undefined;
+          if (!d || !st) continue;
+          const src = st.style === 'icon' ? editableCopy(st).image! : logicalSrc(logicalKind(st));
+          const pic = { x: ib.x + ib.w / 2 - 0.34, y: ib.y, w: 0.68, h: 0.6 };
+          front.push({ kind: 'image', name: d.name, box: pic, media: await addMedia(`lv:${st.style === 'icon' ? st.id : logicalKind(st)}`, src, 136, 120) });
+          texts.push({ kind: 'rect', name: `${d.name} label`, box: { x: ib.x - 0.2, y: ib.y + 0.62, w: ib.w + 0.4, h: 0.36 }, fill: null, line: null,
+            text: { text: [d.name, d.ip].filter(Boolean).join('\n'), sizePt: 8, bold: true, align: 'center', valign: 'top', color: '#111827' } });
+        }
+      }
+      for (const el of document.querySelectorAll<SVGPathElement>('.react-flow__edge[data-id^="lv:"] path.react-flow__edge-path')) {
+        const total = el.getTotalLength();
+        const raw: VPt[] = [];
+        for (let t = 0; t <= total; t += 3) raw.push(el.getPointAtLength(t));
+        raw.push(el.getPointAtLength(total));
+        const stroke = el.style.stroke || getComputedStyle(el).stroke;
+        const hexOf = (c: string) => { const m = c.match(/\d+/g); return c.startsWith('#') ? c : m && m.length >= 3 ? `#${m.slice(0, 3).map((v) => Number(v).toString(16).padStart(2, '0')).join('')}` : '#334155'; };
+        cables.push({ kind: 'line', name: 'Link', points: simplify(raw, 0.6).map((q) => ({ x: X(q.x), y: Y(q.y) })), line: hexOf(stroke), lineWeightPt: 1.8 });
+      }
     }
 
     // Cables along their drawn path.

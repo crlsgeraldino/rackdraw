@@ -11,6 +11,15 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.12.0',
+    title: 'Logical network page and zones',
+    items: [
+      'Insert → Logical Network adds a page that draws the client\'s networks from its data: each VLAN with its subnet, gateway, DHCP range and devices, under the firewall and the Internet.',
+      'Networks are grouped into zones (DMZ, Servers, LAN, Voice, Management, IoT & cameras, Guest), guessed from the VLAN name or set in the IP Plan\'s new Zone column.',
+      'The page is never out of date: change an IP or a VLAN and it redraws. Drag things to arrange it; double-click a device to go to it.',
+    ],
+  },
+  {
     version: '1.11.0',
     title: 'Tidy Diagram and network icons',
     items: [

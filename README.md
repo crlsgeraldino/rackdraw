@@ -969,8 +969,21 @@ Switch to **Racks** (View → Racks) to draw rack elevations for the client.
     each circuit's own cost (one line per circuit instead of a generic "Internet circuit").
   - The PDF, Word report and CSV include the Lifecycle and Circuits tables. The Medium network template has sample
     circuits and dates (set relative to the day the client is created).
+- **Logical network page** (Insert → **Logical Network**): the client's networks rather than its cabling, the
+  Layer 3 view that finished network documentation pairs with the physical diagram. The page draws itself from the
+  client's data every time, so it is never out of date and nothing on it is counted twice:
+  - the Internet and the modem / ONT at the top, the firewalls and routers below, with a line down to each network
+    they are the gateway of;
+  - each VLAN / subnet from the IP Plan as a box: VLAN number and name, subnet, gateway and DHCP range, and the devices
+    in it with their IPs (by IP, or by the VLAN of the switch port or cable they're on, e.g. phones on a voice VLAN);
+  - the networks grouped into coloured **zones**: DMZ, Servers, LAN, Voice, Management, IoT & cameras, Guest,
+    Internet edge. A VLAN's zone is guessed from its name or set in the IP Plan's **Zone** column;
+  - with no IP Plan yet, each private /24 the devices' IPs fall in is drawn as a network.
+  Drag zones, networks and devices to arrange the page (one Ctrl+Z undoes a move); double-click a device to go to it
+  on its own page. Notes and shapes you add are ordinary items. Prints, PDFs and Save as Visio drawing include it.
 - **IP plan** (Data → **IP Plan**): the client's VLANs and subnets.
-  - Each VLAN: number, name, subnet (CIDR, e.g. `10.0.10.0/24`), gateway, DHCP range, a colour and notes. **Add VLANs
+  - Each VLAN: number, name, zone (for the Logical network page), subnet (CIDR, e.g. `10.0.10.0/24`), gateway, DHCP
+    range, a colour and notes. **Add VLANs
     used in the diagram** fills in the VLAN numbers already on cables and ports (1 Management, 10 Data, 20 Voice,
     30 Cameras… get their usual names).
   - How full each subnet is (static addresses used against the space outside the DHCP pool) and its **next free IP**.

@@ -6,13 +6,14 @@ import { deviceIps, ipPlanProblems, subnetUsage, undefinedVlans, vlanOfIp, vlans
 import { writeXlsx } from '@/lib/xlsx';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { csvOf } from '@/lib/csv';
+import { guessZone, ZONES, type ZoneKind } from '@/lib/logicalView';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 /** Usual names for the VLAN numbers MSPs use most, so "Add VLANs used in the diagram" starts with a sensible name. */
 const COMMON: Record<string, string> = { '1': 'Management', '10': 'Data', '20': 'Voice', '30': 'Cameras', '40': 'Guest Wi-Fi', '50': 'IoT', '99': 'Out-of-band' };
 
-const PLAN_HEADER = ['VLAN', 'Name', 'Subnet', 'Gateway', 'DHCP start', 'DHCP end', 'Static used', 'DHCP pool', 'Free', 'Next free IP', 'Notes'];
+const PLAN_HEADER = ['VLAN', 'Name', 'Zone', 'Subnet', 'Gateway', 'DHCP start', 'DHCP end', 'Static used', 'DHCP pool', 'Free', 'Next free IP', 'Notes'];
 const IP_HEADER = ['IP', 'Device', 'VLAN', 'Subnet', 'Check'];
 
 /** Data → IP Plan: the client's VLANs and subnets, how full they are, and every device IP checked against them. */
@@ -51,7 +52,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
   };
 
   const problemOf = (deviceId: string) => problems.filter((x) => x.deviceId === deviceId).map((x) => x.rule).join('; ');
-  const planRows = usage.map((u) => [u.vlan.vlan, u.vlan.name, u.vlan.subnet ?? '', u.vlan.gateway ?? '', u.vlan.dhcpStart ?? '', u.vlan.dhcpEnd ?? '', u.subnet ? u.used : '', u.subnet ? u.dhcp : '', u.subnet ? u.free : '', u.next ?? '', u.vlan.notes ?? '']);
+  const planRows = usage.map((u) => [u.vlan.vlan, u.vlan.name, ZONES.find((z) => z.id === guessZone(u.vlan))?.label ?? '', u.vlan.subnet ?? '', u.vlan.gateway ?? '', u.vlan.dhcpStart ?? '', u.vlan.dhcpEnd ?? '', u.subnet ? u.used : '', u.subnet ? u.dhcp : '', u.subnet ? u.free : '', u.next ?? '', u.vlan.notes ?? '']);
   const ipRows = ips.map((x) => { const v = vlanOfIp(x.ip, vlans); return [x.ip, x.device.data.name, v ? `${v.vlan} ${v.name}`.trim() : '', v?.subnet ?? '', problemOf(x.device.id)]; });
   const [header, rows] = tab === 'plan' ? [PLAN_HEADER, planRows] : [IP_HEADER, ipRows];
   const file = `${safeName(project.name)}-${tab === 'plan' ? 'ip-plan' : 'ip-addresses'}`;
@@ -106,11 +107,11 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
               {vlans.length ? (
                 <table className="w-full table-fixed text-sm">
                   <colgroup>
-                    <col className="w-16" /><col className="w-[15%]" /><col className="w-[14%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col /><col className="w-[10%]" /><col className="w-7" />
+                    <col className="w-16" /><col className="w-[13%]" /><col className="w-[10%]" /><col className="w-[13%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col /><col className="w-[10%]" /><col className="w-7" />
                   </colgroup>
                   <thead>
                     <tr className="border-b border-gray-300 text-left text-xs text-gray-500">
-                      <th className="py-1 font-medium">VLAN</th><th className="py-1 font-medium">Name</th><th className="py-1 font-medium">Subnet</th><th className="py-1 font-medium">Gateway</th>
+                      <th className="py-1 font-medium">VLAN</th><th className="py-1 font-medium">Name</th><th className="py-1 font-medium" title="Security zone on the Logical network page (Insert → Logical Network)">Zone</th><th className="py-1 font-medium">Subnet</th><th className="py-1 font-medium">Gateway</th>
                       <th className="py-1 font-medium">DHCP start</th><th className="py-1 font-medium">DHCP end</th><th className="py-1 font-medium">Use</th><th className="py-1 font-medium">Next free</th><th className="w-6" />
                     </tr>
                   </thead>
@@ -123,6 +124,17 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
                         <tr key={v.id} className="border-b border-gray-100 align-middle">
                           <td className="py-1 pr-1">{input(v, 'vlan', 'VLAN')}</td>
                           <td className="py-1 pr-1">{input(v, 'name', 'Name', false)}</td>
+                          <td className="py-1 pr-1">
+                            <select
+                              className="w-full rounded border border-transparent bg-transparent px-0.5 py-0.5 text-sm hover:border-slate-300 focus:border-blue-500"
+                              aria-label={`Zone for VLAN ${v.vlan}`}
+                              title={v.zone ? undefined : 'Guessed from the name; pick one to set it'}
+                              value={guessZone(v)}
+                              onChange={(e) => { snapshot(); change(v.id, { zone: e.target.value as ZoneKind }); }}
+                            >
+                              {ZONES.map((z) => <option key={z.id} value={z.id}>{z.label}{!v.zone && z.id === guessZone(v) ? ' (auto)' : ''}</option>)}
+                            </select>
+                          </td>
                           <td className="py-1 pr-1">
                             {input(v, 'subnet', '10.0.10.0/24')}
                             {v.subnet && !u.subnet && <span className="px-1 text-[10px] text-red-600">Not a subnet (use CIDR, e.g. 10.0.10.0/24)</span>}
