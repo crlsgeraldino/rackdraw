@@ -1,5 +1,6 @@
 'use client';
 
+import { linkSpeed, parseSpeed, SPEEDS } from '@/lib/redundancy';
 import { openChangeLog, openPortMap } from '@/lib/events';
 import { changeTime, deviceHistory } from '@/lib/changeLog';
 import { isAccessPoint } from '@/lib/wifi';
@@ -867,6 +868,24 @@ function CableLength({ id, data }: { id: string; data: CableData }) {
   );
 }
 
+/** The link's speed: set here, or worked out from its ports ("Automatic (10G)"); faster links are drawn heavier. */
+function CableSpeed({ edge }: { edge: CableEdge }) {
+  const page = useCurrentPage();
+  const update = useDiagram((s) => s.updateEdgeData);
+  const snapshot = useDiagram((s) => s.snapshot);
+  const data = (edge.data ?? { cable: 'Cat6' }) as CableData;
+  const auto = linkSpeed({ ...edge, data: { ...data, speed: undefined } }, new Map(page.nodes.map((n) => [n.id, n])), getStencilNow);
+  return (
+    <label className="mb-2 block">
+      <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Speed <span className="font-normal text-gray-400">(line weight)</span></span>
+      <select className="w-full rounded border border-gray-300 px-1.5 py-1 text-sm" value={parseSpeed(data.speed) ?? ''} onChange={(e) => { snapshot(); update(edge.id, { speed: e.target.value || undefined }); }}>
+        <option value="">{auto ? `Automatic (${auto}, from its ports)` : 'Not known'}</option>
+        {SPEEDS.map((v) => <option key={v} value={v}>{v === '100M' ? '100 Mb/s' : `${v.replace('G', '')} Gb/s`}</option>)}
+      </select>
+    </label>
+  );
+}
+
 function CableProps({ edge }: { edge: CableEdge }) {
   const id = edge.id;
   const data = (edge.data ?? { cable: 'Cat6' }) as CableData;
@@ -894,6 +913,7 @@ function CableProps({ edge }: { edge: CableEdge }) {
       <Field label="Label" value={data.label} onChange={(v) => update(id, { label: v })} />
       <CableFunction edges={[edge]} />
       <CableLength id={id} data={data} />
+      <CableSpeed edge={edge} />
       <Field label="VLAN(s)" value={data.vlan} onChange={(v) => update(id, { vlan: v })} mono list={VLAN_LIST} />
       <VlanOptions />
       <div className="flex gap-2">

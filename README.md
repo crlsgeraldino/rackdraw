@@ -55,6 +55,15 @@ and keyboard shortcuts. After each update a **What's new** window lists what cha
   Tick "Port names at the ends" to write the port each cable plugs into at each end ("X1", "24", "Gi1/0/5"). Where
   cables leave a device side by side (down from a switch, into a server), the names are written along the cable so
   they don't overlap. Save as Visio drawing includes them.
+- **Link speed**: each cable's **Speed** (100 Mb/s to 100 Gb/s) is set in its properties, or worked out from its ports:
+  a speed written on the port, or the port's name (SFP+ is 10G, SFP28 25G, QSFP 40G, QSFP28 100G). Faster links are
+  drawn heavier, and the legend lists the speeds on the page.
+- **Redundancy**: firewalls in an HA pair, stacked switches and clustered servers get a dashed outline with its name,
+  found from the cable joining them (its ports or label say HA, sync, stack, vPC, MLAG, peer link…) or marked by hand
+  (select them → Home → Arrange → **Redundancy**). Two or more data cables between the same two devices (management
+  and console ports aside) are a **link bundle**: the classic oval across them, "LAG 2× 10G". Tidy Diagram puts each
+  pair or stack side by side. Design → Data Colours → **Redundancy** shows or hides them; PDFs and Visio drawings
+  include them.
 - **Legend** (Design → Data Colours → Legend, on by default): built from what is on each page: the cable types used
   (with their colours, thickness and dashes), or the VLANs when cables are coloured by VLAN; device colours in use;
   planned equipment; and on a Logical network page its zones and link kinds. Shown on the canvas, and on PDF and

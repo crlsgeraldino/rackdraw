@@ -11,6 +11,16 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.14.0',
+    title: 'Link speed, HA pairs, stacks and LAGs',
+    items: [
+      'Faster links are drawn heavier: set a cable\'s Speed, or let RackDraw read it from its ports (SFP+ is 10G, SFP28 25G, QSFP 40G).',
+      'HA firewall pairs, switch stacks and server clusters get a dashed outline with their name: found from the cable joining them, or marked in Home → Arrange → Redundancy.',
+      'Two or more cables between the same two devices are marked as a link bundle (LAG) with an oval across them.',
+      'Tidy Diagram keeps each pair or stack side by side; the legend explains speeds, outlines and bundles.',
+    ],
+  },
+  {
     version: '1.13.0',
     title: 'Finished pages: legend, title block, port names',
     items: [

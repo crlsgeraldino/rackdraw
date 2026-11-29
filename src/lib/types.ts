@@ -536,8 +536,10 @@ export interface CableData extends Record<string, unknown>, TextLook {
   showLength?: boolean;
   /** Where the cable's text sits along it, 0 (source) … 1 (target); missing = the middle. */
   labelAt?: number;
-  /** Line weight chosen for this cable (px); missing = by cable type. */
+  /** Line weight chosen for this cable (px); missing = by its speed when known, else by cable type. */
   weight?: number;
+  /** Link speed ("1G", "10G"…); missing = worked out from its ports (lib/redundancy.ts). Faster links draw heavier. */
+  speed?: string;
   /** What the cable is for (WAN uplink, uplink, access…); missing = worked out from its ends; 'none' = none. */
   role?: import('./cableRole').CableRole | 'none';
   /** The text this cable shows; missing = the client's setting (Design → Cable Text). */
@@ -588,6 +590,8 @@ export interface DisplaySettings {
   cableTag?: import('./cableRole').CableTag;
   /** Design → Cable Text: the port each cable plugs into, written at each end ("X1", "24"). */
   cablePorts?: boolean;
+  /** HA pairs / stacks outlined and link bundles (LAG) marked on network pages; missing = on (lib/redundancy.ts). */
+  showRedundancy?: boolean;
   /** Design → Backgrounds: the drawing page's colour; missing = white. */
   pageColor?: string;
   /** Design → Borders & Titles: a border design round the page, most with the page name, client, date and page number. */
@@ -724,6 +728,8 @@ export interface Page {
   look?: 'icons';
   /** Logical page: where its networks, zones and devices were dragged to (by key, e.g. "lv:net:<vlan id>"). */
   lvLayout?: Record<string, { x: number; y: number }>;
+  /** HA pairs, stacks and clusters marked by hand (Home → Arrange → Redundancy); more are found from their cables. */
+  redundancy?: import('./redundancy').RedundancyGroup[];
 }
 
 export interface Project {

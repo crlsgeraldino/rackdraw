@@ -7,13 +7,17 @@ import { displayColors } from './display';
 import { DEFAULT_DISPLAY } from './display';
 import { drawingCables } from './rackOnly';
 import { logicalModel, zoneOf } from './logicalView';
+import { GROUP_LABEL, linkBundles, linkSpeed, redundancyGroups, SPEED_WIDTH, SPEEDS, type LinkSpeed } from './redundancy';
 import { CABLE_STYLES, type CableType, type DeviceNode, type Page, type Project, type StencilDef } from './types';
 
 export interface LegendItem {
   label: string;
   color: string;
-  /** How the swatch is drawn: a line (cables, links), a filled square (colours), a dashed outline (planned). */
-  kind: 'line' | 'swatch' | 'outline';
+  /**
+   * How the swatch is drawn: a line (cables, links), a filled square (colours), a dashed outline (planned), a dashed
+   * rounded box (HA pair / stack), or an oval across lines (link bundle).
+   */
+  kind: 'line' | 'swatch' | 'outline' | 'group' | 'ring';
   dash?: string;
   width?: number;
 }
@@ -56,6 +60,17 @@ export function pageLegend(p: Project, page: Page, stencil: (id: string) => Sten
         .map((t) => ({ label: t === 'Line' ? 'Line (not a cable)' : t, color: CABLE_STYLES[t].color, kind: 'line' as const, dash: CABLE_STYLES[t].dash, width: CABLE_STYLES[t].width }));
       if (items.length) groups.push({ title: 'Cables', items });
     }
+  }
+  // Line weight by link speed, for the speeds on this page.
+  const byId = new Map(page.nodes.map((n) => [n.id, n]));
+  const speeds = new Set(edges.map((e) => linkSpeed(e, byId, stencil)).filter((x): x is LinkSpeed => !!x));
+  if (speeds.size) groups.push({ title: 'Speed', items: SPEEDS.filter((v) => speeds.has(v)).map((v) => ({ label: v === '100M' ? '100 Mb/s' : `${v.replace('G', '')} Gb/s`, color: '#374151', kind: 'line' as const, width: SPEED_WIDTH[v] })) });
+  // HA pairs / stacks and link bundles, when shown and present.
+  if (s.showRedundancy !== false) {
+    const rg = redundancyGroups(page.nodes, edges, stencil, page.redundancy);
+    const items: LegendItem[] = [...new Set(rg.map((g) => g.kind))].map((k) => ({ label: `${GROUP_LABEL[k]} (works as one)`, color: '#475569', kind: 'group' as const }));
+    if (linkBundles(page.nodes, edges, stencil).length) items.push({ label: 'Link bundle (LAG)', color: '#111827', kind: 'ring' });
+    if (items.length) groups.push({ title: 'Redundancy', items });
   }
   // Planned equipment is drawn with a dashed outline (when devices aren't already coloured by status).
   if (s.deviceColor !== 'status' && devices.some((n) => n.data.status === 'planned')) {

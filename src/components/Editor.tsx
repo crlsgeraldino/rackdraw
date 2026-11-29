@@ -49,6 +49,7 @@ import { ContextMenu, editStencil, type MenuTarget } from './ContextMenu';
 import { FindBar } from './FindBar';
 import { nodeTypes } from './nodes';
 import { logicalNodeTypes, useLogicalView } from './LogicalNodes';
+import { RedundancyOverlay } from './RedundancyOverlay';
 import { pageOf } from '@/lib/project';
 import type { NodeChange, NodeChangeset } from '@xyflow/react';
 
@@ -520,6 +521,7 @@ function Canvas() {
         <GuidesLayer />
         {!presenting && <AutoConnectArrows />}
         <Panel position="top-left"><Legend /></Panel>
+        <RedundancyOverlay />
         {minimap && <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'zone' || n.type === 'backdrop' || n.type === 'measure' ? 'transparent' : n.type === 'note' ? '#fde68a' : '#374151')} />}
       </ReactFlow>
       {!presenting && <DrawOverlay />}
