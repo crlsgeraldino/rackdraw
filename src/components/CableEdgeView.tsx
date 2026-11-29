@@ -192,9 +192,19 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
     const m = measurePath(path);
     const len = m.getTotalLength();
     if (!Number.isFinite(len) || len < 1) return null;
-    const off = Math.min(22, len / 4);
-    const a = m.getPointAtLength(off), b = m.getPointAtLength(len - off);
-    return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } };
+    // Where a cable leaves its device vertically (cables side by side under a switch or above a server), the port
+    // name is written along the cable so neighbours' names don't sit on top of each other; it starts just clear of
+    // the device. Elsewhere it sits a little way along the cable, level.
+    const at = (name: string, fromStart: boolean) => {
+      const textLen = name.length * 4.9 + 4;
+      const probeAt = (d: number) => m.getPointAtLength(fromStart ? d : len - d);
+      const p0 = probeAt(2), p1 = probeAt(Math.min(len / 2, 10));
+      const vertical = Math.abs(p1.y - p0.y) > Math.abs(p1.x - p0.x);
+      const d = Math.min(len / 2.2, vertical ? 5 + textLen / 2 : Math.min(22, len / 4));
+      const pt = probeAt(d);
+      return { x: pt.x, y: pt.y, vertical };
+    };
+    return { a: at(portA, true), b: at(portB, false) };
   }, [path, portA, portB]);
 
   return (
@@ -244,7 +254,7 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
               key={i}
               data-edge-label={id}
               className="nodrag nopan pointer-events-none absolute whitespace-nowrap rounded-sm border bg-white px-0.5 font-mono text-[8px] leading-tight"
-              style={{ transform: `translate(-50%, -50%) translate(${pt.x}px, ${pt.y}px)`, borderColor: style.color, color: '#374151' }}
+              style={{ transform: `translate(-50%, -50%) translate(${pt.x}px, ${pt.y}px)${pt.vertical ? ' rotate(-90deg)' : ''}`, borderColor: style.color, color: '#374151' }}
             >
               {name}
             </div>

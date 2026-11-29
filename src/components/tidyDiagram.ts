@@ -19,8 +19,13 @@ const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()
  */
 export function useTidyDiagram() {
   const rf = useReactFlow<AppNode>();
-  return async (o: TidyOptions & { icons: boolean }): Promise<string> => {
+  return async (o: TidyOptions & { icons: boolean; finish?: boolean }): Promise<string> => {
     const s = useDiagram.getState();
+    // Finish the page: what a finished sheet carries (client settings, kept if the layout is undone).
+    if (o.finish) {
+      if (!s.projects[s.currentId].titleBlock?.show) s.updateTitleBlock({ show: true });
+      s.setDisplay({ showLegend: true, cablePorts: true });
+    }
     const page0 = activePage(s.projects[s.currentId]);
     const prep = tidyPrepare(page0, getStencil, o, o.icons);
     s.editPage((pg) => ({ ...pg, nodes: prep.nodes, edges: prep.edges, look: o.icons ? 'icons' : undefined }));

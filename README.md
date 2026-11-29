@@ -52,7 +52,13 @@ and keyboard shortcuts. After each update a **What's new** window lists what cha
   (or chosen in Shape Data). Design -> Cable Text shows the function, the cable type or both on every cable
   ("WAN uplink · Cat6", "Uplink · DAC"); a cable can have its own. The function is in the Connections tables and
   Visio Shape Data.
-  Tick "Port names at the ends" to write the port each cable plugs into at each end ("X1", "24", "Gi1/0/5").
+  Tick "Port names at the ends" to write the port each cable plugs into at each end ("X1", "24", "Gi1/0/5"). Where
+  cables leave a device side by side (down from a switch, into a server), the names are written along the cable so
+  they don't overlap. Save as Visio drawing includes them.
+- **Legend** (Design → Data Colours → Legend, on by default): built from what is on each page: the cable types used
+  (with their colours, thickness and dashes), or the VLANs when cables are coloured by VLAN; device colours in use;
+  planned equipment; and on a Logical network page its zones and link kinds. Shown on the canvas, and on PDF and
+  Visio drawings.
 - **Replacement budget**: when each piece of equipment is due for replacement (its End of life, else purchase date
   plus a typical service life for its kind, else warranty end) and what that costs per year for the next 5 years plus
   anything overdue, from the same price book as the Bill of Materials; circuits as a yearly cost (Data → Lifecycle →
@@ -796,8 +802,11 @@ Each client project has **pages**, shown as tabs under the canvas (like Visio):
   and bottom of every printed and PDF sheet, with codes for page number, number of pages, date, client, site, sheet
   title and author. Without one, sheets show "Page n of m".
 
-- In the right panel (with nothing selected), turn on the **Title block** and fill in *Prepared by* (your company),
-  *Drawn by*, *Revision* and *Date* (empty = the day you print). Client and site come from the client details.
+- The **Title block** is on for new clients (turn it off or on in the right panel with nothing selected, or Design →
+  Title Block). Fill in *Prepared by* (your company), *Drawn by*, *Revision* and *Date* (empty = the day you print).
+  Client and site come from the client details. It is drawn along the bottom of the page while you work, so you see
+  the finished sheet, and Save as Visio drawing includes it. **Tidy Diagram → Finish the page** turns on the title
+  block, the legend and the port names at cable ends in one go.
 - The **PDF report** and **Print** then put the title block along the bottom of every sheet, with the drawing name
   and *page X of Y*.
 - **Export ▾ → Print…** (Ctrl+P) picks the paper (Letter, Legal, Tabloid, A4, A3) and orientation, and which

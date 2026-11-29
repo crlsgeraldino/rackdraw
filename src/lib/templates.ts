@@ -662,6 +662,7 @@ export function projectFromTemplate(t: Template['project'], name: string): Proje
     name,
     pages,
     activePageId: ids.get(src.activePageId) ?? pages[0].id,
+    titleBlock: src.titleBlock ?? { show: true },
     layers: src.layers?.map((l) => ({ ...l, id: layerIds.get(l.id)! })),
     racks: src.racks?.map((r) => ({ ...r, id: `r-${uid()}`, items: r.items.map((it) => ({ ...it, id: `ri-${uid()}`, nodeId: it.nodeId ? ids.get(it.nodeId) : undefined })) })),
     reports: src.reports?.map((r) => ({ ...r, pageId: r.pageId ? ids.get(r.pageId) : undefined, layer: r.layer && r.layer !== '-' ? layerIds.get(r.layer) : r.layer })),

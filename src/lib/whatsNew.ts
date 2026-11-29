@@ -11,6 +11,16 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.13.0',
+    title: 'Finished pages: legend, title block, port names',
+    items: [
+      'The legend is built from each page: the cable types (or VLANs) actually used, device colours, planned equipment, and the zones of a Logical network page.',
+      'The title block is drawn on the page while you work, and is on for new clients. Visio drawings include it and the legend.',
+      'Port names at the cable ends no longer overlap where cables leave a device side by side: they are written along the cable.',
+      'Tidy Diagram → Finish the page turns on the title block, the legend and the port names in one go.',
+    ],
+  },
+  {
     version: '1.12.0',
     title: 'Logical network page and zones',
     items: [

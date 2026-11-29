@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { pageLegend, type LegendItem } from '@/lib/pageLegend';
 import { DEFAULT_DISPLAY } from '@/lib/display';
 import { setPref, usePref } from '@/lib/prefs';
 import type { CableColorBy, DeviceColorBy } from '@/lib/types';
-import { useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
-import { useDisplay } from './useDisplay';
+import { getStencil, useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { Big } from './ribbon/parts';
 
 const DEVICE_OPTIONS: { value: DeviceColorBy; label: string }[] = [
@@ -21,25 +21,34 @@ const CABLE_OPTIONS: { value: CableColorBy; label: string }[] = [
   { value: 'vlan', label: 'VLAN' },
 ];
 
-/** On-canvas legend for the current data colors. */
+/** A legend item's sample: a short line in the cable's style, a colour square, or a dashed outline. */
+export function LegendSwatch({ i }: { i: LegendItem }) {
+  if (i.kind === 'line') {
+    return (
+      <svg width="24" height="10" className="shrink-0" aria-hidden>
+        <line x1="1" y1="5" x2="23" y2="5" stroke={i.color} strokeWidth={Math.max(1.5, i.width ?? 2)} strokeDasharray={i.dash} strokeLinecap={i.dash ? 'butt' : 'round'} />
+      </svg>
+    );
+  }
+  return <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: i.kind === 'outline' ? 'transparent' : i.color, border: `2px ${i.kind === 'outline' ? 'dashed' : 'solid'} ${i.color}` }} />;
+}
+
+/** On-canvas legend for this page: the line styles and colours actually used on it (see lib/pageLegend.ts). */
 export function Legend() {
   const project = useCurrentProject();
-  const d = useDisplay();
+  const page = useCurrentPage();
   const s = project.display ?? DEFAULT_DISPLAY;
-  if (!s.showLegend) return null;
-  const groups = [
-    { title: d.deviceTitle, items: d.deviceLegend },
-    { title: d.cableTitle, items: s.cableColor === 'vlan' ? d.cableLegend : [] },
-  ].filter((g) => g.title && g.items.length);
+  const groups = useMemo(() => (s.showLegend ? pageLegend(project, page, getStencil) : []), [s.showLegend, project, page]);
   if (!groups.length) return null;
   return (
-    <div className="max-w-56 rounded border border-gray-200 bg-white/95 p-2 text-[11px] shadow-sm">
+    <div className="nc-legend max-w-60 rounded border border-gray-300 bg-white/95 p-2 text-[11px] shadow-sm">
+      <div className="mb-1 border-b border-gray-200 pb-0.5 text-[11px] font-bold uppercase tracking-wide text-gray-700">Legend</div>
       {groups.map((g) => (
         <div key={g.title} className="mb-1 last:mb-0">
           <div className="mb-0.5 font-semibold uppercase tracking-wide text-gray-500">{g.title}</div>
           {g.items.map((i) => (
             <div key={i.label} className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: i.dashed ? 'transparent' : i.color, border: `2px ${i.dashed ? 'dashed' : 'solid'} ${i.color}` }} />
+              <LegendSwatch i={i} />
               <span className="truncate">{i.label}</span>
             </div>
           ))}

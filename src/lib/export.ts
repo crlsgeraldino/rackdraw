@@ -14,7 +14,8 @@ import { RackElevation, rackSize } from '@/components/RackElevation';
 import { getStencil, storedStencil, useDiagram } from '@/store/useDiagramStore';
 import { libraryNameFromFile } from './libraries';
 import { deviceListRows } from './dataImport';
-import { DEFAULT_DISPLAY, displayColors } from './display';
+import { DEFAULT_DISPLAY } from './display';
+import { pageLegend } from './pageLegend';
 import { allDevices } from './project';
 import { PROJECT_FILE_VERSION, sanitizeProject, sanitizeStencils } from './sanitize';
 import { rackLabel } from './rack';
@@ -462,29 +463,33 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
     doc.addImage(img.url, 'PNG', L, top, img.width * ratio, img.height * ratio, undefined, 'FAST');
   };
 
-  // Legend for data colors, drawn in the top-right corner of each diagram page.
-  const colors = displayColors(p);
+  // Legend of each diagram page (lib/pageLegend.ts: the line styles and colours used on it), in its top-right corner.
   const settings = p.display ?? DEFAULT_DISPLAY;
-  const legendGroups = [
-    { title: colors.deviceTitle, items: colors.deviceLegend },
-    { title: colors.cableTitle, items: settings.cableColor === 'vlan' ? colors.cableLegend : [] },
-  ].filter((g) => g.title && g.items.length);
-  const legend = () => {
-    if (!settings.showLegend || !legendGroups.length) return;
+  const legend = (pg: Page) => {
+    const groups = settings.showLegend ? pageLegend(p, pg, getStencil) : [];
+    if (!groups.length) return;
+    doc.setFontSize(7);
     let x = W - m;
-    for (const g of [...legendGroups].reverse()) {
-      const width = Math.max(doc.getTextWidth(g.title.toUpperCase()), ...g.items.map((i) => doc.getTextWidth(i.label) + 12)) + 10;
+    for (const g of [...groups].reverse()) {
+      const width = Math.max(doc.getTextWidth(g.title.toUpperCase()), ...g.items.map((i) => doc.getTextWidth(i.label) + 18)) + 10;
       x -= width;
-      doc.setFontSize(7);
       doc.setTextColor(110);
       doc.text(g.title.toUpperCase(), x, m - 4);
       g.items.forEach((it, i) => {
         const y = m + 4 + i * 9;
         doc.setDrawColor(it.color);
         doc.setFillColor(it.color);
-        doc.rect(x, y - 5, 6, 6, it.dashed ? 'S' : 'F');
+        if (it.kind === 'line') {
+          doc.setLineWidth(Math.max(0.8, (it.width ?? 2) * 0.6));
+          if (it.dash) doc.setLineDashPattern(it.dash.split(/\s+/).map((v) => Number(v) * 0.6), 0);
+          doc.line(x, y - 2.5, x + 14, y - 2.5);
+          doc.setLineDashPattern([], 0);
+          doc.setLineWidth(0.5);
+        } else {
+          doc.rect(x + 4, y - 5, 6, 6, it.kind === 'outline' ? 'S' : 'F');
+        }
         doc.setTextColor(40);
-        doc.text(it.label, x + 9, y);
+        doc.text(pdfText(it.label), x + 17, y);
       });
     }
     doc.setTextColor(0);
@@ -493,8 +498,8 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
   for (const pg of p.pages) {
     const img = await renderPage(pg);
     if (!img) continue;
-    picture(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : 'Diagram'}: ${pg.name}` : 'Network diagram', img);
-    legend();
+    picture(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}` : 'Network diagram', img);
+    legend(pg);
   }
   for (const rack of p.racks ?? []) {
     picture(['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), await renderRack(p, rack));
