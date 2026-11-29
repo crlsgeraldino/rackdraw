@@ -1066,7 +1066,7 @@ function PageProps() {
 
   return (
     <>
-      <div className="mb-3 text-[11px] uppercase tracking-wide text-gray-500">Page · {pg.kind === 'floorplan' ? 'Floor plan' : 'Network diagram'}</div>
+      <div className="mb-3 text-[11px] uppercase tracking-wide text-gray-500">Page · {pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network (drawn from the IP Plan and device IPs)' : 'Network diagram'}</div>
       <Field label="Page name" value={pg.name} onChange={(v) => renamePage(pg.id, v)} />
       <span className="mb-1 block text-[11px] font-medium text-gray-500">{pg.kind === 'floorplan' ? 'Floor plan image' : 'Background image (optional)'}</span>
       {bd ? (

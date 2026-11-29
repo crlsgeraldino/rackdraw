@@ -48,6 +48,12 @@ import { CommentsPanel, OPEN_COMMENTS_EVENT } from './CommentsPanel';
 import { ContextMenu, editStencil, type MenuTarget } from './ContextMenu';
 import { FindBar } from './FindBar';
 import { nodeTypes } from './nodes';
+import { logicalNodeTypes, useLogicalView } from './LogicalNodes';
+import { pageOf } from '@/lib/project';
+import type { NodeChange, NodeChangeset } from '@xyflow/react';
+
+/** Every kind of canvas item, including a Logical network page's (made from the client's data). */
+const ALL_NODE_TYPES = { ...nodeTypes, ...logicalNodeTypes };
 import { PageTabs } from './PageTabs';
 import { DND_TYPE, Palette } from './Palette';
 import { PropertiesPanel } from './PropertiesPanel';
@@ -253,7 +259,25 @@ function Canvas() {
       }),
     [page.edges, bg.edges, drawn, display, layerProps],
   );
-  const { onNodesChange, onEdgesChange, onConnect, addStencil, addZone, addNote, addShape, snapshot, deleteSelected, duplicateSelected } = useDiagram.getState();
+  // Logical network page: its networks, zones and routers are drawn from the client's data (not stored as items);
+  // dragging one moves it here (`lvLive`) and saves where it was put when the drag ends.
+  const [lvLive, setLvLive] = useState<Record<string, { x: number; y: number }>>({});
+  const lvLiveRef = useRef(lvLive); // what the drag-end handler reads (the state may not have re-rendered yet)
+  const lv = useLogicalView(page.kind === 'logical' ? project : null, page, lvLive);
+  const canvasNodes = useMemo(() => (lv.nodes.length ? [...(lv.nodes as unknown as AppNode[]), ...nodes] : nodes), [lv.nodes, nodes]);
+  const canvasEdges = useMemo(() => (lv.edges.length ? [...(lv.edges as unknown as CableEdge[]), ...edges] : edges), [lv.edges, edges]);
+  const handleNodesChange = useCallback((changes: NodeChangeset<AppNode>) => {
+    const all = changes.toArray();
+    const mine = (c: NodeChange<AppNode>) => 'id' in c && c.id.startsWith('lv:');
+    const moves = all.filter((c) => mine(c) && c.type === 'position' && c.position);
+    if (moves.length) {
+      lvLiveRef.current = { ...lvLiveRef.current, ...Object.fromEntries(moves.map((c) => [(c as { id: string }).id, (c as { position: { x: number; y: number } }).position])) };
+      setLvLive(lvLiveRef.current);
+    }
+    for (const id of new Set(all.filter(mine).map((c) => (c as { id: string }).id))) changes.removeForNode(id);
+    if (!changes.isEmpty()) useDiagram.getState().onNodesChange(changes);
+  }, []);
+  const { onEdgesChange, onConnect, addStencil, addZone, addNote, addShape, snapshot, deleteSelected, duplicateSelected } = useDiagram.getState();
   const [find, setFind] = useState<{ replace: boolean } | null>(null);
   const [checking, setChecking] = useState(false);
   const [comments, setComments] = useState<{ add: boolean } | null>(null);
@@ -420,11 +444,11 @@ function Canvas() {
       <div className="absolute inset-0" style={rulers ? { left: RULER, top: RULER } : undefined}>
       <ReactFlow<AppNode, CableEdge>
         key={page.id}
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
+        nodes={canvasNodes}
+        edges={canvasEdges}
+        nodeTypes={ALL_NODE_TYPES}
         edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
+        onNodesChange={handleNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         isValidConnection={(c) => {
@@ -443,6 +467,15 @@ function Canvas() {
         elementsSelectable={!presenting}
         onNodeDragStart={(_, n, dragged) => { snapshot(); routesAtDrag.current = dragged.length === 1 && n.type !== 'backdrop' ? captureCableRoutes() : null; }}
         onNodeDragStop={(_, n, dragged) => {
+          if (n.id.startsWith('lv:')) {
+            // A logical page's item: keep where it was put (the drag's undo step was taken when it started).
+            const moved = lvLiveRef.current;
+            lvLiveRef.current = {};
+            if (Object.keys(moved).length) useDiagram.getState().editPage((pg) => ({ ...pg, lvLayout: { ...(pg.lvLayout ?? {}), ...moved } }), false);
+            setLvLive({});
+            routesAtDrag.current = null;
+            return;
+          }
           if (dragged.length === 1 && !n.id.startsWith('bg:')) {
             // Doors and windows snap into walls; devices dropped on a cable split it.
             if (!useDiagram.getState().snapDoorWindow(n.id) && routesAtDrag.current) splitCableAtDrop(rf, n.id, routesAtDrag.current);
@@ -455,10 +488,19 @@ function Canvas() {
         }}
         onEdgeClick={(_, ed) => { if (usePainter.getState().on) paintOnto('edge', ed.id); }}
         onPaneClick={() => { if (usePainter.getState().on && !usePainter.getState().sticky) setPainter(false); }}
-        onNodeContextMenu={(e, n) => openMenu(e, { kind: 'node', id: n.id, x: e.clientX, y: e.clientY })}
+        onNodeContextMenu={(e, n) => { if (n.id.startsWith('lv:')) { e.preventDefault(); return; } openMenu(e, { kind: 'node', id: n.id, x: e.clientX, y: e.clientY }); }}
         onEdgeContextMenu={(e, ed) => openMenu(e, { kind: 'edge', id: ed.id, x: e.clientX, y: e.clientY })}
         onPaneContextMenu={(e) => openMenu(e as React.MouseEvent, { kind: 'pane', x: e.clientX, y: e.clientY })}
-        onNodeDoubleClick={(_, n) => { if (n.type === 'device') editStencil(n.data.stencilId, n.id); }}
+        onNodeDoubleClick={(_, n) => {
+          if (n.id.startsWith('lv:dev:')) {
+            // Go to the device on its own page.
+            const id = n.id.slice('lv:dev:'.length);
+            const home = pageOf(useDiagram.getState().projects[useDiagram.getState().currentId], id);
+            if (home) useDiagram.getState().selectItem(home.id, 'node', id);
+            return;
+          }
+          if (n.type === 'device') editStencil(n.data.stencilId, n.id);
+        }}
         connectionMode={ConnectionMode.Loose}
         defaultEdgeOptions={{ type: 'cable' }}
         snapToGrid={snap}
@@ -483,7 +525,7 @@ function Canvas() {
       {!presenting && <DrawOverlay />}
       {presenting && <PresentBar />}
       </div>
-      {page.nodes.length === 0 && (
+      {page.nodes.length === 0 && page.kind !== 'logical' && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded-lg border border-dashed border-gray-300 bg-white/80 px-6 py-4 text-center text-sm text-gray-500">
             {page.kind === 'floorplan'

@@ -682,7 +682,8 @@ export interface DataLink {
   lastApplied: number;
 }
 
-export type PageKind = 'network' | 'floorplan';
+/** 'logical': the client's networks (VLANs / subnets, routers, zones), drawn from its data (lib/logicalView.ts). */
+export type PageKind = 'network' | 'floorplan' | 'logical';
 
 /** Drawing title block printed along the bottom of every PDF and printed page (client and site come from the project). */
 export interface TitleBlock {
@@ -721,6 +722,8 @@ export interface Page {
   backgroundId?: string;
   /** Design → Device Look: 'icons' draws front-panel devices as network symbols on this page; missing = faceplates. */
   look?: 'icons';
+  /** Logical page: where its networks, zones and devices were dragged to (by key, e.g. "lv:net:<vlan id>"). */
+  lvLayout?: Record<string, { x: number; y: number }>;
 }
 
 export interface Project {
