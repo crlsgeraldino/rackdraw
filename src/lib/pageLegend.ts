@@ -7,7 +7,8 @@ import { displayColors } from './display';
 import { DEFAULT_DISPLAY } from './display';
 import { drawingCables } from './rackOnly';
 import { logicalModel, zoneOf } from './logicalView';
-import { GROUP_LABEL, linkBundles, linkSpeed, redundancyGroups, SPEED_WIDTH, SPEEDS, type LinkSpeed } from './redundancy';
+import { GROUP_LABEL, groupOutline, linkBundles, linkSpeed, redundancyGroups, SPEED_WIDTH, SPEEDS, type LinkSpeed } from './redundancy';
+import { nodeBox } from './logicalIcon';
 import { CABLE_STYLES, type CableType, type DeviceNode, type Page, type Project, type StencilDef } from './types';
 
 export interface LegendItem {
@@ -67,7 +68,9 @@ export function pageLegend(p: Project, page: Page, stencil: (id: string) => Sten
   if (speeds.size) groups.push({ title: 'Speed', items: SPEEDS.filter((v) => speeds.has(v)).map((v) => ({ label: v === '100M' ? '100 Mb/s' : `${v.replace('G', '')} Gb/s`, color: '#374151', kind: 'line' as const, width: SPEED_WIDTH[v] })) });
   // HA pairs / stacks and link bundles, when shown and present.
   if (s.showRedundancy !== false) {
-    const rg = redundancyGroups(page.nodes, edges, stencil, page.redundancy);
+    // Only groups drawn: their members sit together (as the canvas decides).
+    const boxes = new Map(page.nodes.filter((n) => n.type === 'device' && !n.hidden && n.data.showOn !== 'rack').map((n) => [n.id, nodeBox(n)!]));
+    const rg = redundancyGroups(page.nodes, edges, stencil, page.redundancy).filter((g) => groupOutline(g.members, boxes));
     const items: LegendItem[] = [...new Set(rg.map((g) => g.kind))].map((k) => ({ label: `${GROUP_LABEL[k]} (works as one)`, color: '#475569', kind: 'group' as const }));
     if (linkBundles(page.nodes, edges, stencil).length) items.push({ label: 'Link bundle (LAG)', color: '#111827', kind: 'ring' });
     if (items.length) groups.push({ title: 'Redundancy', items });

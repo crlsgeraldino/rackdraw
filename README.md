@@ -816,8 +816,15 @@ Each client project has **pages**, shown as tabs under the canvas (like Visio):
   Client and site come from the client details. It is drawn along the bottom of the page while you work, so you see
   the finished sheet, and Save as Visio drawing includes it. **Tidy Diagram → Finish the page** turns on the title
   block, the legend and the port names at cable ends in one go.
-- The **PDF report** and **Print** then put the title block along the bottom of every sheet, with the drawing name
-  and *page X of Y*.
+- The **PDF report** and **Print** then put the title block along the bottom of every sheet, with the drawing name,
+  its **sheet number** and *page X of Y*. Sheets are numbered by kind: NW-01, NW-02… network pages, LG- logical
+  pages, FP- floor plans, RK- racks, TB- tables (also on the page while you work and in Visio drawings).
+- **Document set** (on unless turned off under the title block): the PDF report opens with a **cover page** (client,
+  site, "Network documentation", prepared by, document number, revision, date, and your logo) and a **sheet index**
+  listing every sheet with its number, title, revision and page, followed by the **revision history**.
+- **Revision history**: under the title block, type what changed and click **New revision**: it adds the next
+  revision (A → B, 1 → 2) dated today, by the title block's *Drawn by*. The newest is the current revision on every
+  title block and on the cover.
 - **Export ▾ → Print…** (Ctrl+P) picks the paper (Letter, Legal, Tabloid, A4, A3) and orientation, and which
   diagram pages, rack elevations and tables to print, then opens the system print dialog (or *Save as PDF*).
   Each diagram is scaled to fit its sheet; long tables continue onto more sheets with the title block repeated.

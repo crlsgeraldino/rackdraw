@@ -4,6 +4,7 @@ import { useNodesStore, useViewport, ViewportPortal, type NodesStore } from '@xy
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETUP, pageBounds, rulerTicks, sheetSize } from '@/lib/pageSetup';
 import { titleBlockCells } from '@/lib/export';
+import { pageSheetNumber } from '@/lib/docSet';
 import { pxPerUnit, useUnits } from '@/lib/measure';
 import { INFO_GAP, overlaySize, useOverlayVersion } from '@/lib/overlays';
 import { usePref } from '@/lib/prefs';
@@ -93,7 +94,7 @@ export function PageSheet() {
         {frame !== 'none' && <BorderArt parts={borderLayout(frame, b.w, b.h, fc, pageBorderText(project, page.id), Math.min(sheet.w, sheet.h)).parts} w={b.w} h={b.h} />}
         {tb && !page.background && (
           <div className="nc-title-block absolute flex border border-gray-500 bg-white text-gray-900" style={{ left: 12, right: 12, bottom: 12, height: TB_H }}>
-            {[...titleBlockCells(project, page.name), { label: 'Page', value: `${pageNo} of ${pageCount}`, weight: 0.6 }].map((c, i) => (
+            {[...titleBlockCells(project, page.name, pageSheetNumber(project, page)), { label: 'Page', value: `${pageNo} of ${pageCount}`, weight: 0.6 }].map((c, i) => (
               <div key={c.label} className={`flex min-w-0 flex-col justify-center px-2 ${i ? 'border-l border-gray-400' : ''}`} style={{ flex: c.weight }}>
                 <span className="text-[8px] font-semibold uppercase tracking-wide text-gray-500">{c.label}</span>
                 <span className={`truncate text-[11px] ${i === 0 ? 'font-bold' : ''}`}>{c.value || ' '}</span>

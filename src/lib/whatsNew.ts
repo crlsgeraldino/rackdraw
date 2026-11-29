@@ -11,6 +11,16 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.15.0',
+    title: 'Document set: cover, sheet index, revisions',
+    items: [
+      'The PDF report opens with a cover page (client, site, your company and logo, document number, revision, date) and an index of every sheet.',
+      'Every sheet has a drawing number: NW-01 for network pages, LG- logical, FP- floor plans, RK- racks, TB- tables, shown in the title block.',
+      'Revision history under the title block: "New revision" adds the next one (A → B) dated today; it is printed after the sheet index.',
+      'The legend only lists HA pairs and stacks that are actually outlined on the page.',
+    ],
+  },
+  {
     version: '1.14.0',
     title: 'Link speed, HA pairs, stacks and LAGs',
     items: [
