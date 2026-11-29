@@ -4,9 +4,10 @@ import { BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, getStrai
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { roundedPath, routeOrthogonal, type Obstacle, type Pt, type Side } from '@/lib/router';
 import { INFO_GAP, overlaySize, overlayVersion, useOverlayVersion } from '@/lib/overlays';
-import { lookStyle, type CableEdge, type DeviceData } from '@/lib/types';
+import { lookStyle, type AppNode, type CableEdge, type DeviceData } from '@/lib/types';
 import { getStencil, useDiagram } from '@/store/useDiagramStore';
 import { cableText, deviceIndex, edgeRole, endPortName, type CableTag } from '@/lib/cableRole';
+import { linkSpeed, SPEED_WIDTH } from '@/lib/redundancy';
 import { activePage } from '@/lib/project';
 import { JUMP_R, jumpsFor, laneIndex, publishDrawn, publishRoute, separateParallel, useDrawnVersion, useRoutesVersion } from '@/lib/jumps';
 import { useDisplay } from './useDisplay';
@@ -168,7 +169,13 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
   const update = useDiagram((s) => s.updateEdgeData);
   const snapshot = useDiagram((s) => s.snapshot);
   const dragging = useRef(false);
-  const style = useDisplay().cable(data);
+  const baseStyle = useDisplay().cable(data);
+  // Faster links are drawn heavier (unless this cable has its own weight): its speed, or its ports' (lib/redundancy).
+  const speed = useDiagram((s) => {
+    const p = s.projects[s.currentId];
+    return p ? linkSpeed({ source, target, sourceHandle: sourceHandleId, targetHandle: targetHandleId, data }, deviceIndex(activePage(p).nodes) as Map<string, AppNode>, getStencil) : undefined;
+  });
+  const style = speed && !data?.weight ? { ...baseStyle, width: SPEED_WIDTH[speed] } : baseStyle;
   // Text on the cable: the client's choice (Design → Cable Text) unless this cable has its own; the function is only
   // worked out when the text shows it (a string from the store, so the cable re-draws only when it changes).
   const tag: CableTag = useDiagram((s) => data?.tag ?? s.projects[s.currentId]?.display?.cableTag ?? 'label');

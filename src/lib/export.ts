@@ -485,6 +485,14 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
           doc.line(x, y - 2.5, x + 14, y - 2.5);
           doc.setLineDashPattern([], 0);
           doc.setLineWidth(0.5);
+        } else if (it.kind === 'ring') {
+          doc.setLineWidth(0.6);
+          doc.ellipse(x + 7, y - 2.5, 2, 4, 'S');
+          doc.setLineWidth(0.5);
+        } else if (it.kind === 'group') {
+          doc.setLineDashPattern([2, 1.5], 0);
+          doc.roundedRect(x + 1, y - 5.5, 12, 7, 3, 3, 'S');
+          doc.setLineDashPattern([], 0);
         } else {
           doc.rect(x + 4, y - 5, 6, 6, it.kind === 'outline' ? 'S' : 'F');
         }

@@ -30,6 +30,15 @@ export function LegendSwatch({ i }: { i: LegendItem }) {
       </svg>
     );
   }
+  if (i.kind === 'ring') {
+    return (
+      <svg width="24" height="12" className="shrink-0" aria-hidden>
+        <line x1="1" y1="4" x2="23" y2="4" stroke="#2563eb" strokeWidth="1.5" /><line x1="1" y1="8" x2="23" y2="8" stroke="#2563eb" strokeWidth="1.5" />
+        <ellipse cx="12" cy="6" rx="3" ry="5.5" fill="none" stroke={i.color} strokeWidth="1.4" />
+      </svg>
+    );
+  }
+  if (i.kind === 'group') return <span className="inline-block h-3 w-5 shrink-0 rounded-full" style={{ border: `1.5px dashed ${i.color}` }} />;
   return <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: i.kind === 'outline' ? 'transparent' : i.color, border: `2px ${i.kind === 'outline' ? 'dashed' : 'solid'} ${i.color}` }} />;
 }
 

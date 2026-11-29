@@ -10,6 +10,7 @@
 import { layoutPage, type LayoutItem, V_GAP } from './autolayout';
 import { isPassThrough } from './trace';
 import { drawingCables, isRackOnly } from './rackOnly';
+import { redundancyGroups } from './redundancy';
 import type { AppNode, CableEdge, DeviceNode, Page, Rack, StencilDef, ZoneNode } from './types';
 
 export interface TidyOptions {
@@ -98,6 +99,18 @@ export function tidyLayout(page: Page, items: TidyItem[], racks: Rack[], sheet: 
   const rowsAt = new Map<number, string[]>();
   for (const [id, p] of raw) rowsAt.set(p.y, [...(rowsAt.get(p.y) ?? []), id]);
   const rows = [...rowsAt.entries()].sort((a, b) => a[0] - b[0]).map(([, ids]) => ids.sort((a, b) => raw.get(a)!.x - raw.get(b)!.x));
+  // HA pairs, stacks and clusters sit side by side in one row (the row of their highest member), so their outline
+  // holds just them.
+  for (const g of redundancyGroups(page.nodes, edges, stencil, page.redundancy)) {
+    const members = g.members.filter((m) => byId.has(m));
+    if (members.length < 2) continue;
+    const home = rows.findIndex((r) => members.some((m) => r.includes(m)));
+    if (home < 0) continue;
+    for (const r of rows) for (const m of members) { const i = r.indexOf(m); if (i >= 0) r.splice(i, 1); }
+    const at = Math.min(rows[home].length, Math.max(0, rows[home].findIndex((id) => (raw.get(id)?.x ?? 0) > (raw.get(members[0])?.x ?? 0))));
+    rows[home].splice(at < 0 ? rows[home].length : at, 0, ...members);
+  }
+  for (let i = rows.length - 1; i >= 0; i--) if (!rows[i].length) rows.splice(i, 1);
 
   // As many sheets across as the widest single item needs (usually one).
   const widest = Math.max(0, ...items.map((i) => i.w));

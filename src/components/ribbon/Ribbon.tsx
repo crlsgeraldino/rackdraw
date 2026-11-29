@@ -29,6 +29,7 @@ import { rackFromDiagram } from '../rackFromDiagram';
 import { deviceFieldValue, reportFields } from '@/lib/report';
 import type { LayoutKind } from '@/lib/autolayout';
 import { TIDY_DEFAULTS, type TidyOptions } from '@/lib/tidy';
+import { GROUP_LABEL, type GroupKind } from '@/lib/redundancy';
 import { useTidyDiagram } from '../tidyDiagram';
 import { BUILT_IN_TEMPLATES } from '@/lib/templates';
 import { HF_CODES } from '@/lib/headerFooter';
@@ -957,6 +958,9 @@ function HomeTab() {
           {st.locked
             ? <Small icon="unlock" label="Unlock" onClick={() => s.setSelectionLocked(false)} />
             : <Small icon="lock" label="Lock" onClick={() => s.setSelectionLocked(true)} disabled={!st.unlocked} title="Lock position: can't be moved, resized or deleted" />}
+        </Column>
+        <Column>
+          <RedundancyMenu />
         </Column>
         <Column>
           <Small icon="rotateRight" label="Rotate Right" onClick={() => s.rotateSelection(90)} disabled={!st.count} title="Rotate the selection right 90°" />
@@ -1901,6 +1905,36 @@ function TidyDiagram() {
   );
 }
 
+/**
+ * Home → Arrange → Redundancy: mark the selected devices as an HA pair, a stack or a cluster (a dashed outline round
+ * them), or take them out of one. Pairs joined by an HA / stack / peer-link cable are found without marking.
+ */
+function RedundancyMenu() {
+  const page = useCurrentPage();
+  const s = useDiagram.getState();
+  const sel = page.nodes.filter((n) => n.selected && n.type === 'device').map((n) => n.id);
+  const groups = page.redundancy ?? [];
+  const mark = (kind: GroupKind) => s.editPage((pg) => ({
+    ...pg,
+    redundancy: [...(pg.redundancy ?? []).map((g) => ({ ...g, members: g.members.filter((m) => !sel.includes(m)) })).filter((g) => g.members.length >= 2), { id: `rg-${Math.random().toString(36).slice(2, 9)}`, kind, members: sel }],
+  }));
+  const unmark = () => s.editPage((pg) => ({ ...pg, redundancy: (pg.redundancy ?? []).map((g) => ({ ...g, members: g.members.filter((m) => !sel.includes(m)) })).filter((g) => g.members.length >= 2) }));
+  const inGroup = sel.some((id) => groups.some((g) => g.members.includes(id)));
+  return (
+    <Drop width={250} trigger={(open) => <Small icon="group" label="Redundancy ▾" onClick={open} title="Mark devices as an HA pair, a stack or a cluster" />}>
+      {(close) => (
+        <div className="py-1 text-xs">
+          {(['ha', 'stack', 'cluster'] as GroupKind[]).map((k) => (
+            <button key={k} className="block w-full px-3 py-1 text-left hover:bg-blue-50 disabled:opacity-40" disabled={sel.length < 2} onClick={() => { mark(k); close(); }}>Mark selected as {GROUP_LABEL[k].toLowerCase()}</button>
+          ))}
+          <button className="block w-full px-3 py-1 text-left hover:bg-blue-50 disabled:opacity-40" disabled={!inGroup} onClick={() => { unmark(); close(); }}>Take selected out of their group</button>
+          <p className="border-t border-gray-100 px-3 pt-1.5 text-[10px] text-gray-500">Select two or more devices first. Pairs joined by an HA, sync, stack or peer-link cable are outlined without marking; two or more cables between the same devices are marked as a link bundle (LAG). Design → Redundancy shows or hides them.</p>
+        </div>
+      )}
+    </Drop>
+  );
+}
+
 /** Design → Device Look: this page's devices as faceplates (as in the rack) or as network symbols. */
 function DeviceLook() {
   const page = useCurrentPage();
@@ -2084,6 +2118,7 @@ function DesignTab() {
             </select>
           </label>
           <Check label="Legend" checked={d.showLegend} onChange={(v) => s.setDisplay({ showLegend: v })} />
+          <Check label="Redundancy" checked={d.showRedundancy !== false} onChange={(v) => s.setDisplay({ showRedundancy: v ? undefined : false })} />
         </Column>
       </Group>
       <Group label="Cable Text">

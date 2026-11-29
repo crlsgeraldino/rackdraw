@@ -17,6 +17,7 @@ import { drawingCables, isRackOnly } from '../rackOnly';
 import { drawsAsSymbol, logicalKind, logicalSrc, symbolStencil } from '../logicalIcon';
 import { logicalModel, LV, zoneOf } from '../logicalView';
 import { pageLegend } from '../pageLegend';
+import { linkSpeed, SPEED_WIDTH } from '../redundancy';
 import { DEFAULT_DISPLAY } from '../display';
 import { titleBlockCells } from '../export';
 import { endPortName } from '../cableRole';
@@ -484,7 +485,9 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       for (let s = 0; s <= total; s += 3) raw.push(path.getPointAtLength(s));
       raw.push(path.getPointAtLength(total));
       const pts = simplify(raw, 0.6).map((p) => ({ x: X(p.x), y: Y(p.y) }));
-      const st = colors.cable(d);
+      // Faster links heavier, as on screen (unless the cable has its own weight).
+      const sp = linkSpeed(e, new Map(pg.nodes.map((x) => [x.id, x])), ctx.stencilOf);
+      const st = sp && !d.weight ? { ...colors.cable(d), width: SPEED_WIDTH[sp] } : colors.cable(d);
       const role = edgeRole(pg.nodes, { ...e, data: d }, ctx.stencilOf);
       const arrows = d.arrows ?? 'none';
       const ends = [pg.nodes.find((x) => x.id === e.source), pg.nodes.find((x) => x.id === e.target)].map((x) => (x?.type === 'device' ? x.data.name : x?.type === 'shape' ? x.data.text : ''));
@@ -518,6 +521,29 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       }
     }
 
+    // HA pairs / stacks (dashed outline + label) and link bundles (oval across the cables), as drawn on screen.
+    for (const g of document.querySelectorAll<SVGGElement>('.nc-redundancy [data-nc-group]')) {
+      const [gx, gy, gw, gh] = ['x', 'y', 'w', 'h'].map((k) => Number(g.dataset[k]));
+      if (![gx, gy, gw, gh].every(Number.isFinite)) continue;
+      const label = g.dataset.ncGroup ?? '';
+      zones.push({ kind: 'rect', name: label, box: ibox({ x: gx, y: gy, w: gw, h: gh }), fill: null, line: '#475569', lineWeightPt: 1.1, dashed: true, rounding: Math.min(0.27, inch(gh) / 2) });
+      texts.push({ kind: 'rect', name: `${label} label`, box: { x: X(gx) + 0.15, y: Y(gy) - 0.085, w: label.length * 0.065 + 0.14, h: 0.17 }, fill: '#FFFFFF', line: '#475569', lineWeightPt: 0.75, rounding: 0.08,
+        text: { text: label, sizePt: 7, bold: true, color: '#475569' } });
+    }
+    for (const r of document.querySelectorAll<SVGGElement>('.nc-redundancy [data-nc-ring]')) {
+      const [cx, cy, rx, ry, ang] = ['cx', 'cy', 'rx', 'ry', 'angle'].map((k) => Number(r.dataset[k]));
+      if (![cx, cy, rx, ry, ang].every(Number.isFinite)) continue;
+      const label = r.dataset.ncRing ?? '';
+      front.push({ kind: 'ellipse', name: label, box: { x: X(cx - rx), y: Y(cy - ry), w: inch(2 * rx), h: inch(2 * ry) }, angle: (-ang * Math.PI) / 180, fill: null, line: '#111827', lineWeightPt: 1.2 });
+      const t = r.querySelector('text');
+      const tx = Number(t?.getAttribute('x')), ty = Number(t?.getAttribute('y'));
+      if (Number.isFinite(tx) && Number.isFinite(ty)) {
+        const w = label.length * 0.062 + 0.1;
+        const mid = t?.getAttribute('text-anchor') === 'middle';
+        texts.push({ kind: 'rect', name: `${label} label`, box: { x: X(tx) - (mid ? w / 2 : 0.02), y: Y(ty) - 0.12, w, h: 0.15 }, fill: null, line: null, text: { text: label, sizePt: 7, bold: true, color: '#111827', align: mid ? 'center' : 'left', margin: 0.01 } });
+      }
+    }
+
     // The page's legend (lib/pageLegend.ts) in the top-right corner of its first sheet, and the title block along the
     // bottom, as on screen and in the PDF.
     const lg = (project.display ?? DEFAULT_DISPLAY).showLegend && !pg.background ? pageLegend(project, pg, ctx.stencilOf) : [];
@@ -535,6 +561,10 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
           const cy = ly + 0.05 + r * rh + rh / 2;
           if (it.kind === 'line') {
             texts.push({ kind: 'line', name: `Legend ${it.label}`, points: [{ x: lx + 0.08, y: cy }, { x: lx + 0.38, y: cy }], line: it.color, lineWeightPt: Math.max(1, (it.width ?? 2) * 0.75), dashed: !!it.dash });
+          } else if (it.kind === 'ring') {
+            texts.push({ kind: 'ellipse', name: `Legend ${it.label}`, box: { x: lx + 0.19, y: cy - 0.06, w: 0.05, h: 0.12 }, fill: null, line: it.color, lineWeightPt: 1 });
+          } else if (it.kind === 'group') {
+            texts.push({ kind: 'rect', name: `Legend ${it.label}`, box: { x: lx + 0.1, y: cy - 0.045, w: 0.24, h: 0.09 }, fill: null, line: it.color, lineWeightPt: 1, dashed: true, rounding: 0.04 });
           } else {
             texts.push({ kind: 'rect', name: `Legend ${it.label}`, box: { x: lx + 0.17, y: cy - 0.045, w: 0.09, h: 0.09 }, fill: it.kind === 'swatch' ? it.color : null, line: it.color, lineWeightPt: 1, dashed: it.kind === 'outline' });
           }
