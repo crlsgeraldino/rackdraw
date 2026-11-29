@@ -1864,6 +1864,7 @@ function TidyDiagram() {
   const page = useCurrentPage();
   const [o, setO] = useState<TidyOptions>(TIDY_DEFAULTS);
   const [icons, setIcons] = useState<boolean | null>(null);
+  const [finish, setFinish] = useState(true);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const asIcons = icons ?? true;
@@ -1882,11 +1883,12 @@ function TidyDiagram() {
             {check('Box each rack', o.rackZones, (v) => setO({ ...o, rackZones: v }), 'A labelled box round the devices in each rack.')}
             {check('Show UPS and PDU connections', o.showRackGear, (v) => setO({ ...o, showRackGear: v }), 'Rack-only gear with network cables (UPS and PDU network cards) goes on the diagram. Patch panels stay in the rack.')}
             {check('Add the Internet', o.internet, (v) => setO({ ...o, internet: v }), 'An Internet cloud above a modem or router whose uplink is free.')}
+            {check('Finish the page', finish, setFinish, 'Title block, legend, and the port name at each end of every cable.')}
             <div className="mt-1 flex items-center gap-2 border-t border-gray-100 px-2 pt-2">
               <button
                 className="rounded bg-blue-600 px-3 py-1 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                 disabled={busy || page.kind === 'floorplan'}
-                onClick={async () => { setBusy(true); try { setDone(await tidy({ ...o, icons: asIcons })); } finally { setBusy(false); } }}
+                onClick={async () => { setBusy(true); try { setDone(await tidy({ ...o, icons: asIcons, finish })); } finally { setBusy(false); } }}
               >{busy ? 'Tidying…' : 'Tidy'}</button>
               <button className="rounded px-2 py-1 text-gray-600 hover:bg-gray-100" onClick={close}>Close</button>
             </div>

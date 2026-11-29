@@ -10,12 +10,16 @@ import { expandFields } from '../headerFooter';
 import { allLinks, listLines, patternOf, type Crop, type TextLook } from '../types';
 import { resolveLink } from '../links';
 import { realArea } from '../units';
-import type { AppNode, CableData, Page, Project, StencilDef } from '../types';
+import type { AppNode, CableData, DeviceNode, Page, Project, StencilDef } from '../types';
 import { RD_SHAPE, writeVsdx, type VPage, type VPt, type VShape } from './vsdxWriter';
 import { cableText, edgeRole, roleLabel } from '../cableRole';
 import { drawingCables, isRackOnly } from '../rackOnly';
 import { drawsAsSymbol, logicalKind, logicalSrc, symbolStencil } from '../logicalIcon';
 import { logicalModel, LV, zoneOf } from '../logicalView';
+import { pageLegend } from '../pageLegend';
+import { DEFAULT_DISPLAY } from '../display';
+import { titleBlockCells } from '../export';
+import { endPortName } from '../cableRole';
 
 /**
  * "Save as Visio drawing": shows each page in turn and turns what is drawn into Visio shapes — devices as pictures
@@ -165,7 +169,9 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
     related(pg).forEach((x) => grow(estimate(x)));
     document.querySelectorAll('.react-flow__viewport .nc-infobox, .react-flow__viewport .nc-device-label').forEach((el) => grow(domBox(el)));
     const sheet = sheetSize(pg.setup ?? DEFAULT_SETUP);
-    const pb = pageBounds(x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, sheet);
+    // Room along the bottom for the title block, as on screen.
+    const tbOn = !!project.titleBlock?.show && !pg.background;
+    const pb = pageBounds(x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 + (tbOn ? 48 : 0) }, sheet);
     const X = (v: number) => inch(v - pb.x), Y = (v: number) => inch(v - pb.y);
     const ibox = (b: { x: number; y: number; w: number; h: number }) => ({ x: X(b.x), y: Y(b.y), w: inch(b.w), h: inch(b.h) });
 
@@ -487,11 +493,68 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
         arrowStart: arrows === 'start' || arrows === 'both', arrowEnd: arrows === 'end' || arrows === 'both',
         data: [['Cable', d.cable], ['Function', roleLabel(role) ?? ''], ['From', ends[0] ?? ''], ['To', ends[1] ?? ''], ['VLAN', d.vlan ?? ''], ['Length', d.length ?? ''], ['Label', d.label ?? '']].filter(([, v]) => v !== '') as [string, string][],
       });
+      // Design → Cable Text → port names at the ends: each end's port name, along the cable where it leaves vertically.
+      if (project.display?.cablePorts) {
+        const node = (id: string) => pg.nodes.find((x): x is DeviceNode => x.id === id && x.type === 'device');
+        const endsAt = [[node(e.source), e.sourceHandle, true], [node(e.target), e.targetHandle, false]] as const;
+        for (const [n, h, fromStart] of endsAt) {
+          const name = n ? endPortName(n, ctx.stencilOf(n.data.stencilId), h) : '';
+          if (!name) continue;
+          const probe = (dd: number) => path.getPointAtLength(fromStart ? dd : total - dd);
+          const p0 = probe(2), p1 = probe(Math.min(total / 2, 10));
+          const vertical = Math.abs(p1.y - p0.y) > Math.abs(p1.x - p0.x);
+          const len = name.length * 4.9 + 4;
+          const q = probe(Math.min(total / 2.2, vertical ? 5 + len / 2 : Math.min(22, total / 4)));
+          const w = Math.max(0.16, name.length * 0.052 + 0.08), h2 = 0.12;
+          texts.push({ kind: 'rect', name: `${name} port`, box: { x: X(q.x) - w / 2, y: Y(q.y) - h2 / 2, w, h: h2 }, angle: vertical ? Math.PI / 2 : undefined,
+            fill: '#FFFFFF', line: st.color, lineWeightPt: 0.4, text: { text: name, sizePt: 5.5, color: '#374151', margin: 0.01 } });
+        }
+      }
       const text = cableText(d, role, d.tag ?? project.display?.cableTag ?? 'label');
       if (text) {
         const mid = path.getPointAtLength(total * (d.labelAt ?? 0.5));
         const w = Math.max(0.4, text.length * 0.062 + 0.12); // room for Visio's text margins and wider font
         texts.push({ kind: 'rect', box: { x: X(mid.x) - w / 2, y: Y(mid.y) - 0.08, w, h: 0.16 }, fill: '#FFFFFF', line: st.color, lineWeightPt: 0.5, text: { text, color: st.color, ...vLook(d, 6.5) } });
+      }
+    }
+
+    // The page's legend (lib/pageLegend.ts) in the top-right corner of its first sheet, and the title block along the
+    // bottom, as on screen and in the PDF.
+    const lg = (project.display ?? DEFAULT_DISPLAY).showLegend && !pg.background ? pageLegend(project, pg, ctx.stencilOf) : [];
+    if (lg.length) {
+      const rows = lg.reduce((n, g) => n + 1 + g.items.length, 0) + 1;
+      const lw = 1.7, rh = 0.16, lx = inch(sheet.w) - 0.3 - lw, ly = 0.3;
+      texts.push({ kind: 'rect', name: 'Legend', box: { x: lx, y: ly, w: lw, h: rows * rh + 0.1 }, fill: '#FFFFFF', line: '#9CA3AF', lineWeightPt: 0.75,
+        text: { text: 'LEGEND', sizePt: 7, bold: true, color: '#374151', align: 'left', valign: 'top', margin: 0.05 } });
+      let r = 1;
+      for (const g of lg) {
+        texts.push({ kind: 'rect', name: `Legend ${g.title}`, box: { x: lx + 0.05, y: ly + 0.05 + r * rh, w: lw - 0.1, h: rh }, fill: null, line: null,
+          text: { text: g.title.toUpperCase(), sizePt: 6, bold: true, color: '#6B7280', align: 'left', margin: 0.01 } });
+        r++;
+        for (const it of g.items) {
+          const cy = ly + 0.05 + r * rh + rh / 2;
+          if (it.kind === 'line') {
+            texts.push({ kind: 'line', name: `Legend ${it.label}`, points: [{ x: lx + 0.08, y: cy }, { x: lx + 0.38, y: cy }], line: it.color, lineWeightPt: Math.max(1, (it.width ?? 2) * 0.75), dashed: !!it.dash });
+          } else {
+            texts.push({ kind: 'rect', name: `Legend ${it.label}`, box: { x: lx + 0.17, y: cy - 0.045, w: 0.09, h: 0.09 }, fill: it.kind === 'swatch' ? it.color : null, line: it.color, lineWeightPt: 1, dashed: it.kind === 'outline' });
+          }
+          texts.push({ kind: 'rect', name: `Legend ${it.label} text`, box: { x: lx + 0.44, y: cy - rh / 2, w: lw - 0.5, h: rh }, fill: null, line: null,
+            text: { text: it.label, sizePt: 6.5, color: '#1F2937', align: 'left', margin: 0.01 } });
+          r++;
+        }
+      }
+    }
+    if (tbOn) {
+      const nonBg = project.pages.filter((x) => !x.background);
+      const cells = [...titleBlockCells(project, pg.name), { label: 'Page', value: `${nonBg.findIndex((x) => x.id === pg.id) + 1} of ${nonBg.length}`, weight: 0.6 }];
+      const total = cells.reduce((a, c) => a + c.weight, 0);
+      const tw = inch(pb.w) - 0.25, th = 0.42, ty = inch(pb.h) - 0.125 - th;
+      let tx = 0.125;
+      for (const c of cells) {
+        const cw = (tw * c.weight) / total;
+        texts.push({ kind: 'rect', name: `Title block ${c.label}`, box: { x: tx, y: ty, w: cw, h: th }, fill: '#FFFFFF', line: '#6B7280', lineWeightPt: 0.75,
+          text: { text: `${c.label.toUpperCase()}\n${c.value || ' '}`, sizePt: 7, color: '#111827', align: 'left', valign: 'middle', margin: 0.05 } });
+        tx += cw;
       }
     }
 

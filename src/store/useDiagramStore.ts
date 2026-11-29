@@ -423,7 +423,8 @@ function pruneRacks(racks: Rack[] | undefined, nodes: AppNode[]): Rack[] {
 function blankProject(name: string): Project {
   const now = Date.now();
   const page = newPage('Network');
-  return { id: uid(), name, pages: [page], activePageId: page.id, createdAt: now, updatedAt: now };
+  // A title block on every sheet from the start: finished drawings carry one (client, site, drawing, date…).
+  return { id: uid(), name, pages: [page], activePageId: page.id, titleBlock: { show: true }, createdAt: now, updatedAt: now };
 }
 
 /** Gives a copied node a fresh id (keeping its id prefix). */

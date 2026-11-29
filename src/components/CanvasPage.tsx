@@ -3,6 +3,7 @@
 import { useNodesStore, useViewport, ViewportPortal, type NodesStore } from '@xyflow/react';
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETUP, pageBounds, rulerTicks, sheetSize } from '@/lib/pageSetup';
+import { titleBlockCells } from '@/lib/export';
 import { pxPerUnit, useUnits } from '@/lib/measure';
 import { INFO_GAP, overlaySize, useOverlayVersion } from '@/lib/overlays';
 import { usePref } from '@/lib/prefs';
@@ -13,6 +14,8 @@ import { drawsAsSymbol } from '@/lib/logicalIcon';
 import { activePage } from '@/lib/project';
 
 export const RULER = 18;
+/** Height of the title block drawn along the bottom of the page. */
+const TB_H = 40;
 
 /** Bounding box of everything drawn, as a compact string so the sheet only re-renders when it changes. */
 function contentKey(s: NodesStore) {
@@ -67,7 +70,11 @@ export function PageSheet() {
   const key = useNodesStore(contentKey);
   const sheet = sheetSize(page.setup ?? DEFAULT_SETUP);
   const [x0, y0, x1, y1] = key ? key.split(',').map(Number) : [];
-  const b = pageBounds(key ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null, sheet);
+  // Design → Title Block: shown along the bottom of the page; the page grows so nothing ends up under it.
+  const tb = project.titleBlock?.show;
+  const b = pageBounds(key ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 + (tb ? TB_H + 8 : 0) } : null, sheet);
+  const pageNo = project.pages.filter((p) => !p.background).findIndex((p) => p.id === page.id) + 1;
+  const pageCount = project.pages.filter((p) => !p.background).length;
   const mod = (v: number) => ((v % GRID) + GRID) % GRID;
   return (
     <ViewportPortal>
@@ -84,6 +91,16 @@ export function PageSheet() {
       >
         {/* Borders & Titles: drawn on the page itself, under the diagram, sized to one printed sheet. */}
         {frame !== 'none' && <BorderArt parts={borderLayout(frame, b.w, b.h, fc, pageBorderText(project, page.id), Math.min(sheet.w, sheet.h)).parts} w={b.w} h={b.h} />}
+        {tb && !page.background && (
+          <div className="nc-title-block absolute flex border border-gray-500 bg-white text-gray-900" style={{ left: 12, right: 12, bottom: 12, height: TB_H }}>
+            {[...titleBlockCells(project, page.name), { label: 'Page', value: `${pageNo} of ${pageCount}`, weight: 0.6 }].map((c, i) => (
+              <div key={c.label} className={`flex min-w-0 flex-col justify-center px-2 ${i ? 'border-l border-gray-400' : ''}`} style={{ flex: c.weight }}>
+                <span className="text-[8px] font-semibold uppercase tracking-wide text-gray-500">{c.label}</span>
+                <span className={`truncate text-[11px] ${i === 0 ? 'font-bold' : ''}`}>{c.value || ' '}</span>
+              </div>
+            ))}
+          </div>
+        )}
         {breaks && (
           <svg className="absolute inset-0 overflow-visible" width={b.w} height={b.h} aria-hidden>
             {Array.from({ length: b.cols - 1 }, (_, i) => <line key={`c${i}`} x1={(i + 1) * sheet.w} y1={0} x2={(i + 1) * sheet.w} y2={b.h} stroke="#9ca3af" strokeDasharray="6 4" />)}
