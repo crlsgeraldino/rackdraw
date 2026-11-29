@@ -91,6 +91,25 @@ export function linkBundles(nodes: AppNode[], edges: CableEdge[], stencil: (id: 
   return out;
 }
 
+type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * The outline round a group's members (padded), or null when they don't sit together: fewer than two of them drawn,
+ * or another device's middle inside it. The canvas, the legend and the exports all use this, so they agree.
+ */
+export function groupOutline(members: string[], boxes: Map<string, Box>, pad = 16): Box | null {
+  const bs = members.map((m) => boxes.get(m)).filter((b): b is Box => !!b);
+  if (bs.length < 2) return null;
+  const x = Math.min(...bs.map((b) => b.x)) - pad, y = Math.min(...bs.map((b) => b.y)) - pad;
+  const w = Math.max(...bs.map((b) => b.x + b.w)) + pad - x, h = Math.max(...bs.map((b) => b.y + b.h)) + pad - y;
+  for (const [id, b] of boxes) {
+    if (members.includes(id)) continue;
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    if (cx > x && cx < x + w && cy > y && cy < y + h) return null;
+  }
+  return { x, y, w, h };
+}
+
 export type GroupKind = 'ha' | 'stack' | 'cluster';
 export const GROUP_LABEL: Record<GroupKind, string> = { ha: 'HA pair', stack: 'Stack', cluster: 'Cluster' };
 export interface RedundancyGroup { id: string; kind: GroupKind; members: string[]; label?: string; auto?: boolean }

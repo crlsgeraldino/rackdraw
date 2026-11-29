@@ -16,6 +16,7 @@ import { libraryNameFromFile } from './libraries';
 import { deviceListRows } from './dataImport';
 import { DEFAULT_DISPLAY } from './display';
 import { pageLegend } from './pageLegend';
+import { currentRevision, pageSheetNumber, SHEET_PREFIX, sheetNo } from './docSet';
 import { allDevices } from './project';
 import { PROJECT_FILE_VERSION, sanitizeProject, sanitizeStencils } from './sanitize';
 import { rackLabel } from './rack';
@@ -388,15 +389,16 @@ export async function exportImage(kind: 'png' | 'svg', p: Project, bounds: Rect,
 /* ---------- title block ---------- */
 
 /** Cells of the drawing title block (Visio-style border/title), left to right. "Page" is filled in per sheet. */
-export function titleBlockCells(p: Project, sheetTitle: string): { label: string; value: string; weight: number }[] {
+export function titleBlockCells(p: Project, sheetTitle: string, sheet?: string): { label: string; value: string; weight: number }[] {
   const tb = p.titleBlock;
   return [
     { label: 'Client', value: p.name, weight: 1.3 },
     { label: 'Site', value: [p.site, p.address].filter(Boolean).join(', '), weight: 1.5 },
     { label: 'Drawing', value: sheetTitle, weight: 1.5 },
+    ...(sheet ? [{ label: 'Sheet', value: sheet, weight: 0.6 }] : []),
     { label: 'Prepared by', value: tb?.preparedBy ?? '', weight: 1.1 },
     { label: 'Drawn by', value: tb?.author ?? '', weight: 0.9 },
-    { label: 'Rev', value: tb?.revision ?? '', weight: 0.4 },
+    { label: 'Rev', value: currentRevision(tb), weight: 0.4 },
     { label: 'Date', value: tb?.date || new Date().toLocaleDateString(), weight: 0.8 },
   ];
 }
@@ -431,15 +433,28 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
   const pictureTop = titled ? Math.max(m, ins.top + 12) : m + 28;
   const tableTop = titled ? Math.max(m, ins.top + 22) : m + 40;
   const bottom = Math.min(H - m - (tbH ? tbH + 8 : 0), H - ins.bottom - 10);
-  /** Sheet title of each PDF page, for its title block. */
+  /** Sheet title and drawing number of each PDF page, for its title block. */
   const sheetTitles: string[] = [];
+  const sheetNos: string[] = [];
+  /** The set's sheets (first page of each), for the sheet index: drawing number, title, page. */
+  const sheets: { no: string; title: string; page: number }[] = [];
   let pages = 0;
   const newPage = () => {
     if (pages++) doc.addPage();
   };
+  // Document set (Title block → Cover page and sheet index): a cover first; the index goes in after it at the end.
+  const asSet = p.titleBlock?.cover !== false;
+  if (asSet) {
+    newPage();
+    sheetTitles[0] = 'Cover';
+    drawCover(doc, p, W, H);
+  }
 
-  const header = (title: string) => {
-    sheetTitles[doc.getNumberOfPages() - 1] = title;
+  const header = (title: string, no = '') => {
+    const at = doc.getCurrentPageInfo().pageNumber - 1;
+    sheetTitles[at] = title;
+    sheetNos[at] = no;
+    if (no && !sheets.some((x) => x.no === no)) sheets.push({ no, title, page: at + 1 });
     // Design → Backgrounds.
     if (look?.pageColor && look.pageColor.toLowerCase() !== '#ffffff') { doc.setFillColor(safeColor(look.pageColor, '#ffffff')); doc.rect(0, 0, W, H, 'F'); }
     // The border design writes the title (drawn once every sheet exists, for "Page n of m").
@@ -455,9 +470,9 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
     doc.setTextColor(0);
   };
 
-  const picture = (title: string, img: { url: string; width: number; height: number }) => {
+  const picture = (title: string, img: { url: string; width: number; height: number }, no = '') => {
     newPage();
-    header(title);
+    header(title, no);
     const top = pictureTop;
     const ratio = Math.min((R - L) / img.width, (bottom - top) / img.height);
     doc.addImage(img.url, 'PNG', L, top, img.width * ratio, img.height * ratio, undefined, 'FAST');
@@ -506,17 +521,19 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
   for (const pg of p.pages) {
     const img = await renderPage(pg);
     if (!img) continue;
-    picture(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}` : 'Network diagram', img);
+    picture(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}` : 'Network diagram', img, pageSheetNumber(p, pg));
     legend(pg);
   }
+  let rackN = 0, tableN = 0;
   for (const rack of p.racks ?? []) {
-    picture(['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), await renderRack(p, rack));
+    picture(['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), await renderRack(p, rack), sheetNo(SHEET_PREFIX.rack, ++rackN));
   }
 
   const table = (title: string, cols: string[], widths: number[], rows: string[][]) => {
     if (!rows.length) return;
     newPage();
-    header(title);
+    const no = sheetNo(SHEET_PREFIX.table, ++tableN);
+    header(title, no);
     let y = tableTop;
     // Every line of a long cell is printed (the row grows to fit), in characters the built-in PDF font can draw.
     const lines = (cells: string[]) => cells.map((c, i) => doc.splitTextToSize(pdfText(c), widths[i] - 6) as string[]);
@@ -540,7 +557,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
       const n = Math.max(1, ...lines(r).map((l) => l.length));
       if (y + (n - 1) * 11 > bottom) {
         doc.addPage();
-        header(`${title} (cont.)`);
+        header(`${title} (cont.)`, no);
         y = tableTop;
         row(cols, true);
       }
@@ -587,10 +604,53 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
   table('Port notes', ['Device', 'Port', 'Uplink', 'Link', 'Connected to', 'IP', 'VLAN', 'Notes'], [0.15, 0.07, 0.07, 0.13, 0.2, 0.11, 0.06, 0.21].map((f) => f * avail),
     portRows(p).map((r) => [r.device, r.port, r.uplink, r.link, r.connectedTo, r.ip, r.vlan, r.notes]));
 
+  // The sheet index (and revision history) goes in after the cover, now that every sheet's page is known.
+  const front = asSet ? 1 : 0;
+  if (asSet) {
+    const revs = p.titleBlock?.revisions ?? [];
+    const rowH = 15;
+    const lines = sheets.length + 3 + (revs.length ? revs.length + 4 : 0);
+    const per = Math.max(10, Math.floor((bottom - tableTop) / rowH));
+    const n = Math.max(1, Math.ceil(lines / per));
+    for (let k = 0; k < n; k++) doc.insertPage(2 + k);
+    sheetTitles.splice(1, 0, ...Array<string>(n).fill('Sheet index'));
+    sheetNos.splice(1, 0, ...Array<string>(n).fill(''));
+    for (const x of sheets) x.page += n;
+    let pg = 2;
+    doc.setPage(pg);
+    header('Sheet index');
+    let y = tableTop;
+    const next = () => { if (y > bottom - rowH) { pg++; doc.setPage(pg); header('Sheet index (cont.)'); y = tableTop; } };
+    const avail2 = R - L;
+    const cols = (cells: string[], widths: number[], bold = false, size = 9) => {
+      next();
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(size);
+      let x = L;
+      cells.forEach((c, i) => { doc.text(pdfText(c), x + 3, y, { maxWidth: widths[i] - 6 }); x += widths[i]; });
+      doc.setDrawColor(220);
+      doc.line(L, y + 5, R, y + 5);
+      y += rowH;
+    };
+    const sw = [0.14, 0.62, 0.12, 0.12].map((f) => f * avail2);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Sheets', L, y); y += rowH + 2;
+    cols(['Sheet', 'Title', 'Rev', 'Page'], sw, true);
+    for (const x of sheets) cols([x.no, x.title, currentRevision(p.titleBlock), String(x.page)], sw);
+    if (revs.length) {
+      y += rowH;
+      next();
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Revision history', L, y); y += rowH + 2;
+      const rw = [0.08, 0.14, 0.18, 0.6].map((f) => f * avail2);
+      cols(['Rev', 'Date', 'By', 'Description'], rw, true);
+      for (const r of [...revs].reverse()) cols([r.rev, r.date, r.by ?? '', r.note], rw);
+    }
+    doc.setFont('helvetica', 'normal');
+  }
+
   // Borders & Titles, on every sheet, now that the number of sheets is known.
   if (frame !== 'none') {
     const total = doc.getNumberOfPages();
-    for (let i = 1; i <= total; i++) {
+    for (let i = 1 + front; i <= total; i++) {
       doc.setPage(i);
       const text = borderText({
         title: sheetTitles[i - 1] ?? '', client: p.name, site: p.site,
@@ -608,7 +668,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(90);
-    for (let i = 1; i <= total; i++) {
+    for (let i = 1 + front; i <= total; i++) {
       doc.setPage(i);
       const ctx = { page: i, pages: total, sheet: sheetTitles[i - 1] ?? '' };
       ([[hf!.header, 20], [hf!.footer, H - 14]] as const).forEach(([parts, y]) => {
@@ -623,9 +683,9 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
 
   if (tbH) {
     const total = doc.getNumberOfPages();
-    for (let i = 1; i <= total; i++) {
+    for (let i = 1 + front; i <= total; i++) {
       doc.setPage(i);
-      drawTitleBlock(doc, [...titleBlockCells(p, sheetTitles[i - 1] ?? ''), { label: 'Page', value: `${i} of ${total}`, weight: 0.6 }], m, H - m - tbH, W - m * 2, tbH);
+      drawTitleBlock(doc, [...titleBlockCells(p, sheetTitles[i - 1] ?? '', sheetNos[i - 1] || undefined), { label: 'Page', value: `${i} of ${total}`, weight: 0.6 }], m, H - m - tbH, W - m * 2, tbH);
     }
   }
 
@@ -633,6 +693,56 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
 }
 
 type Pdf = InstanceType<typeof import('jspdf').jsPDF>;
+
+/** The document set's cover page: client and site, what the set is, who prepared it, revision, date, number. */
+function drawCover(doc: Pdf, p: Project, W: number, H: number) {
+  const tb = p.titleBlock;
+  const accent = safeColor(p.display?.frameColor, '#1e3a8a');
+  doc.setFillColor(accent);
+  doc.rect(0, 0, 22, H, 'F');
+  const x = 72;
+  if (tb?.logo && /^data:image\/(png|jpe?g);/i.test(tb.logo)) {
+    try {
+      const props = doc.getImageProperties(tb.logo);
+      const h = 54, w = Math.min(220, (props.width / props.height) * h);
+      doc.addImage(tb.logo, /png/i.test(tb.logo.slice(0, 20)) ? 'PNG' : 'JPEG', x, 60, w, h);
+    } catch { /* a picture jsPDF can't read: no logo */ }
+  }
+  doc.setTextColor(110);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('NETWORK DOCUMENTATION', x, 200);
+  doc.setTextColor(20);
+  doc.setFontSize(34);
+  doc.text(pdfText(p.name), x, 244, { maxWidth: W - x - 60 });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(14);
+  doc.setTextColor(70);
+  const place = [p.site, p.address].filter(Boolean).join(' · ');
+  if (place) doc.text(pdfText(place), x, 272, { maxWidth: W - x - 60 });
+  doc.setDrawColor(accent);
+  doc.setLineWidth(1.5);
+  doc.line(x, 300, W - 72, 300);
+  doc.setLineWidth(0.5);
+  const rows: [string, string][] = [
+    ['Prepared by', tb?.preparedBy ?? ''],
+    ['Document no.', tb?.docNumber ?? ''],
+    ['Revision', currentRevision(tb)],
+    ['Date', tb?.date || new Date().toLocaleDateString()],
+    ['Drawn by', tb?.author ?? ''],
+  ].filter(([, v]) => v) as [string, string][];
+  doc.setFontSize(11);
+  rows.forEach(([k, v], i) => {
+    doc.setTextColor(120);
+    doc.text(k, x, 330 + i * 20);
+    doc.setTextColor(20);
+    doc.text(pdfText(v), x + 110, 330 + i * 20);
+  });
+  doc.setFontSize(9);
+  doc.setTextColor(130);
+  doc.text(pdfText(`Prepared for ${p.name}. Contains network details: share only with people who need them.`), x, H - 40);
+  doc.setTextColor(0);
+}
 
 /** Draws a Borders & Titles design on the current PDF page (sizes in points). */
 function drawBorderPdf(doc: Pdf, parts: BorderPart[]) {

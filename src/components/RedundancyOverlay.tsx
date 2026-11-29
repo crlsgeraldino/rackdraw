@@ -9,7 +9,7 @@ import { useNodesStore, ViewportPortal, type NodesStore } from '@xyflow/react';
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { DEFAULT_DISPLAY } from '@/lib/display';
 import { drawingCables } from '@/lib/rackOnly';
-import { GROUP_LABEL, linkBundles, redundancyGroups } from '@/lib/redundancy';
+import { GROUP_LABEL, groupOutline, linkBundles, redundancyGroups } from '@/lib/redundancy';
 import { getStencil, useCurrentPage, useCurrentProject } from '@/store/useDiagramStore';
 
 const PAD = 16;
@@ -74,13 +74,10 @@ export function RedundancyOverlay() {
     <ViewportPortal>
       <svg className="nc-redundancy pointer-events-none absolute left-0 top-0 overflow-visible" width={1} height={1} style={{ zIndex: 4 }} aria-hidden>
         {drawn.groups.map((g) => {
-          const bs = g.members.map((m) => boxes.get(m)).filter((b): b is { x: number; y: number; w: number; h: number } => !!b);
-          if (bs.length < 2) return null;
-          const x = Math.min(...bs.map((b) => b.x)) - PAD, y = Math.min(...bs.map((b) => b.y)) - PAD;
-          const w = Math.max(...bs.map((b) => b.x + b.w)) + PAD - x, h = Math.max(...bs.map((b) => b.y + b.h)) + PAD - y;
           // Only when the members sit together: an outline that would take in other devices is left out.
-          const others = [...boxes.entries()].some(([id, b]) => !g.members.includes(id) && b.x + b.w / 2 > x && b.x + b.w / 2 < x + w && b.y + b.h / 2 > y && b.y + b.h / 2 < y + h);
-          if (others) return null;
+          const box = groupOutline(g.members, boxes, PAD);
+          if (!box) return null;
+          const { x, y, w, h } = box;
           const label = g.label || GROUP_LABEL[g.kind];
           const tw = label.length * 6.2 + 12;
           return (

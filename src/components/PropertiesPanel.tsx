@@ -1,6 +1,8 @@
 'use client';
 
 import { linkSpeed, parseSpeed, SPEEDS } from '@/lib/redundancy';
+import { currentRevision, newRevision, nextRevision } from '@/lib/docSet';
+import type { Revision } from '@/lib/types';
 import { openChangeLog, openPortMap } from '@/lib/events';
 import { changeTime, deviceHistory } from '@/lib/changeLog';
 import { isAccessPoint } from '@/lib/wifi';
@@ -1184,6 +1186,45 @@ function ProjectProps() {
   );
 }
 
+/** The revision history: newest first; "New revision" adds the next one (A → B, 1 → 2) dated today. */
+function RevisionHistory() {
+  const tb = useCurrentProject().titleBlock;
+  const update = useDiagram((s) => s.updateTitleBlock);
+  const revs = tb?.revisions ?? [];
+  const [note, setNote] = useState('');
+  const add = () => {
+    const first = !revs.length && tb?.revision ? [{ rev: tb.revision, date: tb.date || '', by: tb.author, note: 'Earlier revision' }] : [];
+    const base = { ...tb!, revisions: first.length ? first : revs };
+    update({ revisions: [...base.revisions, newRevision(base, note.trim() || (revs.length || first.length ? 'Updated' : 'Issued'))] });
+    setNote('');
+  };
+  const edit = (i: number, patch: Partial<Revision>) => update({ revisions: revs.map((r, k) => (k === i ? { ...r, ...patch } : r)) });
+  return (
+    <div className="mt-3">
+      <span className="mb-1 block text-[11px] font-medium text-gray-500">Revision history</span>
+      <div className="flex gap-1">
+        <input className="min-w-0 flex-1 rounded border border-gray-300 px-1.5 py-0.5 text-xs outline-none focus:border-blue-500" placeholder="What changed (e.g. Added Floor 2 switch)" value={note}
+          onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
+        <button className="shrink-0 rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-blue-700" onClick={add} title={`Add revision ${nextRevision(currentRevision(tb))}, dated today`}>New revision</button>
+      </div>
+      {revs.length > 0 && (
+        <table className="mt-1.5 w-full text-[11px]">
+          <tbody>
+            {[...revs].map((r, i) => ({ r, i })).reverse().map(({ r, i }) => (
+              <tr key={i} className="border-t border-gray-100 align-top">
+                <td className="w-8 py-0.5 pr-1 font-semibold">{r.rev}</td>
+                <td className="w-20 py-0.5 pr-1 text-gray-500">{r.date}</td>
+                <td className="py-0.5"><input className="w-full rounded border border-transparent px-0.5 hover:border-gray-300 focus:border-blue-500" value={r.note} onChange={(e) => edit(i, { note: e.target.value })} aria-label={`Revision ${r.rev} description`} /></td>
+                <td className="w-4 py-0.5"><button className="text-gray-400 hover:text-red-600" title="Remove this revision" onClick={() => update({ revisions: revs.filter((_, k) => k !== i) })}>✕</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 /** Title block printed along the bottom of every PDF and printed page. */
 function TitleBlockProps() {
   const tb = useCurrentProject().titleBlock;
@@ -1202,13 +1243,39 @@ function TitleBlockProps() {
           <Field label="Prepared by (your company)" value={tb.preparedBy} onChange={(v) => update({ preparedBy: v })} />
           <div className="flex gap-2">
             <Field label="Drawn by" value={tb.author} onChange={(v) => update({ author: v })} />
-            <Field label="Revision" value={tb.revision} onChange={(v) => update({ revision: v })} />
+            {tb.revisions?.length
+              ? <div className="mb-2 flex-1"><span className="mb-0.5 block text-[11px] font-medium text-gray-500">Revision</span><div className="px-1 py-1 text-sm font-semibold">{currentRevision(tb)}</div></div>
+              : <Field label="Revision" value={tb.revision} onChange={(v) => update({ revision: v })} />}
           </div>
+          <Field label="Document number" value={tb.docNumber} onChange={(v) => update({ docNumber: v || undefined })} />
           <label className="mb-2 block">
             <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Date</span>
             <input className="w-full rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500" value={tb.date ?? ''} placeholder="Day of printing" onChange={(e) => update({ date: e.target.value })} />
           </label>
-          <p className="text-[10px] text-gray-400">Printed along the bottom of every PDF and printed page, with the client, site, drawing name and page number.</p>
+          <p className="text-[10px] text-gray-400">Printed along the bottom of every PDF and printed page, with the client, site, drawing name, sheet number (NW-01, RK-01…) and page number.</p>
+          <RevisionHistory />
+          <label className="mb-2 mt-3 flex items-start gap-2 text-xs text-gray-700">
+            <input type="checkbox" className="mt-0.5" checked={tb.cover !== false} onChange={(e) => update({ cover: e.target.checked ? undefined : false })} />
+            <span>PDF report as a document set<span className="block text-[10px] text-gray-400">A cover page, then an index of every sheet with its number and page, and the revision history.</span></span>
+          </label>
+          <div className="mb-2 flex items-center gap-2">
+            <span className="text-[11px] font-medium text-gray-500">Logo on the cover</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {tb.logo && <img src={tb.logo} alt="Logo" className="h-6 max-w-24 object-contain" />}
+            <label className="cursor-pointer rounded border border-gray-300 px-1.5 py-0.5 text-[11px] hover:bg-gray-50">
+              {tb.logo ? 'Change…' : 'Choose…'}
+              <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                if (f.size > 1_500_000) { alert('Please pick a logo under 1.5 MB.'); return; }
+                const r = new FileReader();
+                r.onload = () => update({ logo: String(r.result) });
+                r.readAsDataURL(f);
+              }} />
+            </label>
+            {tb.logo && <button className="text-[11px] text-gray-500 hover:text-red-600" onClick={() => update({ logo: undefined })}>Remove</button>}
+          </div>
         </>
       ) : (
         <p className="text-[10px] text-gray-400">Add a title block (client, site, drawing, prepared by, revision, date, page number) to PDF reports and printouts.</p>
