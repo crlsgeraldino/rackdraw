@@ -7,6 +7,8 @@ test('a Logical network page draws the networks and keeps where they are dragged
   try {
     const { page } = a;
     await newClient(page, 'E2E Logical', 'Small network + rack (up to 25 users)');
+    // A small window (as on CI), where the legend sits over part of the drawing: drags must still reach it.
+    await a.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.unmaximize(); w.setSize(1024, 700); });
     await tab(page, 'Insert');
     await page.getByRole('button', { name: 'Logical Network' }).click();
     const nets = page.locator('.react-flow__node[data-id^="lv:net:"]');
