@@ -698,6 +698,21 @@ export interface TitleBlock {
   revision?: string;
   /** Free text; empty = the day it's printed or exported. */
   date?: string;
+  /** Revision history, oldest first; the last one is the current revision (lib/docSet.ts). */
+  revisions?: Revision[];
+  /** Your company's logo (PNG / JPEG data URL), on the PDF cover page. */
+  logo?: string;
+  /** Document number on the cover and index (e.g. "ACME-NET-001"). */
+  docNumber?: string;
+  /** PDF report as a document set: cover page and sheet index first; missing = on. */
+  cover?: boolean;
+}
+
+export interface Revision {
+  rev: string;
+  date: string;
+  by?: string;
+  note: string;
 }
 
 /** One drawing in a client project (like a Visio page). Cables connect devices on the same page. */

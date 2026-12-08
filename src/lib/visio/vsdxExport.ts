@@ -20,6 +20,7 @@ import { pageLegend } from '../pageLegend';
 import { linkSpeed, SPEED_WIDTH } from '../redundancy';
 import { DEFAULT_DISPLAY } from '../display';
 import { titleBlockCells } from '../export';
+import { pageSheetNumber } from '../docSet';
 import { endPortName } from '../cableRole';
 
 /**
@@ -576,7 +577,7 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
     }
     if (tbOn) {
       const nonBg = project.pages.filter((x) => !x.background);
-      const cells = [...titleBlockCells(project, pg.name), { label: 'Page', value: `${nonBg.findIndex((x) => x.id === pg.id) + 1} of ${nonBg.length}`, weight: 0.6 }];
+      const cells = [...titleBlockCells(project, pg.name, pageSheetNumber(project, pg)), { label: 'Page', value: `${nonBg.findIndex((x) => x.id === pg.id) + 1} of ${nonBg.length}`, weight: 0.6 }];
       const total = cells.reduce((a, c) => a + c.weight, 0);
       const tw = inch(pb.w) - 0.25, th = 0.42, ty = inch(pb.h) - 0.125 - th;
       let tx = 0.125;
