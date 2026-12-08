@@ -9,6 +9,7 @@ import { drawingCables } from './rackOnly';
 import { logicalModel, zoneOf } from './logicalView';
 import { GROUP_LABEL, groupOutline, linkBundles, linkSpeed, redundancyGroups, SPEED_WIDTH, SPEEDS, type LinkSpeed } from './redundancy';
 import { nodeBox } from './logicalIcon';
+import { CHANGE_COLOR } from './scenario';
 import { CABLE_STYLES, type CableType, type DeviceNode, type Page, type Project, type StencilDef } from './types';
 
 export interface LegendItem {
@@ -74,6 +75,20 @@ export function pageLegend(p: Project, page: Page, stencil: (id: string) => Sten
     const items: LegendItem[] = [...new Set(rg.map((g) => g.kind))].map((k) => ({ label: `${GROUP_LABEL[k]} (works as one)`, color: '#475569', kind: 'group' as const }));
     if (linkBundles(page.nodes, edges, stencil).length) items.push({ label: 'Link bundle (LAG)', color: '#111827', kind: 'ring' });
     if (items.length) groups.push({ title: 'Redundancy', items });
+  }
+  // Review → Scenario: what this view shows.
+  if (s.scenario === 'changes') {
+    groups.push({ title: 'Changes', items: [
+      { label: 'New equipment', color: CHANGE_COLOR.new, kind: 'outline' },
+      { label: 'Equipment removed', color: CHANGE_COLOR.remove, kind: 'outline' },
+      { label: 'New cable', color: CHANGE_COLOR.new, kind: 'line', width: 2.5 },
+      { label: 'Cable removed', color: CHANGE_COLOR.remove, kind: 'line', width: 2.5, dash: '7 4' },
+    ] });
+    return groups;
+  }
+  if (s.scenario) {
+    groups.push({ title: 'Showing', items: [{ label: s.scenario === 'current' ? 'Current network (as it is today)' : 'Proposed network (after the job)', color: '#374151', kind: 'swatch' }] });
+    return groups;
   }
   // Planned equipment is drawn with a dashed outline (when devices aren't already coloured by status).
   if (s.deviceColor !== 'status' && devices.some((n) => n.data.status === 'planned')) {

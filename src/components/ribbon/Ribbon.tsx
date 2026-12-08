@@ -30,6 +30,7 @@ import { deviceFieldValue, reportFields } from '@/lib/report';
 import type { LayoutKind } from '@/lib/autolayout';
 import { TIDY_DEFAULTS, type TidyOptions } from '@/lib/tidy';
 import { GROUP_LABEL, type GroupKind } from '@/lib/redundancy';
+import { SCENARIOS } from '@/lib/scenario';
 import { useTidyDiagram } from '../tidyDiagram';
 import { BUILT_IN_TEMPLATES } from '@/lib/templates';
 import { HF_CODES } from '@/lib/headerFooter';
@@ -1935,6 +1936,34 @@ function RedundancyMenu() {
   );
 }
 
+/**
+ * Review → Scenario: the network as it is today, after the job, or the changes between them (lib/scenario.ts).
+ * New = Planned devices / cables marked New; going = Retired devices / cables marked Remove.
+ */
+function ScenarioPicker() {
+  const project = useCurrentProject();
+  const cur = project.display?.scenario;
+  const { setDisplay } = useDiagram.getState();
+  const label = SCENARIOS.find((x) => x.value === cur)?.label ?? 'As drawn';
+  return (
+    <div className="flex items-start pt-1">
+      <Drop width={290} trigger={(open, isOpen) => <Big icon="scenario" label={cur ? label : 'Scenario'} onClick={open} active={isOpen || !!cur} title="Show the network as it is today, as proposed, or the changes" />}>
+        {(close) => (
+          <div className="p-1 text-xs">
+            {SCENARIOS.map((x) => (
+              <button key={x.label} className={`flex w-full flex-col rounded px-2 py-1.5 text-left hover:bg-blue-50 ${cur === x.value ? 'bg-blue-50' : ''}`} onClick={() => { setDisplay({ scenario: x.value }); close(); }}>
+                <span className="font-medium text-gray-900">{cur === x.value ? '✓ ' : ''}{x.label}</span>
+                <span className="text-[10px] text-gray-500">{x.sub}</span>
+              </button>
+            ))}
+            <p className="border-t border-gray-100 px-2 pt-1.5 text-[10px] text-gray-500">New equipment is a device with Status <b>Planned</b>; equipment going is <b>Retired</b>. A cable can be marked New or Remove in its properties; one to a planned or retired device follows it. Pictures, PDFs and Visio drawings show the view chosen here. In the Bill of Materials, <b>Quote what&apos;s planned</b> quotes only the new work.</p>
+          </div>
+        )}
+      </Drop>
+    </div>
+  );
+}
+
 /** Design → Device Look: this page's devices as faceplates (as in the rack) or as network symbols. */
 function DeviceLook() {
   const page = useCurrentPage();
@@ -2218,6 +2247,9 @@ function ReviewTab() {
     <>
       <Group label="Proofing">
         <Big icon="check" label="Check Diagram" onClick={() => window.dispatchEvent(new Event(OPEN_CHECK_EVENT))} title="Find mistakes and gaps: duplicate IPs, IPs outside the IP plan, ports used twice, unconnected uplinks, warranties ending, missing details…" />
+      </Group>
+      <Group label="Scenario">
+        <ScenarioPicker />
       </Group>
       <Group label="Tracking">
         <Big icon="changeLog" label="Change Log" onClick={openChangeLog} title="What changed in this client's documentation and when — devices, IPs, ports, cables, racks, the IP plan — with notes of your own (ticket numbers, site visits); saved with the client, to CSV" />

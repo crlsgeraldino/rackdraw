@@ -11,7 +11,7 @@ import { allDevices } from './project';
 import { isPassThrough } from './trace';
 import type { CableData, CableEdge, DeviceNode, PortDef, Project, StencilDef } from './types';
 
-type Stencils = (id: string) => StencilDef | undefined;
+export type Stencils = (id: string) => StencilDef | undefined;
 
 export interface BomRow {
   /** Identifies the item in the price book (same item, same price, in every client). */

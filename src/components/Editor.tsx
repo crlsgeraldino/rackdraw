@@ -50,6 +50,7 @@ import { FindBar } from './FindBar';
 import { nodeTypes } from './nodes';
 import { logicalNodeTypes, useLogicalView } from './LogicalNodes';
 import { RedundancyOverlay } from './RedundancyOverlay';
+import { cableChange, deviceChange, hiddenIn } from '@/lib/scenario';
 import { pageOf } from '@/lib/project';
 import type { NodeChange, NodeChangeset } from '@xyflow/react';
 
@@ -181,6 +182,9 @@ function Canvas() {
       edges: bgPage.edges.map((e) => ({ ...e, selected: false, selectable: false, deletable: false, focusable: false, id: `bg:${e.id}`, source: `bg:${e.source}`, target: `bg:${e.target}`, zIndex: -1000, className: 'nc-bg' })),
     };
   }, [bgPage]);
+  // Review → Scenario: current / proposed / changes.
+  const scenario = project.display?.scenario;
+  const nodeById = useMemo(() => new Map(page.nodes.map((n) => [n.id, n])), [page.nodes]);
   // Icons with a cable on their bottom port: their label goes beside them (the cable would cross it below).
   const labelBeside = useMemo(() => {
     const out = new Set<string>();
@@ -201,7 +205,8 @@ function Canvas() {
     const keep = new Map<string, { src: AppNode; ctx: string; out: AppNode }>();
     const list = [...bg.nodes, ...page.nodes].map((src) => {
       const layerOf = (src.type === 'device' || src.type === 'shape' || src.type === 'measure') ? src.data.layer : undefined;
-      const rackOnly = src.type === 'device' && src.data.showOn === 'rack';
+      // Rack-only devices, and (Review → Scenario) what the chosen scenario leaves out, aren't drawn here.
+      const rackOnly = (src.type === 'device' && src.data.showOn === 'rack') || hiddenIn(scenario, deviceChange(src));
       const ctx = `${rackOnly ? 1 : 0}${labelBeside.has(src.id) ? 1 : 0}${layerOf && display.hidden.has(layerOf) ? 1 : 0}${layerOf && layerProps.locked.has(layerOf) ? 1 : 0}${layerOf && layerProps.noPrint.has(layerOf) ? 1 : 0}`;
       const hit = derived.current.get(src.id);
       if (hit && hit.src === src && hit.ctx === ctx) { keep.set(src.id, hit); return hit.out; }
@@ -235,13 +240,13 @@ function Canvas() {
     });
     derived.current = keep;
     return list;
-  }, [page.nodes, bg.nodes, display.hidden, layerProps, labelBeside]);
+  }, [page.nodes, bg.nodes, display.hidden, layerProps, labelBeside, scenario]);
   // Cables through rack-only patch panels: one line from end to end, "via" the panels.
   const drawn = useMemo(() => drawingCables(page.nodes, page.edges, getStencil), [page.nodes, page.edges]);
   const edges = useMemo(
     () =>
       [...bg.edges, ...page.edges, ...drawn.via].map((e) => {
-        if (drawn.hidden.has(e.id)) return { ...e, hidden: true, selected: false };
+        if (drawn.hidden.has(e.id) || (scenario && hiddenIn(scenario, cableChange(e, nodeById)))) return { ...e, hidden: true, selected: false };
         const hidden = !!(e.data?.layer && display.hidden.has(e.data.layer));
         const locked = !!(e.data?.layer && layerProps.locked.has(e.data.layer));
         const noPrint = !!(e.data?.layer && layerProps.noPrint.has(e.data.layer));
@@ -258,7 +263,7 @@ function Canvas() {
           markerStart: arrows === 'start' || arrows === 'both' ? marker : undefined,
         };
       }),
-    [page.edges, bg.edges, drawn, display, layerProps],
+    [page.edges, bg.edges, drawn, display, layerProps, scenario, nodeById],
   );
   // Logical network page: its networks, zones and routers are drawn from the client's data (not stored as items);
   // dragging one moves it here (`lvLive`) and saves where it was put when the drag ends.

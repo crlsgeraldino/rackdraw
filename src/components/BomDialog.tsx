@@ -9,6 +9,7 @@ import { usePriceBook } from './usePriceBook';
 import { LABOR_TASKS, money, parsePrice, priceQuote, QUOTE_DEFAULTS, QUOTE_HEADER, quoteRows, type QuoteSettings } from '@/lib/quote';
 import { writeXlsx } from '@/lib/xlsx';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
+import { onSiteFromCurrent } from '@/lib/scenario';
 import { useEscape } from '@/lib/useEscape';
 import { csvOf } from '@/lib/csv';
 
@@ -176,6 +177,7 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
                   <span className="font-medium text-gray-700">What does this job supply?</span>
                   <button className={btn} onClick={() => setQuote({ onSite: {} })} title="Quote every line: a new installation">Everything is new</button>
                   <button className={btn} onClick={() => setOnSite(allRows, () => 'all')} title="Quote nothing yet, then mark what you are replacing or adding as New">Client has everything</button>
+                  <button className={btn} onClick={() => setQuote({ onSite: onSiteFromCurrent(project, getStencil) })} title="Quote only the new work: devices with Status Planned and cables marked New; everything that stays counts as already on site (Review → Scenario)">Quote what&apos;s planned</button>
                   <span className="text-xs text-gray-500">Then switch single lines: New is quoted, Client has it is reused and not quoted (with labor only for what is new).</span>
                 </div>
                 {sections.map((s) => (
