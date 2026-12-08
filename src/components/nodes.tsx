@@ -8,6 +8,7 @@ import { DEFAULT_LABEL_FIELDS, DEVICE_STATUSES, isDocumented, type BackdropNode,
 import { getStencil, useCurrentProject, useDiagram, useStencil } from '@/store/useDiagramStore';
 import { drawsAsSymbol, LOGICAL_SIZE, logicalKind, logicalPorts, logicalSrc, nodeBox, type PortSpot } from '@/lib/logicalIcon';
 import { drawingCables } from '@/lib/rackOnly';
+import { CHANGE_COLOR, deviceChange } from '@/lib/scenario';
 import type { AppNode, CableEdge } from '@/lib/types';
 import { sideOf } from '@/lib/backView';
 import { deviceFieldValue } from '@/lib/report';
@@ -263,6 +264,9 @@ function DeviceNodeView({ id, data, selected, dragging }: NodeProps<DeviceNode>)
   const iconPorts = useIconPortOffsets(id, stencil);
   // Design → Device Look "Icons": front-panel devices are drawn as network symbols on this page.
   const look = useDiagram((s) => activePage(s.projects[s.currentId])?.look);
+  // Review → Scenario: in Proposed, planned equipment is drawn as installed; in Current, retired as still there; in
+  // Changes, new equipment is outlined green and tagged NEW, equipment going red and tagged REMOVE.
+  const scenario = useDiagram((s) => s.projects[s.currentId]?.display?.scenario);
   const symbol = !id.startsWith('bg:') && drawsAsSymbol(look, full) ? logicalKind(full!) : null;
   const symSize = symbol ? LOGICAL_SIZE[symbol] : { w: 0, h: 0 };
   const spots = useSymbolPorts(id, !!symbol, symbol ? full!.ports.map((p) => p.id) : NO_PORT_IDS, symSize.w, symSize.h);
@@ -299,11 +303,20 @@ function DeviceNodeView({ id, data, selected, dragging }: NodeProps<DeviceNode>)
 
   // Data colors: a colored outline; planned devices dashed, retired ones faded.
   const tint = display.device({ id, data } as DeviceNode);
-  const status = data.status ?? 'active';
-  const outline: React.CSSProperties = tint
-    ? { outline: `3px ${status === 'planned' ? 'dashed' : 'solid'} ${tint}`, outlineOffset: 4, borderRadius: 4 }
-    : status === 'planned' ? { outline: '2px dashed #2563eb', outlineOffset: 4, borderRadius: 4 } : {};
-  const fade: React.CSSProperties = status === 'retired' ? { opacity: 0.45, filter: 'grayscale(1)' } : status === 'planned' ? { opacity: 0.75 } : {};
+  const rawStatus = data.status ?? 'active';
+  const change = scenario === 'changes' ? deviceChange({ id, type: 'device', data } as DeviceNode) : undefined;
+  const status = (scenario === 'proposed' && rawStatus === 'planned') || (scenario === 'current' && rawStatus === 'retired') || change ? 'active' : rawStatus;
+  const outline: React.CSSProperties = change
+    ? { outline: `3px ${change === 'new' ? 'solid' : 'dashed'} ${CHANGE_COLOR[change]}`, outlineOffset: 4, borderRadius: 4 }
+    : tint
+      ? { outline: `3px ${status === 'planned' ? 'dashed' : 'solid'} ${tint}`, outlineOffset: 4, borderRadius: 4 }
+      : status === 'planned' ? { outline: '2px dashed #2563eb', outlineOffset: 4, borderRadius: 4 } : {};
+  const fade: React.CSSProperties = change === 'remove' ? { opacity: 0.55 } : status === 'retired' ? { opacity: 0.45, filter: 'grayscale(1)' } : status === 'planned' ? { opacity: 0.75 } : {};
+  const changeTag = change && (
+    <div className="nc-change-tag pointer-events-none absolute -top-3 left-0 z-10 rounded px-1 text-[9px] font-bold leading-[14px] text-white" style={{ background: CHANGE_COLOR[change] }}>
+      {change === 'new' ? 'NEW' : 'REMOVE'}
+    </div>
+  );
   // Home → Line / Weight: an outline round the device, just outside its drawing.
   const bd = data.border;
   const borderBox = (w: number, h: number) => bd && (
@@ -366,6 +379,7 @@ function DeviceNodeView({ id, data, selected, dragging }: NodeProps<DeviceNode>)
       <div className={`relative flex flex-col items-center ${selected ? 'nc-selected-icon' : ''}`} style={{ width: w }} {...hover.bind}>
         {quickInfo}
         <NodeBadges data={data} selected={selected} />
+        {changeTag}
         <DataGraphics data={data} />
         <div className="relative" style={{ width: w, height: h, ...outline, ...fade }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -394,6 +408,7 @@ function DeviceNodeView({ id, data, selected, dragging }: NodeProps<DeviceNode>)
         {resizer}
         {quickInfo}
         <NodeBadges data={data} selected={selected} />
+        {changeTag}
         <DataGraphics data={data} />
         <div ref={iconPorts.ref} className="relative" style={{ width: stencil.width * k, height: stencil.height * k, ...outline, ...fade, transform: rot ? `rotate(${rot}deg)` : undefined }}>
           <IconArt id={stencil.id} size={stencil.width * k} />
@@ -415,6 +430,7 @@ function DeviceNodeView({ id, data, selected, dragging }: NodeProps<DeviceNode>)
       {resizer}
       {quickInfo}
       <NodeBadges data={data} selected={selected} />
+        {changeTag}
       {/* The drawing, its port markers and its ports turn together; React Flow reads the turned port positions. */}
       <div
         className={rot ? 'absolute' : undefined}

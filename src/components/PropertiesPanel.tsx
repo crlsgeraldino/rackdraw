@@ -916,6 +916,14 @@ function CableProps({ edge }: { edge: CableEdge }) {
       <CableFunction edges={[edge]} />
       <CableLength id={id} data={data} />
       <CableSpeed edge={edge} />
+      <label className="mb-2 block">
+        <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Change <span className="font-normal text-gray-400">(current vs proposed)</span></span>
+        <select className="w-full rounded border border-gray-300 px-1.5 py-1 text-sm" value={data.change ?? ''} onChange={(e) => { snapshot(); update(id, { change: (e.target.value || undefined) as CableData['change'] }); }}>
+          <option value="">As its devices (stays, unless a device is planned or retired)</option>
+          <option value="new">New: the job adds it</option>
+          <option value="remove">Remove: the job takes it out</option>
+        </select>
+      </label>
       <Field label="VLAN(s)" value={data.vlan} onChange={(v) => update(id, { vlan: v })} mono list={VLAN_LIST} />
       <VlanOptions />
       <div className="flex gap-2">

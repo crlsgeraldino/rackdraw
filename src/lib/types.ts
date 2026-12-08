@@ -540,6 +540,8 @@ export interface CableData extends Record<string, unknown>, TextLook {
   weight?: number;
   /** Link speed ("1G", "10G"…); missing = worked out from its ports (lib/redundancy.ts). Faster links draw heavier. */
   speed?: string;
+  /** Current vs proposed: a cable the job adds or takes out; missing = as its ends (lib/scenario.ts). */
+  change?: 'new' | 'remove';
   /** What the cable is for (WAN uplink, uplink, access…); missing = worked out from its ends; 'none' = none. */
   role?: import('./cableRole').CableRole | 'none';
   /** The text this cable shows; missing = the client's setting (Design → Cable Text). */
@@ -592,6 +594,8 @@ export interface DisplaySettings {
   cablePorts?: boolean;
   /** HA pairs / stacks outlined and link bundles (LAG) marked on network pages; missing = on (lib/redundancy.ts). */
   showRedundancy?: boolean;
+  /** Review → Scenario: the network as it is, after the job, or the changes; missing = as drawn (lib/scenario.ts). */
+  scenario?: import('./scenario').Scenario;
   /** Design → Backgrounds: the drawing page's colour; missing = white. */
   pageColor?: string;
   /** Design → Borders & Titles: a border design round the page, most with the page name, client, date and page number. */

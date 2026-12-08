@@ -18,6 +18,7 @@ import { drawsAsSymbol, logicalKind, logicalSrc, symbolStencil } from '../logica
 import { logicalModel, LV, zoneOf } from '../logicalView';
 import { pageLegend } from '../pageLegend';
 import { linkSpeed, SPEED_WIDTH } from '../redundancy';
+import { cableChange, CHANGE_COLOR, deviceChange, hiddenIn } from '../scenario';
 import { DEFAULT_DISPLAY } from '../display';
 import { titleBlockCells } from '../export';
 import { pageSheetNumber } from '../docSet';
@@ -185,6 +186,7 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       const layer = n.type === 'device' || n.type === 'shape' || n.type === 'measure' ? n.data.layer : undefined;
       if (layer && hidden.has(layer)) continue;
       if (isRackOnly(n)) continue; // drawn in its rack only
+      if (hiddenIn(project.display?.scenario, deviceChange(n))) continue; // not in this scenario (Review → Scenario)
       const f0 = front.length, t0 = texts.length, z0 = zones.length;
       switch (n.type) {
         case 'backdrop':
@@ -479,6 +481,8 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
     for (const e of [...pg.edges.filter((x) => !drawn.hidden.has(x.id)), ...drawn.via]) {
       const d = (e.data ?? { cable: 'Cat6' }) as CableData;
       if (d.layer && hidden.has(d.layer)) continue;
+      const chg = cableChange(e, new Map(pg.nodes.map((x) => [x.id, x])));
+      if (hiddenIn(project.display?.scenario, chg)) continue;
       const path = document.querySelector<SVGPathElement>(`.react-flow__edge[data-id="${CSS.escape(e.id)}"] path.react-flow__edge-path`);
       if (!path) continue;
       const total = path.getTotalLength();
@@ -488,7 +492,9 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       const pts = simplify(raw, 0.6).map((p) => ({ x: X(p.x), y: Y(p.y) }));
       // Faster links heavier, as on screen (unless the cable has its own weight).
       const sp = linkSpeed(e, new Map(pg.nodes.map((x) => [x.id, x])), ctx.stencilOf);
-      const st = sp && !d.weight ? { ...colors.cable(d), width: SPEED_WIDTH[sp] } : colors.cable(d);
+      const st0 = sp && !d.weight ? { ...colors.cable(d), width: SPEED_WIDTH[sp] } : colors.cable(d);
+      const shown = project.display?.scenario === 'changes' && chg ? chg : undefined;
+      const st = shown ? { ...st0, color: CHANGE_COLOR[shown], dash: shown === 'remove' ? '7 4' : st0.dash } : st0;
       const role = edgeRole(pg.nodes, { ...e, data: d }, ctx.stencilOf);
       const arrows = d.arrows ?? 'none';
       const ends = [pg.nodes.find((x) => x.id === e.source), pg.nodes.find((x) => x.id === e.target)].map((x) => (x?.type === 'device' ? x.data.name : x?.type === 'shape' ? x.data.text : ''));

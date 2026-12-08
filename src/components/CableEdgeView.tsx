@@ -8,6 +8,7 @@ import { lookStyle, type AppNode, type CableEdge, type DeviceData } from '@/lib/
 import { getStencil, useDiagram } from '@/store/useDiagramStore';
 import { cableText, deviceIndex, edgeRole, endPortName, type CableTag } from '@/lib/cableRole';
 import { linkSpeed, SPEED_WIDTH } from '@/lib/redundancy';
+import { cableChange, CHANGE_COLOR } from '@/lib/scenario';
 import { activePage } from '@/lib/project';
 import { JUMP_R, jumpsFor, laneIndex, publishDrawn, publishRoute, separateParallel, useDrawnVersion, useRoutesVersion } from '@/lib/jumps';
 import { useDisplay } from './useDisplay';
@@ -175,7 +176,13 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
     const p = s.projects[s.currentId];
     return p ? linkSpeed({ source, target, sourceHandle: sourceHandleId, targetHandle: targetHandleId, data }, deviceIndex(activePage(p).nodes) as Map<string, AppNode>, getStencil) : undefined;
   });
-  const style = speed && !data?.weight ? { ...baseStyle, width: SPEED_WIDTH[speed] } : baseStyle;
+  const sped = speed && !data?.weight ? { ...baseStyle, width: SPEED_WIDTH[speed] } : baseStyle;
+  // Review → Scenario → Changes: a new cable green, one being taken out red and dashed.
+  const change = useDiagram((s) => {
+    const p = s.projects[s.currentId];
+    return p?.display?.scenario === 'changes' ? cableChange({ source, target, data }, deviceIndex(activePage(p).nodes) as Map<string, AppNode>) : undefined;
+  });
+  const style = change ? { ...sped, color: CHANGE_COLOR[change], dash: change === 'remove' ? '7 4' : sped.dash } : sped;
   // Text on the cable: the client's choice (Design → Cable Text) unless this cable has its own; the function is only
   // worked out when the text shows it (a string from the store, so the cable re-draws only when it changes).
   const tag: CableTag = useDiagram((s) => data?.tag ?? s.projects[s.currentId]?.display?.cableTag ?? 'label');

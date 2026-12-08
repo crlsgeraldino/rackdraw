@@ -30,6 +30,7 @@ const P: Record<string, ReactNode> = {
   arrange: <><rect x="7.5" y="1.5" width="5" height="4" /><rect x="1.5" y="14" width="5" height="4" /><rect x="13.5" y="14" width="5" height="4" /><path d="M10 5.5V10M4 14v-4h12v4" /></>,
   find: <><circle cx="8.5" cy="8.5" r="5.5" /><path d="M13 13l5 5" /></>,
   logical: <><path d="M10 1.5v3M10 8v2.5M5 10.5h10M5 10.5V12M15 10.5V12" /><rect x="7" y="4.5" width="6" height="3.5" rx=".6" fill="#dc2626" stroke="#7f1d1d" /><rect x="1.5" y="12" width="7" height="6" rx="1" fill="#dbeafe" stroke="#2563eb" /><rect x="11.5" y="12" width="7" height="6" rx="1" fill="#dcfce7" stroke="#16a34a" /></>,
+  scenario: <><rect x="1.5" y="4" width="7" height="12" rx="1" /><rect x="11.5" y="4" width="7" height="12" rx="1" fill="#dcfce7" stroke="#16a34a" /><path d="M8.5 10h3M10 8.5l1.5 1.5-1.5 1.5" /><path d="M3.5 7h3M3.5 10h3M13.5 7h3M13.5 10h3M13.5 13h3" /></>,
   tidy: <><rect x="2" y="12.5" width="16" height="6" rx="1.5" strokeDasharray="2 1.5" /><rect x="8" y="2" width="4" height="3" /><rect x="4" y="14.5" width="4" height="2" /><rect x="12" y="14.5" width="4" height="2" /><path d="M10 5v4M6 14.5V9h8v5.5" /><path d="M15.5 1.5l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z" fill="#f59e0b" stroke="#f59e0b" strokeWidth=".6" /></>,
   look: <><rect x="1.5" y="3" width="9" height="4" rx=".8" /><path d="M3.5 5h1M6 5h1M8.5 5h.5" /><rect x="10" y="12" width="8.5" height="5" rx="1" fill="#2563eb" stroke="#1e3a8a" /><path d="M6 7.5v3.5h4" /><path d="M8.5 9.5l1.5 1.5-1.5 1.5" /></>,
   replace: <><path d="M3 6h10l-3-3M17 14H7l3 3" /></>,

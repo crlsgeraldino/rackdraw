@@ -11,6 +11,16 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.16.0',
+    title: 'Current vs proposed',
+    items: [
+      'Review → Scenario shows the network as it is today, as proposed after the job, or the changes between them.',
+      'Changes: new equipment outlined green and tagged NEW, equipment going red and tagged REMOVE, new cables green, removed cables red and dashed.',
+      'New is a device with Status Planned, going is Retired; a cable can be marked New or Remove. PDFs, pictures and Visio drawings follow the view.',
+      'Bill of Materials → Quote what\'s planned: everything that stays counts as already on site, so the quote covers only the new work.',
+    ],
+  },
+  {
     version: '1.15.0',
     title: 'Document set: cover, sheet index, revisions',
     items: [
