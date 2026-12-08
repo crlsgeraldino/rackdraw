@@ -16,6 +16,8 @@ import { libraryNameFromFile } from './libraries';
 import { deviceListRows } from './dataImport';
 import { DEFAULT_DISPLAY } from './display';
 import { pageLegend } from './pageLegend';
+import { endName, FRAMEWORKS } from './compliance';
+import { logicalModel } from './logicalView';
 import { currentRevision, pageSheetNumber, SHEET_PREFIX, sheetNo } from './docSet';
 import { allDevices } from './project';
 import { PROJECT_FILE_VERSION, sanitizeProject, sanitizeStencils } from './sanitize';
@@ -591,6 +593,18 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
     table('IP plan', ['VLAN', 'Name', 'Subnet', 'Gateway', 'DHCP range', 'Use', 'Next free', 'Notes'], [0.06, 0.13, 0.13, 0.1, 0.18, 0.2, 0.09, 0.11].map((f) => f * avail),
       ip.plan.map((r) => [r.vlan, r.name, r.subnet, r.gateway, r.dhcp, r.use, r.next, r.notes]));
     table('IP addresses', ['IP', 'Device', 'VLAN', 'Check'], [0.15, 0.35, 0.25, 0.25].map((f) => f * avail), ip.ips.map((r) => [r.ip, r.device, r.vlan, r.check]));
+  }
+  // Data → Compliance: each network's scope, and the data flows (numbered as on the Logical network page).
+  if (p.compliance) {
+    const c = p.compliance;
+    const fw = FRAMEWORKS[c.framework];
+    const scopeText = (s?: string) => (s === 'in' ? `In scope (${c.framework === 'custom' ? c.name || 'in scope' : fw.scope})` : s === 'connected' ? 'Connected to scope' : s === 'out' ? 'Out of scope' : 'Not assessed');
+    table(`Compliance scope: ${fw.label}`, ['VLAN', 'Name', 'Subnet', 'Gateway', 'Scope'], [0.08, 0.22, 0.18, 0.14, 0.38].map((f) => f * avail),
+      (p.vlans ?? []).map((v) => [v.vlan, v.name, v.subnet ?? '', v.gateway ?? '', scopeText(v.scope)]));
+    const lm = logicalModel(p, getStencil);
+    const devName = (id: string) => allDevices(p).find((d) => d.id === id)?.data.name;
+    table('Data flows', ['#', 'Flow', 'From', 'To', 'Protocol', 'Encrypted', 'Notes'], [0.04, 0.18, 0.19, 0.19, 0.12, 0.1, 0.18].map((f) => f * avail),
+      (c.flows ?? []).map((f, i) => [String(i + 1), f.name, endName(f.from, lm, devName), endName(f.to, lm, devName), f.protocol ?? '', f.encrypted === false ? 'No' : 'Yes', f.notes ?? '']));
   }
   {
     const lc = lifecycleTableRows(p);

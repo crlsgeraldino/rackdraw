@@ -8,6 +8,7 @@
 import { allDevices } from './project';
 import { ipOf, ipToInt, intToIp, parseCidr, vlanOfIp, type VlanDef } from './ipam';
 import { isRackOnly } from './rackOnly';
+import type { DataFlow, Scope } from './compliance';
 import type { DeviceNode, Project, StencilDef } from './types';
 
 export type ZoneKind = 'edge' | 'dmz' | 'servers' | 'lan' | 'voice' | 'mgmt' | 'iot' | 'guest';
@@ -52,6 +53,8 @@ export interface LvSubnet {
   members: LvMember[];
   /** Worked out from device IPs (no IP Plan entry). */
   inferred?: boolean;
+  /** Compliance scope (Data → Compliance). */
+  scope?: Scope;
 }
 export interface LvRouter { id: string; name: string; ip?: string; stencilId: string; links: { subnet: string; ip?: string }[] }
 export interface LvModel {
@@ -97,7 +100,7 @@ export function logicalModel(p: Project, stencil: (id: string) => StencilDef | u
     key: v.id, vlan: v.vlan, name: v.name || (v.vlan ? `VLAN ${v.vlan}` : v.subnet ?? 'Network'), cidr: v.subnet, gateway: v.gateway,
     dhcp: v.dhcpStart && v.dhcpEnd ? `${lastOctet(v.dhcpStart)}–${lastOctet(v.dhcpEnd)}` : undefined,
     // The VLAN's own colour (Design → Cables by VLAN), else its zone's, so the box matches the band it sits in.
-    color: v.color ?? (v.inferred ? PALETTE[i % PALETTE.length] : zoneOf(guessZone(v)).color), zone: guessZone(v), members: [], inferred: v.inferred,
+    color: v.color ?? (v.inferred ? PALETTE[i % PALETTE.length] : zoneOf(guessZone(v)).color), zone: guessZone(v), members: [], inferred: v.inferred, scope: v.scope,
   }));
   const subnetOfVlan = (n: string) => subnets.find((s) => s.vlan && s.vlan === n);
 
@@ -137,6 +140,12 @@ export interface LvLayout {
   subnets: { key: string; box: LvBox }[];
   devices: { id: string; role: 'internet' | 'router'; box: LvBox }[];
   links: { id: string; from: string; to: string; label?: string; color: string }[];
+  /** Outside parties the data flows to or from ("Payment processor"). */
+  externals: { name: string; box: LvBox }[];
+  /** Data flows, numbered, between canvas items (Data → Compliance). */
+  flows: { id: string; n: number; from: string; to: string; encrypted?: boolean }[];
+  /** Where the data-flow table goes (under everything), when there are flows. */
+  flowTable?: LvBox;
 }
 
 export const LV = { subnetW: 250, header: 68, row: 22, maxRows: 10, deviceW: 150, deviceH: 96, gap: 28, zonePad: 18, zoneHead: 30 };
@@ -148,8 +157,8 @@ export const subnetHeight = (s: LvSubnet) => LV.header + Math.max(1, Math.min(s.
  * Where everything goes: the ISP side stacked at the top, the routers in a row below it, then the zones side by side
  * (wrapping at `maxWidth`), each holding its networks in a row. `moved` holds positions the user dragged things to.
  */
-export function logicalLayout(m: LvModel, moved: Record<string, { x: number; y: number }> = {}, maxWidth = 2600): LvLayout {
-  const out: LvLayout = { zones: [], subnets: [], devices: [], links: [] };
+export function logicalLayout(m: LvModel, moved: Record<string, { x: number; y: number }> = {}, maxWidth = 2600, dataFlows: DataFlow[] = []): LvLayout {
+  const out: LvLayout = { zones: [], subnets: [], devices: [], links: [], externals: [], flows: [] };
   // Zones and their networks, measured first so the routers can be centred over them.
   const groups = ZONES.map((z) => ({ z, nets: m.subnets.filter((s) => s.zone === z.id) })).filter((g) => g.nets.length);
   const sized = groups.map((g) => {
@@ -198,6 +207,28 @@ export function logicalLayout(m: LvModel, moved: Record<string, { x: number; y: 
     }
     y += h + LV.gap * 2;
   }
+
+  // Outside parties, to the right of the ISP side; the data flows between canvas items; their table below.
+  const extNames = [...new Set(dataFlows.flatMap((f) => [f.from, f.to]).filter((r) => r.startsWith('ext:')).map((r) => r.slice(4)))];
+  extNames.forEach((name, i) => {
+    out.externals.push({ name, box: { ...at(`lv:ext:${name}`, { x: width / 2 + LV.deviceW + 80 + i * (LV.deviceW + LV.gap), y: 0 }), w: LV.deviceW, h: 64 } });
+  });
+  const itemOf = (ref: string): string | undefined => {
+    if (ref.startsWith('ext:')) return `lv:ext:${ref.slice(4)}`;
+    if (ref.startsWith('net:')) return m.subnets.some((x) => x.key === ref.slice(4)) ? `lv:net:${ref.slice(4)}` : undefined;
+    if (ref.startsWith('dev:')) {
+      const id = ref.slice(4);
+      if (m.internet.some((d) => d.id === id) || m.routers.some((d) => d.id === id)) return `lv:dev:${id}`;
+      const home = m.subnets.find((x) => x.members.some((d) => d.id === id));
+      return home ? `lv:net:${home.key}` : undefined;
+    }
+    return undefined;
+  };
+  dataFlows.forEach((f, i) => {
+    const from = itemOf(f.from), to = itemOf(f.to);
+    if (from && to && from !== to) out.flows.push({ id: `lv:f:${f.id}`, n: i + 1, from, to, encrypted: f.encrypted });
+  });
+  if (dataFlows.length) out.flowTable = { ...at('lv:flows', { x: 0, y }), w: Math.max(560, Math.min(width, 900)), h: 40 + dataFlows.length * 22 };
 
   // ISP chain, router uplinks, and each router's link to the networks it is the gateway of.
   for (let i = 1; i < m.internet.length; i++) out.links.push({ id: `lv:l:i${i}`, from: `lv:dev:${m.internet[i - 1].id}`, to: `lv:dev:${m.internet[i].id}`, color: '#ea580c' });

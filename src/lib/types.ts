@@ -775,6 +775,8 @@ export interface Project {
   reports?: import('./report').ReportDef[];
   /** Cost estimate / quote settings (Data → Bill of Materials → Labor & quote). */
   quote?: import('./quote').QuoteSettings;
+  /** Compliance scope and data flows (Data → Compliance; lib/compliance.ts). */
+  compliance?: import('./compliance').Compliance;
   /** VLAN / IP plan (Data → IP Plan). */
   vlans?: import('./ipam').VlanDef[];
   display?: DisplaySettings;

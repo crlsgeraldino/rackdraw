@@ -20,6 +20,8 @@ export interface VlanDef {
   color?: string;
   /** Security zone on the logical page (lib/logicalView.ts ZONES); missing = guessed from the name. */
   zone?: import('./logicalView').ZoneKind;
+  /** Compliance scope (Data → Compliance): in scope, connected to it, or out of scope; missing = not assessed. */
+  scope?: import('./compliance').Scope;
   notes?: string;
 }
 

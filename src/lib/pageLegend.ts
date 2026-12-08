@@ -10,6 +10,7 @@ import { logicalModel, zoneOf } from './logicalView';
 import { GROUP_LABEL, groupOutline, linkBundles, linkSpeed, redundancyGroups, SPEED_WIDTH, SPEEDS, type LinkSpeed } from './redundancy';
 import { nodeBox } from './logicalIcon';
 import { CHANGE_COLOR } from './scenario';
+import { FRAMEWORKS, SCOPE_STYLE } from './compliance';
 import { CABLE_STYLES, type CableType, type DeviceNode, type Page, type Project, type StencilDef } from './types';
 
 export interface LegendItem {
@@ -38,6 +39,16 @@ export function pageLegend(p: Project, page: Page, stencil: (id: string) => Sten
     if (m.internet.length && m.routers.length) links.push({ label: 'Internet / WAN', color: '#ea580c', kind: 'line', width: 2.5 });
     if (m.routers.some((r) => r.links.length)) links.push({ label: 'Gateway for the network', color: '#334155', kind: 'line', width: 2.5 });
     if (links.length) groups.push({ title: 'Links', items: links });
+    // Data → Compliance: the scopes used, and the data flows.
+    const c = p.compliance;
+    if (c) {
+      const used = new Set(m.subnets.map((x) => x.scope).filter(Boolean));
+      const items: LegendItem[] = (['in', 'connected', 'out'] as const).filter((k) => used.has(k))
+        .map((k) => ({ label: k === 'in' ? `In scope: ${FRAMEWORKS[c.framework].scope}${c.framework === 'custom' && c.name ? ` (${c.name})` : ''}` : SCOPE_STYLE[k].label, color: SCOPE_STYLE[k].color, kind: 'swatch' as const }));
+      if (c.flows?.length) items.push({ label: 'Data flow (numbered)', color: '#7c3aed', kind: 'line', width: 2.2 });
+      if (c.flows?.some((f) => f.encrypted === false)) items.push({ label: 'Data flow, not encrypted', color: '#dc2626', kind: 'line', width: 2.2, dash: '7 4' });
+      if (items.length) groups.push({ title: FRAMEWORKS[c.framework].label === 'Custom' ? 'Compliance' : FRAMEWORKS[c.framework].label, items });
+    }
     return groups;
   }
 
