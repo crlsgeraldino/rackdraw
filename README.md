@@ -1013,6 +1013,16 @@ Switch to **Racks** (View → Racks) to draw rack elevations for the client.
   - with no IP Plan yet, each private /24 the devices' IPs fall in is drawn as a network.
   Drag zones, networks and devices to arrange the page (one Ctrl+Z undoes a move); double-click a device to go to it
   on its own page. Notes and shapes you add are ordinary items. Prints, PDFs and Save as Visio drawing include it.
+- **Compliance scope** (Data → **Compliance**): pick the framework (**PCI DSS** cardholder data environment,
+  **HIPAA** ePHI, **CMMC** CUI, or a scope of your own) and mark each network **In scope**, **Connected to scope** or
+  **Out of scope**. List the **data flows** (from a network, device or outside party such as a payment processor, to
+  another; protocol; encrypted or not). The Logical network page then shows a badge on each network ("IN SCOPE
+  (CDE)") with a heavy red border on in-scope ones, the outside parties, the flows as numbered arrows (red and
+  dashed when not encrypted) and a flow table, and the legend explains them: the network diagram and data-flow
+  diagram PCI DSS 4.0.1 asks for (req. 1.2.3 / 1.2.4). Check Diagram flags a guest or wireless network in scope, an
+  in-scope network with no firewall shown in front of it, a flow leaving the network unencrypted, and flows to
+  things no longer in the client. The PDF report adds a Compliance scope table and a Data flows table; Save as Visio
+  drawing includes it all.
 - **IP plan** (Data → **IP Plan**): the client's VLANs and subnets.
   - Each VLAN: number, name, zone (for the Logical network page), subnet (CIDR, e.g. `10.0.10.0/24`), gateway, DHCP
     range, a colour and notes. **Add VLANs

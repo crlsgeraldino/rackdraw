@@ -17,6 +17,7 @@ import { drawingCables, isRackOnly } from '../rackOnly';
 import { drawsAsSymbol, logicalKind, logicalSrc, symbolStencil } from '../logicalIcon';
 import { logicalModel, LV, zoneOf } from '../logicalView';
 import { pageLegend } from '../pageLegend';
+import { endName, SCOPE_STYLE, scopeBadge } from '../compliance';
 import { linkSpeed, SPEED_WIDTH } from '../redundancy';
 import { cableChange, CHANGE_COLOR, deviceChange, hiddenIn } from '../scenario';
 import { DEFAULT_DISPLAY } from '../display';
@@ -452,7 +453,26 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
             text: { text: `${n.vlan ? `VLAN ${n.vlan} · ` : ''}${n.name}\n${sub}`, sizePt: 8, bold: true, color: '#FFFFFF', align: 'left', valign: 'top', margin: 0.06 } });
           // Pushed after the body so it's on top of it; the device list starts below it.
           front[front.length - 1] = { ...front[front.length - 1], text: { ...(front[front.length - 1] as { text: NonNullable<VShape['text']> }).text, margin: 0.06 }, box: { ...ib, y: ib.y + head - 0.02, h: ib.h - head + 0.02 } } as VShape;
-          front.push({ kind: 'rect', name: `${n.name} frame`, box: ib, fill: null, line: n.color, lineWeightPt: 1, rounding: 0.05 });
+          const inScope = !!project.compliance && n.scope === 'in';
+          front.push({ kind: 'rect', name: `${n.name} frame`, box: ib, fill: null, line: inScope ? SCOPE_STYLE.in.color : n.color, lineWeightPt: inScope ? 2.5 : 1, rounding: 0.05 });
+          // Data → Compliance: the scope badge on its top edge.
+          const badge = scopeBadge(n.scope, project.compliance);
+          if (badge && n.scope) {
+            const bw = badge.length * 0.055 + 0.12;
+            texts.push({ kind: 'rect', name: `${n.name} scope`, box: { x: ib.x + ib.w - bw - 0.08, y: ib.y - 0.08, w: bw, h: 0.16 }, fill: SCOPE_STYLE[n.scope].color, line: null, rounding: 0.03,
+              text: { text: badge, sizePt: 6.5, bold: true, color: '#FFFFFF', margin: 0.01 } });
+          }
+        } else if (id.startsWith('lv:ext:')) {
+          // An outside party the data flows to or from.
+          zones.push({ kind: 'rect', name: id.slice('lv:ext:'.length), box: ib, fill: '#F5F3FF', line: '#8B5CF6', lineWeightPt: 1.5, dashed: true, rounding: 0.2,
+            text: { text: id.slice('lv:ext:'.length), sizePt: 8, bold: true, color: '#4C1D95' } });
+        } else if (id === 'lv:flows') {
+          // The data-flow table, as on screen.
+          const flows = project.compliance?.flows ?? [];
+          const name = (r: string) => endName(r, lm, (did) => pg.nodes.concat(...project.pages.map((x) => x.nodes)).find((x) => x.id === did && x.type === 'device')?.data.name as string | undefined);
+          const lines = flows.map((f, i) => `${i + 1}.  ${f.name}:  ${name(f.from)} → ${name(f.to)}${f.protocol ? `  (${f.protocol})` : ''}${f.encrypted === false ? '  NOT ENCRYPTED' : f.encrypted ? '  encrypted' : ''}`);
+          texts.push({ kind: 'rect', name: 'Data flows', box: ib, fill: '#FFFFFF', line: '#C4B5FD', lineWeightPt: 0.75,
+            text: { text: `DATA FLOWS\n${lines.join('\n')}`, sizePt: 7.5, color: '#1F2937', align: 'left', valign: 'top', margin: 0.06 } });
         } else if (id.startsWith('lv:dev:')) {
           const d = devs.get(id.slice('lv:dev:'.length));
           const st = d ? ctx.stencilOf(d.stencilId) : undefined;
@@ -471,7 +491,16 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
         raw.push(el.getPointAtLength(total));
         const stroke = el.style.stroke || getComputedStyle(el).stroke;
         const hexOf = (c: string) => { const m = c.match(/\d+/g); return c.startsWith('#') ? c : m && m.length >= 3 ? `#${m.slice(0, 3).map((v) => Number(v).toString(16).padStart(2, '0')).join('')}` : '#334155'; };
-        cables.push({ kind: 'line', name: 'Link', points: simplify(raw, 0.6).map((q) => ({ x: X(q.x), y: Y(q.y) })), line: hexOf(stroke), lineWeightPt: 1.8 });
+        const dashed = /\b[1-9]\d*\s+[1-9]/.test(el.style.strokeDasharray || '');
+        cables.push({ kind: 'line', name: 'Link', points: simplify(raw, 0.6).map((q) => ({ x: X(q.x), y: Y(q.y) })), line: hexOf(stroke), lineWeightPt: 1.8, dashed });
+        // A data flow's number, where it sits on screen.
+        const label = el.closest('.react-flow__edge')?.querySelector<SVGTextElement>('.react-flow__edge-text');
+        if (label?.textContent) {
+          const bb = label.getBBox();
+          const r = 0.09;
+          texts.push({ kind: 'ellipse', name: `Flow ${label.textContent}`, box: { x: X(bb.x + bb.width / 2) - r, y: Y(bb.y + bb.height / 2) - r, w: 2 * r, h: 2 * r }, fill: hexOf(stroke), line: null,
+            text: { text: label.textContent, sizePt: 7, bold: true, color: '#FFFFFF', margin: 0 } });
+        }
       }
     }
 

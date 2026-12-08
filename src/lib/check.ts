@@ -1,3 +1,5 @@
+import { complianceIssues } from './compliance';
+import { logicalModel } from './logicalView';
 import { rackPower } from './rackPower';
 import { ipOf, ipPlanProblems } from './ipam';
 import { lifecycleProblems } from './lifecycle';
@@ -176,6 +178,16 @@ export function checkProject(p: Project, stencilOf: (id: string) => StencilDef |
     const pw = rackPower(p, r, stencilOf);
     const anchor = r.items.map((it) => it.nodeId).find((id) => id && pageOfDevice.has(id));
     for (const w of pw.warnings) add(/over the|overloaded/.test(w) ? 'warning' : 'info', 'Rack power', `${r.name}: ${w}`, anchor ? pageOfDevice.get(anchor)! : p.pages[0].id, 'node', anchor ?? '');
+  }
+
+  // Compliance scope and data flows (Data → Compliance): shown on the Logical network page when there is one.
+  if (p.compliance) {
+    const logical = p.pages.find((pg) => pg.kind === 'logical');
+    const deviceIds = new Set(devices.map((d) => d.n.id));
+    for (const c of complianceIssues(p.compliance, p.vlans ?? [], logicalModel(p, stencilOf), deviceIds)) {
+      const home = c.deviceId ? pageOfDevice.get(c.deviceId) : undefined;
+      add(c.severity, c.rule, c.message, home && !logical ? home : (logical ?? p.pages[0]).id, 'node', home && !logical ? c.deviceId! : '');
+    }
   }
 
   const order: Record<Severity, number> = { error: 0, warning: 1, info: 2 };

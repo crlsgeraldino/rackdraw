@@ -48,11 +48,17 @@ export function Legend() {
   const page = useCurrentPage();
   const s = project.display ?? DEFAULT_DISPLAY;
   const groups = useMemo(() => (s.showLegend ? pageLegend(project, page, getStencil) : []), [s.showLegend, project, page]);
+  const [open, setOpen] = useState(true);
   if (!groups.length) return null;
+  // The drawing underneath stays usable: clicks and drags go through the legend (only its header takes them, to fold
+  // it away), as it sits over a corner of the canvas.
   return (
-    <div className="nc-legend max-w-60 rounded border border-gray-300 bg-white/95 p-2 text-[11px] shadow-sm">
-      <div className="mb-1 border-b border-gray-200 pb-0.5 text-[11px] font-bold uppercase tracking-wide text-gray-700">Legend</div>
-      {groups.map((g) => (
+    <div className="nc-legend pointer-events-none max-w-60 rounded border border-gray-300 bg-white/95 p-2 text-[11px] shadow-sm">
+      <button className={`pointer-events-auto flex w-full items-center justify-between text-[11px] font-bold uppercase tracking-wide text-gray-700 ${open ? 'mb-1 border-b border-gray-200 pb-0.5' : ''}`}
+        onClick={() => setOpen((o) => !o)} title={open ? 'Fold the legend away (it stays on PDFs and Visio drawings)' : 'Show the legend'} aria-expanded={open}>
+        Legend <span className="ml-3 text-gray-400">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && groups.map((g) => (
         <div key={g.title} className="mb-1 last:mb-0">
           <div className="mb-0.5 font-semibold uppercase tracking-wide text-gray-500">{g.title}</div>
           {g.items.map((i) => (

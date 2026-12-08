@@ -11,6 +11,16 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.17.0',
+    title: 'Compliance scope and data flows',
+    items: [
+      'Data → Compliance: pick PCI DSS, HIPAA, CMMC or your own scope, and mark each network in scope, connected or out of scope.',
+      'Record the data flows (to a payment processor, a cloud backup…): numbered arrows on the Logical network page, red when not encrypted, with a flow table.',
+      'Check Diagram flags guest Wi-Fi in scope, in-scope networks with no firewall in front, and unencrypted flows leaving the network.',
+      'The PDF report lists the scope and the flows; the legend now sits at the bottom left, clear of the drawing.',
+    ],
+  },
+  {
     version: '1.16.0',
     title: 'Current vs proposed',
     items: [

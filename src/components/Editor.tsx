@@ -525,7 +525,8 @@ function Canvas() {
         <WifiOverlay />
         <GuidesLayer />
         {!presenting && <AutoConnectArrows />}
-        <Panel position="top-left"><Legend /></Panel>
+        {/* Bottom-left: the top-left corner is where pages start, and the legend hid what was drawn there. */}
+        <Panel position="bottom-left" style={{ pointerEvents: 'none' }}><Legend /></Panel>
         <RedundancyOverlay />
         {minimap && <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'zone' || n.type === 'backdrop' || n.type === 'measure' ? 'transparent' : n.type === 'note' ? '#fde68a' : '#374151')} />}
       </ReactFlow>
