@@ -3,6 +3,7 @@
 import { ask, notify } from '@/components/MessageHost';
 import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
 import { CommandSearch } from './CommandSearch';
+import { TemplateThumb } from '../TemplateThumb';
 import { setFocus, useFocus } from '../FocusLayer';
 import { focusOptions } from '@/lib/vlanFocus';
 import { controlsIn, findControl, type Command } from './commands';
@@ -39,7 +40,7 @@ import { TIDY_DEFAULTS, type TidyOptions } from '@/lib/tidy';
 import { GROUP_LABEL, type GroupKind } from '@/lib/redundancy';
 import { cableChange, deviceChange, SCENARIOS, type Scenario } from '@/lib/scenario';
 import { useTidyDiagram } from '../tidyDiagram';
-import { BUILT_IN_TEMPLATES } from '@/lib/templates';
+import { BUILT_IN_TEMPLATES, type Template } from '@/lib/templates';
 import { HF_CODES } from '@/lib/headerFooter';
 import { TABLE_PRESETS, activeCell, deleteCol, deleteRow, insertCol, insertRow, makeTable } from '@/lib/table';
 import { openNumberShapes } from '../NumberShapesDialog';
@@ -598,10 +599,11 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
   }, [onClose]);
   const field = 'rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500';
   const grouped = new Set(TEMPLATE_GROUPS.flatMap((g) => g.ids));
-  const card = (id: string, title: string, sub: string, del?: () => void) => (
-    <div key={id} className={`group relative cursor-pointer rounded border p-2 text-left ${pick === id ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-gray-200 hover:border-blue-300'}`} onClick={() => setPick(id)} onDoubleClick={() => { setPick(id); setTimeout(create, 0); }}>
-      <div className="text-sm font-medium text-gray-900">{title}</div>
-      <div className="text-[11px] text-gray-500">{sub}</div>
+  const card = (id: string, title: string, sub: string, del?: () => void, project?: Template['project']) => (
+    <div key={id} role="option" aria-selected={pick === id} aria-label={title} title={sub} className={`group relative cursor-pointer rounded border p-1.5 text-left ${pick === id ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-gray-200 hover:border-blue-300'}`} onClick={() => setPick(id)} onDoubleClick={() => { setPick(id); setTimeout(create, 0); }}>
+      <TemplateThumb project={project} label={title} />
+      <div className="text-[13px] font-medium leading-tight text-gray-900">{title}</div>
+      <div className="line-clamp-2 text-[11px] leading-snug text-gray-500">{sub}</div>
       {del && <button type="button" className="absolute right-1 top-1 hidden rounded px-1 text-xs text-gray-400 hover:text-red-600 group-hover:block" onClick={async (e) => { e.stopPropagation(); if (await ask(`Delete the template "${title}"?`)) { del(); if (pick === id) setPick('blank'); } }} aria-label={`Delete template ${title}`}>✕</button>}
     </div>
   );
@@ -609,7 +611,7 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
     <div className="fixed inset-0 z-[2000] flex items-start justify-center bg-black/30 pt-16" onMouseDown={onClose}>
       <form
         role="dialog" aria-modal="true" aria-label="New client"
-        className="w-[min(680px,94vw)] rounded-lg bg-white p-4 shadow-xl"
+        className="w-[min(820px,94vw)] rounded-lg bg-white p-4 shadow-xl"
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={(e) => { e.preventDefault(); create(); }}
       >
@@ -623,24 +625,24 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
         </div>
         <div className="max-h-[52vh] overflow-y-auto">
           <div className="mt-3 mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Start from</div>
-          <div className="grid grid-cols-2 gap-2">{card('blank', 'Blank drawing', 'One empty network page.')}</div>
+          <div role="listbox" aria-label="Blank" className="grid grid-cols-4 gap-2">{card('blank', 'Blank drawing', 'One empty network page.')}</div>
           {TEMPLATE_GROUPS.map((g) => (
             <div key={g.title}>
               <div className="mt-3 mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">{g.title}</div>
-              <div className="grid grid-cols-2 gap-2">
-                {g.ids.map((id) => BUILT_IN_TEMPLATES.find((t) => t.id === id)).filter((t): t is (typeof BUILT_IN_TEMPLATES)[number] => !!t).map((t) => card(t.id, t.name, t.description))}
+              <div role="listbox" aria-label={g.title} className="grid grid-cols-4 gap-2">
+                {g.ids.map((id) => BUILT_IN_TEMPLATES.find((t) => t.id === id)).filter((t): t is (typeof BUILT_IN_TEMPLATES)[number] => !!t).map((t) => card(t.id, t.name, t.description, undefined, t.project))}
               </div>
             </div>
           ))}
           {BUILT_IN_TEMPLATES.some((t) => !grouped.has(t.id)) && (
-            <div className="mt-2 grid grid-cols-2 gap-2">{BUILT_IN_TEMPLATES.filter((t) => !grouped.has(t.id)).map((t) => card(t.id, t.name, t.description))}</div>
+            <div role="listbox" aria-label="Other templates" className="mt-2 grid grid-cols-4 gap-2">{BUILT_IN_TEMPLATES.filter((t) => !grouped.has(t.id)).map((t) => card(t.id, t.name, t.description, undefined, t.project))}</div>
           )}
         </div>
         {mine.length > 0 && (
           <>
             <div className="mt-3 mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">My templates</div>
-            <div className="grid max-h-60 grid-cols-2 gap-2 overflow-y-auto">
-              {mine.map((t) => card(t.id, t.name, t.description || `${t.project.pages.length} page${t.project.pages.length === 1 ? '' : 's'}`, () => useDiagram.getState().deleteTemplate(t.id)))}
+            <div role="listbox" aria-label="My templates" className="grid max-h-60 grid-cols-4 gap-2 overflow-y-auto">
+              {mine.map((t) => card(t.id, t.name, t.description || `${t.project.pages.length} page${t.project.pages.length === 1 ? '' : 's'}`, () => useDiagram.getState().deleteTemplate(t.id), t.project))}
             </div>
           </>
         )}
