@@ -11,6 +11,15 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.19.0',
+    title: 'Visio cables stay connected',
+    items: [
+      'Save as Visio: each cable is a Visio connector glued to the port it plugs into. Move a device in Visio and its cables follow, re-routed at right angles.',
+      'Until something moves, each cable keeps the path RackDraw drew; cables leave the side of the device their port is on.',
+      'A device\'s label, info box and tags move with it in Visio, and cable labels and port names follow their cable.',
+    ],
+  },
+  {
     version: '1.18.0',
     title: 'Before-and-after proposals',
     items: [
