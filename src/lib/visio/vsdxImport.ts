@@ -138,7 +138,7 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
     for (const it of items) {
       // Doors and windows RackDraw saved come back as doors and windows (their extra lines are drawn by them).
       const own = it.data[RD_SHAPE];
-      if (own === 'doorway' || own === 'window-glass') continue;
+      if (own === 'doorway' || own === 'window-glass' || own === 'redundancy') continue;
       if (own === 'door' || own === 'window') {
         const pts = it.points ?? [];
         const box = own === 'door' && pts.length

@@ -15,7 +15,7 @@ import { getStencil, useCurrentPage, useCurrentProject } from '@/store/useDiagra
 const PAD = 16;
 const INK = '#475569';
 
-interface Ring { key: string; cx: number; cy: number; rx: number; ry: number; angle: number; label: string }
+interface Ring { key: string; cx: number; cy: number; rx: number; ry: number; angle: number; label: string; edges: string[] }
 
 export function RedundancyOverlay() {
   const project = useCurrentProject();
@@ -62,7 +62,7 @@ export function RedundancyOverlay() {
         const a = p0.getPointAtLength(Math.max(0, L * best.t - 4)), c = p0.getPointAtLength(Math.min(L, L * best.t + 4));
         const angle = (Math.atan2(c.y - a.y, c.x - a.x) * 180) / Math.PI;
         const cx = best.pts.reduce((s, p) => s + p.x, 0) / best.pts.length, cy = best.pts.reduce((s, p) => s + p.y, 0) / best.pts.length;
-        out.push({ key: b.key, cx, cy, rx: 6, ry: best.spread / 2 + 9, angle, label: b.label });
+        out.push({ key: b.key, cx, cy, rx: 6, ry: best.spread / 2 + 9, angle, label: b.label, edges: b.edges });
       }
       setRings(out);
     });
@@ -81,7 +81,7 @@ export function RedundancyOverlay() {
           const label = g.label || GROUP_LABEL[g.kind];
           const tw = label.length * 6.2 + 12;
           return (
-            <g key={g.id} data-nc-group={label} data-x={x} data-y={y} data-w={w} data-h={h}>
+            <g key={g.id} data-nc-group={label} data-x={x} data-y={y} data-w={w} data-h={h} data-members={g.members.join(' ')}>
               <rect x={x} y={y} width={w} height={h} rx={Math.min(26, h / 2)} fill="none" stroke={INK} strokeWidth={1.5} strokeDasharray="7 4" />
               <rect x={x + 14} y={y - 8} width={tw} height={16} rx={8} fill="#fff" stroke={INK} strokeWidth={1} />
               <text x={x + 14 + tw / 2} y={y + 4} textAnchor="middle" fontSize={10.5} fontWeight={600} fill={INK} style={{ fontFamily: 'inherit' }}>{label}</text>
@@ -96,7 +96,7 @@ export function RedundancyOverlay() {
           const below = Math.abs(Math.cos(a)) >= 0.5;
           if (below && ly < r.cy) ly = r.cy - Math.cos(a) * k;
           return (
-            <g key={r.key} data-nc-ring={r.label} data-cx={r.cx} data-cy={r.cy} data-rx={r.rx} data-ry={r.ry} data-angle={r.angle}>
+            <g key={r.key} data-nc-ring={r.label} data-cx={r.cx} data-cy={r.cy} data-rx={r.rx} data-ry={r.ry} data-angle={r.angle} data-edges={r.edges.join(' ')}>
               <ellipse cx={r.cx} cy={r.cy} rx={r.rx} ry={r.ry} transform={`rotate(${r.angle} ${r.cx} ${r.cy})`} fill="none" stroke="#111827" strokeWidth={1.6} />
               <text x={lx} y={ly + (below ? 9 : 3.5)} textAnchor={below ? 'middle' : 'start'} fontSize={10} fontWeight={600} fill="#111827" stroke="#fff" strokeWidth={3} paintOrder="stroke" style={{ fontFamily: 'inherit' }}>{r.label}</text>
             </g>
