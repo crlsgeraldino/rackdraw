@@ -1,5 +1,6 @@
 'use client';
 
+import { rackInScenario } from '@/lib/scenario';
 import { fmtRuntime, rackPower, upsRating } from '@/lib/rackPower';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { activePage, allDevices } from '@/lib/project';
@@ -12,7 +13,7 @@ import { groupLibraries } from '@/lib/libraries';
 import { patchRows, rackCables, rackPortStates } from '@/lib/rackPatching';
 import { isPassThrough, pathLength, pathText, tracePath } from '@/lib/trace';
 import { STENCILS } from '@/lib/stencils';
-import { PORT_STATUSES, type CableData, type Rack, type RackDepth, type RackItem, type StencilDef } from '@/lib/types';
+import { PORT_STATUSES, type AppNode, type CableData, type Rack, type RackDepth, type RackItem, type StencilDef } from '@/lib/types';
 import { findStencil, getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { rackFromDiagram } from './rackFromDiagram';
 import { cordTargets, INNER_W, RackElevation, rackSize, routeAt, uAtPoint, type CordHandle, type RackPreview } from './RackElevation';
@@ -168,12 +169,19 @@ function BuildFromDiagram({ className }: { className: string }) {
 
 /* ------------------------------------------------------------------ */
 
-function Elevations({ rack, hotCable }: { rack: Rack; hotCable: string | null }) {
+function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string | null }) {
   const devices = useDevices();
   const project = useCurrentProject();
+  // Review → Scenario: the rack as it is today, after the job, or the changes (lib/scenario.ts).
+  const scn = useMemo(() => rackInScenario(stored, devices as Map<string, AppNode>, project.display?.scenario), [stored, devices, project.display?.scenario]);
+  const rack = scn.rack;
   const [showCables, setShowCables] = useState(true);
   const portStates = useMemo(() => rackPortStates(project), [project]);
-  const cables = useMemo(() => (showCables ? rackCables(project, rack) : []), [project, rack, showCables]);
+  const cables = useMemo(() => {
+    if (!showCables) return [];
+    const edges = new Map(project.pages.flatMap((pg) => pg.edges).map((e) => [e.id, e]));
+    return rackCables(project, stored).filter((c) => { const e = edges.get(c.id); return !e || !scn.cableHidden(e); });
+  }, [project, stored, showCables, scn]);
   const custom = useDiagram((s) => s.customStencils);
   const selectedId = useDiagram((s) => s.selectedRackItemId);
   const { placeRackItem, updateRackItem, addDeviceToRack, selectRackItem, putOnShelf } = useDiagram.getState();
@@ -378,6 +386,7 @@ function Elevations({ rack, hotCable }: { rack: Rack; hotCable: string | null })
               onPortHover={dragging || cordDrag ? undefined : setPortHover}
               onCordDown={onCordDown(face)}
               cordDrag={cordDrag?.face === face ? cordDrag : null}
+              changes={scn.changes}
             />
           </div>
         ))}

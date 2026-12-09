@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { CHANGE_COLOR, type Change } from '@/lib/scenario';
 import { rackLabel } from '@/lib/rack';
 import { shelfArtHeight, shelfWidth, TRAY_PX } from '@/lib/rackShelf';
 import { isSmallGear } from '@/lib/autoRack';
@@ -54,6 +55,8 @@ interface Props {
   preview?: RackPreview | null;
   /** Hide items being dragged so the preview shows where they will land. */
   hiddenId?: string | null;
+  /** Review → Scenario → Changes: items that are new / going, outlined and tagged (lib/scenario.ts). */
+  changes?: Map<string, Change>;
   onItemPointerDown?: (item: RackItem, e: React.PointerEvent) => void;
   svgRef?: React.Ref<SVGSVGElement>;
   /** Rendered width in px; height follows the rack's proportions. */
@@ -656,7 +659,7 @@ function Plug({ x, y, color, w }: { x: number; y: number; color: string; w: numb
 /*  The elevation                                                      */
 /* ------------------------------------------------------------------ */
 
-export function RackElevation({ rack, face, devices, stencil, selectedId, preview, hiddenId, onItemPointerDown, svgRef, width, portStates, cables, hotCable, onPortHover, onCordDown, cordDrag }: Props) {
+export function RackElevation({ rack, face, devices, stencil, selectedId, preview, hiddenId, onItemPointerDown, svgRef, width, portStates, cables, hotCable, onPortHover, onCordDown, cordDrag, changes }: Props) {
   const size = rackSize(rack);
   const x0 = RAIL;
   const frameR = RAIL * 2 + INNER_W;
@@ -731,6 +734,7 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
               <title>{device?.data.name ?? 'Missing device'}</title>
               <ShelfDevice it={it} face={face} x0={x0} y={y} device={device} stencil={st} ports={device ? portStates?.get(device.id) : undefined} />
               {selectedId === it.id && <rect x={bx - 3} y={b.y - 3} width={b.w + 6} height={b.h + 6} fill="none" stroke="#3b82f6" strokeWidth={3} rx={3} />}
+              {changes?.get(it.id) && <rect x={bx - 3} y={b.y - 3} width={b.w + 6} height={b.h + 6} fill="none" stroke={CHANGE_COLOR[changes.get(it.id)!]} strokeWidth={3} strokeDasharray={changes.get(it.id) === 'remove' ? '6 3' : undefined} rx={3} />}
             </g>
           );
         }
@@ -750,8 +754,10 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
             <line x1={frameR + 2} x2={labelX - 4} y1={y + h / 2} y2={y + h / 2} stroke="#9ca3af" strokeWidth={1} strokeDasharray="3 2" />
             <circle cx={labelX - 4} cy={y + h / 2} r={2} fill="#9ca3af" />
             {selectedId === it.id && <rect x={x0 - 16} y={y - 1} width={INNER_W + 32} height={h + 2} fill="none" stroke="#3b82f6" strokeWidth={3} rx={3} />}
+            {changes?.get(it.id) && <rect x={x0 - 14} y={y + 1} width={INNER_W + 28} height={h - 2} fill="none" stroke={CHANGE_COLOR[changes.get(it.id)!]} strokeWidth={3} strokeDasharray={changes.get(it.id) === 'remove' ? '7 4' : undefined} rx={3} />}
             <text x={labelX} y={y + h / 2 - (extra ? 2 : -4)} fontSize={12} fill="#111827">
               <tspan fontWeight={600}>{rackLabel(it)}</tspan> {name}
+              {changes?.get(it.id) && <tspan fontWeight={700} fill={CHANGE_COLOR[changes.get(it.id)!]}>{changes.get(it.id) === 'new' ? '  NEW' : '  REMOVE'}</tspan>}
             </text>
             {extra && <text x={labelX} y={y + h / 2 + 12} fontSize={10} fill="#6b7280">{extra}</text>}
           </g>

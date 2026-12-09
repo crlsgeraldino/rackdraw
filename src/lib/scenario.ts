@@ -5,7 +5,7 @@
  * The quote can then cover just the new work: everything that stays counts as already on site.
  */
 import { billOfMaterials, type OnSite, type Stencils } from './bom';
-import type { AppNode, CableEdge, Project } from './types';
+import type { AppNode, CableEdge, Project, Rack } from './types';
 
 export type Scenario = 'current' | 'proposed' | 'changes';
 export type Change = 'new' | 'remove';
@@ -37,6 +37,27 @@ export function cableChange(e: Pick<CableEdge, 'source' | 'target' | 'data'>, by
 
 /** Whether an item with this change is left out of the scenario's view. */
 export const hiddenIn = (s: Scenario | undefined, c: Change | undefined) => (s === 'current' && c === 'new') || (s === 'proposed' && c === 'remove');
+
+/**
+ * A rack as the scenario shows it: items the view hides are left out (with the power cords to them), and in Changes
+ * each new / going item is named, for its outline and tag. `cableHidden` says which patch cords to leave out.
+ */
+export function rackInScenario(rack: Rack, byId: Map<string, AppNode>, s: Scenario | undefined): { rack: Rack; changes: Map<string, Change>; cableHidden: (edge: Pick<CableEdge, 'source' | 'target' | 'data'>) => boolean } {
+  const changes = new Map<string, Change>();
+  if (!s) return { rack, changes, cableHidden: () => false };
+  const items = rack.items.filter((it) => {
+    const c = it.nodeId ? deviceChange(byId.get(it.nodeId)) : undefined;
+    if (c && s === 'changes') changes.set(it.id, c);
+    return !hiddenIn(s, c);
+  });
+  const kept = new Set(items.map((it) => it.id));
+  const power = rack.power?.filter((c) => kept.has(c.from) && kept.has(c.to));
+  return {
+    rack: items.length === rack.items.length && power?.length === rack.power?.length ? rack : { ...rack, items, ...(rack.power ? { power } : {}) },
+    changes,
+    cableHidden: (e) => hiddenIn(s, cableChange(e, byId)),
+  };
+}
 
 /**
  * What the client already has, for the quote: the bill of materials of the equipment and cables that stay (neither
