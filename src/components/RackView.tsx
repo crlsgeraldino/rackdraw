@@ -234,7 +234,7 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
     const shelf = shelfPayload(payload);
     const zero = payload.type === 'accessory' ? ACCESSORIES[payload.index].zeroU : undefined;
     // Zero-U items go up the side channel, the whole height of the rack.
-    if (zero) { setPreview({ face, p: { u: 1, height: rack.units, valid: !!freeSide(rack, depthFor(face, payload), zero) } }); return; }
+    if (zero) { const side = freeSide(rack, depthFor(face, payload), zero); setPreview({ face, p: { u: 1, height: rack.units, valid: !!side, zeroU: side ?? zero } }); return; }
     setPreview({ face, p: { u, height: shelf ? 1 : payload.height, valid: shelf ? shelfOk(u) : fits(rack, u, payload.height, depthFor(face, payload)) } });
   };
   const onDrop = (face: 'front' | 'rear') => (e: React.DragEvent) => {
@@ -340,6 +340,8 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
   const onItemPointerDown = (face: 'front' | 'rear') => (it: RackItem, e: React.PointerEvent) => {
     e.preventDefault();
     selectRackItem(it.id);
+    // A zero-U strip the whole height of the rack has nowhere to move: a click only selects it.
+    if (it.zeroU && it.u === 1 && it.height === rack.units) return;
     const svg = refs[face].current!;
     const grab = uAtPoint(rack, svg, e.clientY, 1) ; // unit under the pointer
     const offset = it.u + it.height - 1 - grab; // units between pointer and the item's top
@@ -351,7 +353,7 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
       moved = true;
       target = u;
       setDragging(it);
-      setPreview({ face, p: { u, height: it.height, valid: it.shelf ? shelfOk(u) : fits(rack, u, it.height, it.depth, it.id, it.zeroU) } });
+      setPreview({ face, p: { u, height: it.height, valid: it.shelf ? shelfOk(u) : fits(rack, u, it.height, it.depth, it.id, it.zeroU), zeroU: it.zeroU } });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -687,7 +689,7 @@ function ItemPower({ rack, item }: { rack: Rack; item: RackItem }) {
   const sources = powerSources(rack, devices, stencil).filter((s) => !fed.has(s.itemId));
   const nameOf = (itemId: string) => {
     const it = rack.items.find((x) => x.id === itemId);
-    return it?.kind === 'device' ? devices.get(it.nodeId ?? '')?.data.name ?? 'Device' : `${it?.label || it?.kind || 'Item'} (U${it?.u})`;
+    return it?.kind === 'device' ? devices.get(it.nodeId ?? '')?.data.name ?? 'Device' : `${it?.label || it?.kind || 'Item'} (${it ? rackLabel(it) : ''})`;
   };
   const ownPorts = (st?.ports ?? []).some((p) => p.kind === 'power');
   if (!inlets.length && !source) return null;

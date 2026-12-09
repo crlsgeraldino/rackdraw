@@ -389,6 +389,7 @@ async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only, tr
     for (const n of el.querySelectorAll<HTMLElement>('.react-flow__node')) if (!only.nodes.has(n.dataset.id ?? '')) hidden.push(n);
     for (const g of el.querySelectorAll('g.react-flow__edge')) if (!only.edges.has(g.getAttribute('data-id') ?? '')) hidden.push(g.closest('svg') ?? g);
     for (const l of document.querySelectorAll('[data-edge-label]')) if (!only.edges.has(l.getAttribute('data-edge-label') ?? '')) hidden.push(l);
+    for (const c of el.querySelectorAll('.nc-camera-views path')) if (!only.nodes.has(c.getAttribute('data-camera') ?? '')) hidden.push(c);
     hidden.forEach((h) => h.classList.add('nc-export-hide'));
   }
   document.body.classList.add('nc-exporting');

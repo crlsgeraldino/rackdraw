@@ -1,4 +1,4 @@
-import { findFreeU, fits, RACK_SIZES } from './rack';
+import { findFreeU, fits, RACK_SIZES, resizeRack } from './rack';
 import { INNER_PX, placeOnShelf, SHELF_GAP, SHELF_PAD, shelfWidth, U_PX } from './rackShelf';
 import type { DeviceNode, Rack, RackItem, StencilDef } from './types';
 
@@ -128,7 +128,7 @@ export function mountInto(rack: Rack, devices: DeviceNode[], stencil: (id: strin
     if (g.shelf) {
       let placed = placeOnShelf(r, g.d.id, shelfWidth(g.st, 1), widthOf);
       while (!placed && r.units < MAX_RACK_U) {
-        r = { ...r, units: RACK_SIZES.find((n) => n > r.units) ?? MAX_RACK_U };
+        r = resizeRack(r, RACK_SIZES.find((n) => n > r.units) ?? MAX_RACK_U);
         placed = placeOnShelf(r, g.d.id, shelfWidth(g.st, 1), widthOf);
       }
       if (placed) { r = placed; mounted++; } else left.push(g.d);
@@ -137,7 +137,7 @@ export function mountInto(rack: Rack, devices: DeviceNode[], stencil: (id: strin
     let u = g.role === 'ups' ? lowestFree(r, g.units) : findFreeU(r, g.units, 'full');
     while (u === null && r.units < MAX_RACK_U) {
       // Grow from the top: positions count from the bottom, so what is mounted stays put.
-      r = { ...r, units: RACK_SIZES.find((n) => n > r.units) ?? MAX_RACK_U };
+      r = resizeRack(r, RACK_SIZES.find((n) => n > r.units) ?? MAX_RACK_U);
       u = findFreeU(r, g.units, 'full');
     }
     if (u === null) { left.push(g.d); continue; }

@@ -204,7 +204,7 @@ function HelpDialog({ section, onSection, onClose }: { section: HelpSection; onS
   useEscape(onClose);
   const cur = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
       <div className="flex h-[min(640px,90vh)] w-[min(900px,96vw)] overflow-hidden rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Help">
         <nav className="w-48 shrink-0 overflow-y-auto border-r border-gray-200 bg-gray-50 py-2" aria-label="Help topics">
           <div className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Help</div>
@@ -279,7 +279,7 @@ function Welcome({ onClose }: { onClose: () => void }) {
     </button>
   );
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
       <div className="flex max-h-[85vh] w-[min(520px,94vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Welcome to RackDraw">
         <div className="flex items-center border-b border-gray-200 px-5 py-3">
           <h2 className="text-base font-semibold text-gray-900">Welcome to RackDraw</h2>

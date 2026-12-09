@@ -1,6 +1,6 @@
 'use client';
 
-import { isCamera, viewOf, type CameraView } from '@/lib/cameraView';
+import { cleanCameraView, isCamera, viewOf, type CameraView } from '@/lib/cameraView';
 import { PhotoStrip } from './PhotoStrip';
 import { notify } from '@/components/MessageHost';
 import { linkSpeed, parseSpeed, SPEEDS } from '@/lib/redundancy';
@@ -144,13 +144,13 @@ function NextFreeIp({ onPick }: { onPick: (ip: string) => void }) {
  * A number field that keeps exactly what is typed ("49.", "1,0") until it is left (or Enter), then stores the number:
  * turning each keystroke into a number made decimals and thousands impossible to type.
  */
-function NumField({ label, value, onChange, price }: { label: string; value?: number; onChange: (v: number | undefined) => void; price?: boolean }) {
+function NumField({ label, value, onChange, price, signed }: { label: string; value?: number; onChange: (v: number | undefined) => void; price?: boolean; signed?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
     const t = draft.trim();
     const n = price ? parsePrice(t) : Number(t.replace(',', '.'));
-    onChange(t === '' || n === undefined || !Number.isFinite(n) || n < 0 ? undefined : n);
+    onChange(t === '' || n === undefined || !Number.isFinite(n) || (n < 0 && !signed) ? undefined : n);
     setDraft(null);
   };
   return (
@@ -251,7 +251,7 @@ function CameraSection({ node }: { node: DeviceNode }) {
   const pg = useCurrentPage();
   const update = useDiagram((s) => s.updateNodeData);
   const v = viewOf(node, pg.scale);
-  const cv = node.data.cameraView ?? {};
+  const cv = cleanCameraView(node.data.cameraView) ?? {};
   const set = (patch: Partial<CameraView>) => update(node.id, { cameraView: { ...cv, ...patch } });
   const turn = (dir: number) => { useDiagram.getState().snapshot(); set({ direction: dir }); };
   return (
@@ -264,9 +264,9 @@ function CameraSection({ node }: { node: DeviceNode }) {
         ))}
       </div>
       <div className="flex gap-2">
-        <NumField label="Direction (°)" value={cv.direction} onChange={(n) => set({ direction: n })} />
-        <NumField label="View angle (°)" value={cv.angle} onChange={(n) => set({ angle: n })} />
-        <NumField label={`Range (${v.unit})`} value={cv.range} onChange={(n) => set({ range: n })} />
+        <NumField label="Direction (°)" signed value={cv.direction} onChange={(n) => set({ direction: n === undefined ? undefined : ((n % 360) + 360) % 360 })} />
+        <NumField label="View angle (°)" value={cv.angle} onChange={(n) => set({ angle: n === undefined ? undefined : Math.min(360, Math.max(1, n)) })} />
+        <NumField label={`Range (${v.unit})`} value={cv.range === undefined ? undefined : v.range} onChange={(n) => set({ range: n || undefined, unit: n ? v.unit : undefined })} />
       </div>
       <p className="text-[10px] text-gray-400">
         Drawn on floor plans{pg.scale ? ' to scale' : ` (set the drawing scale for a true-to-scale cone; now ${v.range} ${v.unit})`}. 0° faces up the page; typical lenses: 2.8 mm ≈ 100°, 4 mm ≈ 80°, 6 mm ≈ 55°.

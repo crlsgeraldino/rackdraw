@@ -105,7 +105,9 @@ function contentBoundsOf(rf: ReturnType<typeof useReactFlow<AppNode>>, ids: stri
   let [x0, y0, x1, y1] = [b.x, b.y, b.x + b.width, b.y + b.height];
   // For a selection, only the labels / info boxes of the selected items count.
   const scope = onlyTheirs ? ids.map((id) => `.react-flow__node[data-id="${CSS.escape(id)}"]`) : ['.react-flow__viewport'];
-  document.querySelectorAll(scope.flatMap((s) => [`${s} .nc-infobox`, `${s} .nc-device-label`, `${s}.nc-measure, ${s} .nc-measure *`]).join(', ')).forEach((el) => {
+  // Camera views reach well past their camera: the whole cone is in the picture.
+  const cones = onlyTheirs ? ids.map((id) => `.nc-camera-views path[data-camera="${CSS.escape(id)}"]:not(.nc-noprint)`) : ['.react-flow__viewport .nc-camera-views path:not(.nc-noprint)'];
+  document.querySelectorAll([...scope.flatMap((s) => [`${s} .nc-infobox`, `${s} .nc-device-label`, `${s}.nc-measure, ${s} .nc-measure *`]), ...cones].join(', ')).forEach((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width) return;
     const a = rf.screenToFlowPosition({ x: r.left, y: r.top }, { snapToGrid: false });

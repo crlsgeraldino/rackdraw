@@ -4,7 +4,7 @@
  * Data → Lifecycle → Renewals: the client's software licences, domains, SSL certificates, subscriptions and support
  * contracts, with their expiry dates. Lapsing ones show in Check Diagram like warranties do.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { newRenewal, RENEWAL_KINDS, renewalRows, type Renewal, type RenewalKind } from '@/lib/clientInfo';
 import { LIFE_STATES, SOON_DAYS, whenText } from '@/lib/lifecycle';
 import { money, parsePrice } from '@/lib/quote';
@@ -27,11 +27,17 @@ export function RenewalsTab({ currency }: { currency: string }) {
   const project = useCurrentProject();
   const updateProject = useDiagram((s) => s.updateProject);
   const list = project.renewals ?? [];
-  const rows = renewalRows(project);
+  // Most urgent first when the tab opens; then rows stay put while they are edited (new ones at the bottom).
+  const sorted = renewalRows(project);
+  const order = useRef<string[] | null>(null);
+  if (!order.current) order.current = sorted.map((r) => r.id);
+  for (const r of sorted) if (!order.current.includes(r.id)) order.current.push(r.id);
+  const rows = [...sorted].sort((a, b) => order.current!.indexOf(a.id) - order.current!.indexOf(b.id));
   const save = (next: Renewal[]) => updateProject({ renewals: next.length ? next : undefined });
   const set = (id: string, patch: Partial<Renewal>) => save(list.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const remove = (id: string) => save(list.filter((r) => r.id !== id));
-  const yearly = rows.reduce((t, r) => t + (r.cost ?? 0), 0);
+  // What the renewals still running cost, each over its own term (monthly, yearly, 3-year…).
+  const total = rows.filter((r) => r.state !== 'expired').reduce((t, r) => t + (r.cost ?? 0), 0);
 
   return (
     <>
@@ -41,7 +47,7 @@ export function RenewalsTab({ currency }: { currency: string }) {
           {RENEWAL_KINDS.slice(0, 3).map((k) => (
             <button key={k} className="rounded-md border border-slate-300 px-2 py-0.5 hover:bg-slate-50" onClick={() => save([...list, newRenewal(k)])}>+ {k}</button>
           ))}
-          <button className="rounded-md bg-blue-600 px-2 py-0.5 font-medium text-white hover:bg-blue-700" onClick={() => save([...list, newRenewal('Subscription')])}>+ Other</button>
+          <button className="rounded-md bg-blue-600 px-2 py-0.5 font-medium text-white hover:bg-blue-700" onClick={() => save([...list, newRenewal('Other')])}>+ Other</button>
         </span>
       </div>
       {rows.length ? (
@@ -65,8 +71,17 @@ export function RenewalsTab({ currency }: { currency: string }) {
                     <TextCell label="Expires" type="date" mono value={r.expires} onSave={(v) => set(r.id, { expires: v || undefined })} />
                     {r.days !== undefined && <div className="px-1 text-[10px] text-gray-500">{whenText(r.days)}</div>}
                   </td>
-                  <td className="pr-1"><TextCell label="Seats" value={r.seats !== undefined ? String(r.seats) : ''} onSave={(v) => { const n = Number(v); set(r.id, { seats: v.trim() && Number.isFinite(n) && n >= 0 ? Math.round(n) : undefined }); }} /></td>
-                  <td className="pr-1"><TextCell label="Cost" value={r.cost !== undefined ? String(r.cost) : ''} placeholder={currency} onSave={(v) => set(r.id, { cost: v.trim() ? parsePrice(v) : undefined })} /></td>
+                  <td className="pr-1"><TextCell label="Seats" value={r.seats !== undefined ? String(r.seats) : ''} onSave={(v) => {
+                    // Something that isn't a count ("25 users", "1,000") keeps what was there rather than wiping it.
+                    const n = Number(v.replace(/[,\s]/g, ''));
+                    if (!v.trim()) set(r.id, { seats: undefined });
+                    else if (Number.isFinite(n) && n >= 0) set(r.id, { seats: Math.round(n) });
+                  }} /></td>
+                  <td className="pr-1"><TextCell label="Cost" value={r.cost !== undefined ? String(r.cost) : ''} placeholder={currency} onSave={(v) => {
+                    const n = parsePrice(v);
+                    if (!v.trim()) set(r.id, { cost: undefined });
+                    else if (n !== undefined) set(r.id, { cost: n });
+                  }} /></td>
                   <td className="pr-1 text-center"><input type="checkbox" aria-label="Renews automatically" checked={!!r.autoRenew} onChange={(e) => set(r.id, { autoRenew: e.target.checked || undefined })} /></td>
                   <td className="pr-1"><TextCell label="Notes" value={r.notes} placeholder="Admin portal, licence key in the vault…" onSave={(v) => set(r.id, { notes: v || undefined })} /></td>
                   <td><button className="rounded px-1 text-gray-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${r.name || 'renewal'}`} onClick={() => remove(r.id)}>✕</button></td>
@@ -76,7 +91,7 @@ export function RenewalsTab({ currency }: { currency: string }) {
           </tbody>
         </table>
       ) : <p className="text-sm text-gray-500">No renewals yet. Add the client&apos;s licences, domains and certificates so nothing lapses unnoticed.</p>}
-      {yearly > 0 && <p className="mt-3 text-right text-sm text-gray-700">Total per term: <b>{money(yearly, currency)}</b></p>}
+      {total > 0 && <p className="mt-3 text-right text-sm text-gray-700" title="Each renewal's cost over its own term (monthly, yearly or longer), lapsed ones left out">Sum of the costs listed (not lapsed): <b>{money(total, currency)}</b></p>}
       <p className="mt-2 text-[11px] text-gray-400">Keep licence keys and passwords in your password vault; note here where they are.</p>
     </>
   );

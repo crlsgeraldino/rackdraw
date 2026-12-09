@@ -6,9 +6,9 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { billOfMaterials } from '../src/lib/bom';
 import { autoMapCables, cableTypeOf, guessStencil, planCableImport } from '../src/lib/cableImport';
-import { conePath, isCamera, viewOf } from '../src/lib/cameraView';
+import { cleanCameraView, conePath, conePoints, isCamera, viewOf } from '../src/lib/cameraView';
 import { checkProject } from '../src/lib/check';
-import { accessLines, cleanAccess, cleanContacts, cleanRenewals, renewalProblems, renewalRows } from '../src/lib/clientInfo';
+import { accessLines, cleanAccess, cleanContacts, cleanRenewals, contactTable, renewalProblems, renewalRows } from '../src/lib/clientInfo';
 import { fits, freeSide, rackLabel, usedUnits } from '../src/lib/rack';
 import { sanitizeProject } from '../src/lib/sanitize';
 import { STENCIL_MAP } from '../src/lib/stencils';
@@ -156,5 +156,66 @@ describe('rack types and zero-U items', () => {
     assert.equal(q.racks![0].type, undefined);
     assert.equal(q.racks![0].depthIn, undefined);
     assert.equal(q.racks![0].items[0].zeroU, undefined);
+  });
+});
+
+describe('audit fixes (1.24)', () => {
+  const headers = ['From device', 'From port', 'To device', 'To port'];
+  const map = autoMapCables(headers);
+  const base = () => project([dev('sw', 'switch-24-poe', { name: 'Core SW' }), dev('pc', 'workstation', { name: 'PC1' })]);
+
+  it('a patch panel the import adds takes a cable in and one out per port', () => {
+    const plan = planCableImport(base(), { headers, rows: [['Core SW', '1', 'PP-A', '1'], ['PP-A', '1', 'Desk 101', '']] }, map, st, opts(true));
+    assert.equal(plan.skipped.length, 0, JSON.stringify(plan.skipped));
+    assert.equal(plan.cables.length, 2);
+    assert.equal(plan.devices.filter((d) => d.name === 'PP-A').length, 1);
+  });
+
+  it('uplink interface names go to the fiber port of that number', () => {
+    const plan = planCableImport(base(), { headers, rows: [['Core SW', 'Te1/1/1', 'PC1', ''], ['Core SW', 'Gi1/0/1', 'Server X', '']] }, map, st, opts(true));
+    assert.equal(plan.skipped.length, 0, JSON.stringify(plan.skipped));
+    assert.match(plan.cables[0].sourceHandle ?? '', /^SFP/);
+    assert.match(plan.cables[1].sourceHandle ?? '', /^P\d/);
+  });
+
+  it('a new device goes on the page of the new device it plugs into; loopbacks between two ports are cables', () => {
+    const p = project([dev('sw', 'switch-24-poe', { name: 'Core SW' })]);
+    p.pages.push({ id: 'pg2', name: 'Two', kind: 'network', nodes: [dev('sw2', 'switch-24-poe', { name: 'Edge SW' })], edges: [] } as never);
+    const rows = [['Edge SW', '1', 'PP-B', '1'], ['PC2', '', 'PP-B', '2'], ['PC9', '', 'PP-B', 'zz'], ['Core SW', '1', 'Core SW', '2']];
+    const plan = planCableImport(p, { headers, rows, rowNumbers: [2, 5, 9, 12] }, map, st, opts(true));
+    assert.deepEqual(plan.devices.map((d) => [d.name, d.pageId]), [['PP-B', 'pg2'], ['PC2', 'pg2']]);
+    assert.equal(plan.cables.length, 3);
+    assert.deepEqual(plan.skipped.map((s) => s.row), [9]); // reported with the sheet's own row number
+  });
+
+  it('a blank port never picks the console or power', () => {
+    const p = project([dev('pc', 'workstation', { name: 'PC1' }), dev('pc2', 'workstation', { name: 'PC2' }), dev('pc3', 'workstation', { name: 'PC3' })]);
+    const plan = planCableImport(p, { headers, rows: [['PC1', '', 'PC2', ''], ['PC1', '', 'PC3', '']] }, map, st, opts());
+    assert.equal(plan.cables.length, 1);
+    assert.match(plan.skipped[0].reason, /no free network port/);
+  });
+
+  it('racks that grow keep full-height zero-U strips full height', async () => {
+    const { resizeRack, MIN_ZERO_U } = await import('../src/lib/rack');
+    const r: Rack = { id: 'r', name: 'R', units: 24, items: [{ id: 'v', kind: 'pdu', u: 1, height: 24, depth: 'rear', zeroU: 'left' }, { id: 'h', kind: 'pdu', u: 1, height: 10, depth: 'rear', zeroU: 'right' }] };
+    const g = resizeRack(r, 42);
+    assert.deepEqual(g.items.map((i) => i.height), [42, 10]);
+    assert.ok(MIN_ZERO_U >= 4);
+  });
+
+  it('dates from a file become YYYY-MM-DD; contacts with only a role still print', () => {
+    const r = cleanRenewals([{ name: 'a', expires: '12/31/2026' }, { name: 'b', expires: '2026-02-30' }, { name: 'c', expires: 'soon' }])!;
+    assert.deepEqual(r.map((x) => x.expires), ['2026-12-31', undefined, undefined]);
+    assert.equal(contactTable([{ id: 'x', name: '', role: 'Building security', notes: 'Call the desk' }]).length, 1);
+  });
+
+  it('camera views from a file are numbers; ranges keep their real distance across units; accessories are not cameras', () => {
+    assert.deepEqual(cleanCameraView({ direction: -90, angle: 'x', range: Infinity, unit: 'm' }), { direction: 270, unit: 'm' });
+    assert.equal(cleanCameraView('x'), undefined);
+    const cam = dev('c', 'camera', { cameraView: { range: 10, unit: 'm' } });
+    assert.equal(viewOf(cam, { perPx: 0.1, unit: 'ft' }).range, 32.8);
+    assert.ok(!isCamera(dev('m', 'x'), { id: 'x', name: 'Camera wall mount', custom: true } as never));
+    assert.equal(conePoints(0, 0, 90, 90, 10)[0].join(), '0,0');
+    assert.ok(conePath(0, 0, 0, 359.9, 10).includes('a10,10'));
   });
 });

@@ -54,7 +54,7 @@ export function RacksOverviewDialog({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
       <div role="dialog" aria-modal="true" aria-label="Racks overview" className="flex max-h-[88vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-xl">
         <div className="flex items-center gap-3 border-b border-gray-200 px-4 py-3">
           <h2 className="text-base font-semibold text-gray-900">Racks overview</h2>

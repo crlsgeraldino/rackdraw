@@ -1,6 +1,6 @@
 'use client';
 
-import { accessLines, CONTACT_HEADER, contactTable, RENEWAL_HEADER, renewalRows, renewalTable } from './clientInfo';
+import { accessLines, CONTACT_HEADER, contactTable, firstContact, RENEWAL_HEADER, renewalRows, renewalTable } from './clientInfo';
 import { getStencil } from '@/store/useDiagramStore';
 import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 import { photoForReport, photoSubjects } from './photos';
@@ -41,7 +41,7 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
 
   blocks.push({ kind: 'title', text: p.name });
   const details: [string, string | undefined][] = [
-    ['Site', p.site], ['Address', p.address], ['On-site contact', p.contact],
+    ['Site', p.site], ['Address', p.address], ['On-site contact', p.contact || firstContact(p)],
     ['Prepared by', p.titleBlock?.preparedBy], ['Drawn by', p.titleBlock?.author], ['Revision', p.titleBlock?.revision],
     ['Date', p.titleBlock?.date || new Date().toLocaleDateString()],
   ];

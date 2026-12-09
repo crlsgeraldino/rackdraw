@@ -4,6 +4,7 @@
  */
 import { cleanChangeLog } from './changeLog';
 import { cleanAccess, cleanContacts, cleanRenewals } from './clientInfo';
+import { cleanCameraView } from './cameraView';
 import { cleanPhotos } from './photos';
 import { migrateProject } from './project';
 import { cleanDeep, num } from './safe';
@@ -85,6 +86,7 @@ function cleanDevice(d: Record<string, unknown>) {
   if (out.showOn !== undefined && out.showOn !== 'rack') delete out.showOn;
   if (out.view !== undefined && out.view !== 'back') delete out.view;
   if (out.photos !== undefined) { const ph = cleanPhotos(out.photos); if (ph) out.photos = ph; else delete out.photos; }
+  if (out.cameraView !== undefined) { const cv = cleanCameraView(out.cameraView); if (cv) out.cameraView = cv; else delete out.cameraView; }
   if (out.psus !== undefined && !(finite(out.psus) && (out.psus as number) >= 1 && (out.psus as number) <= 2)) delete out.psus;
   return out;
 }

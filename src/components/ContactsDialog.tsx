@@ -44,7 +44,7 @@ export function ContactsDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
       <div className="flex max-h-[92vh] w-[min(1000px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Contacts and site access">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Contacts &amp; site access</h2>
@@ -55,7 +55,7 @@ export function ContactsDialog({ onClose }: { onClose: () => void }) {
         <div className="min-h-0 flex-1 overflow-auto p-4">
           <div className="mb-2 flex items-center">
             <h3 className="text-sm font-semibold text-gray-700">People to call</h3>
-            <button className="ml-auto rounded-md bg-blue-600 px-2.5 py-1 text-sm font-medium text-white hover:bg-blue-700" onClick={() => saveContacts([...contacts, newContact()])}>+ Contact</button>
+            <button className="ml-auto rounded-md bg-blue-600 px-2.5 py-1 text-sm font-medium text-white hover:bg-blue-700" onClick={() => saveContacts([...contacts, { ...newContact(), name: contacts.length ? '' : project.contact?.trim() ?? '' }])}>+ Contact</button>
           </div>
           {contacts.length ? (
             <table className="w-full table-fixed text-sm">

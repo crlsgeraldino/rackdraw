@@ -22,7 +22,7 @@ import { DEFAULT_DISPLAY } from '@/lib/display';
 import { DEFAULT_LIBRARY, libraryOf, resolveLibrary, sameLibrary } from '@/lib/libraries';
 import { STENCIL_MAP, STENCILS } from '@/lib/stencils';
 import { activePage, allDevices, migrateProject, newPage } from '@/lib/project';
-import { findFreeU, fits } from '@/lib/rack';
+import { findFreeU, fits, isFullSpan, MIN_ZERO_U, resizeRack } from '@/lib/rack';
 import { alignPositions, distributePositions, isLocked, movable, orderZ, type AlignMode, type DistributeAxis } from '@/lib/arrange';
 import { replaceHits, type FindHit } from '@/lib/find';
 import { themeById } from '@/lib/themes';
@@ -2054,6 +2054,7 @@ export const useDiagram = create<DiagramState>()(
           if (!plan.cables.length && !plan.devices.length) return;
           get().snapshot();
           const custom = get().customStencils;
+          const layer = activeLayer(cur());
           const pages = cur().pages.map((pg) => {
             const mine = plan.devices.filter((d) => d.pageId === pg.id);
             const cables = plan.cables.filter((c) => c.pageId === pg.id);
@@ -2062,11 +2063,11 @@ export const useDiagram = create<DiagramState>()(
             const top = pg.nodes.reduce((m, n) => Math.max(m, n.position.y + (n.measured?.height ?? 100)), 0) + (pg.nodes.length ? 120 : 0);
             const nodes: AppNode[] = mine.map((d, i) => ({
               id: d.id, type: 'device', position: { x: (i % 5) * 260, y: top + Math.floor(i / 5) * 200 },
-              data: { ...findStencil(d.stencilId, custom)?.defaults, name: d.name, stencilId: d.stencilId } as DeviceData,
+              data: { ...findStencil(d.stencilId, custom)?.defaults, name: d.name, stencilId: d.stencilId, layer } as DeviceData,
             }));
             const edges: CableEdge[] = cables.map((c) => ({
               id: `e-${uid()}`, type: 'cable', source: c.source, target: c.target,
-              sourceHandle: c.sourceHandle ?? null, targetHandle: c.targetHandle ?? null, data: c.data,
+              sourceHandle: c.sourceHandle ?? null, targetHandle: c.targetHandle ?? null, data: { ...c.data, layer },
             }));
             return { ...pg, nodes: [...pg.nodes, ...nodes], edges: [...pg.edges, ...edges] };
           });
@@ -2454,11 +2455,9 @@ export const useDiagram = create<DiagramState>()(
           const racks = cur().racks ?? [];
           const r = racks.find((x) => x.id === id);
           if (!r) return false;
-          // Zero-U items that run the whole height of the rack stay the whole height when it is resized.
-          const fullSpan = (it: RackItem) => !!it.zeroU && it.u === 1 && it.height === r.units;
-          // Shrinking a rack must not cut off mounted equipment.
-          if (patch.units !== undefined && r.items.some((it) => !fullSpan(it) && it.u + it.height - 1 > patch.units!)) return false;
-          const items = patch.units !== undefined && patch.units !== r.units ? r.items.map((it) => (fullSpan(it) ? { ...it, height: patch.units! } : it)) : r.items;
+          // Shrinking a rack must not cut off mounted equipment (zero-U items the whole height of it shrink with it).
+          if (patch.units !== undefined && r.items.some((it) => !isFullSpan(r, it) && it.u + it.height - 1 > patch.units!)) return false;
+          const items = patch.units !== undefined ? resizeRack(r, patch.units).items : r.items;
           commit({ racks: racks.map((x) => (x.id === id ? { ...x, ...patch, items } : x)) });
           return true;
         },
@@ -2486,6 +2485,11 @@ export const useDiagram = create<DiagramState>()(
           const it = r?.items.find((x) => x.id === itemId);
           if (!r || !it) return false;
           const next = { ...it, ...patch };
+          // A zero-U strip spans at least a few units, inside the rack.
+          if (next.zeroU) {
+            next.height = Math.min(r.units, Math.max(Math.min(MIN_ZERO_U, r.units), next.height));
+            next.u = Math.max(1, Math.min(next.u, r.units - next.height + 1));
+          }
           const moved = next.u !== it.u || next.height !== it.height || next.depth !== it.depth || next.zeroU !== it.zeroU;
           if (moved && it.shelf) return get().putOnShelf(rackId, it.nodeId!, next.u);
           if (moved && !fits(r, next.u, next.height, next.depth, itemId, next.zeroU)) return false;

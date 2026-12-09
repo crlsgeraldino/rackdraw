@@ -31,9 +31,11 @@ export function pageAlt(p: Project, pg: Page): string {
 /** A sentence describing a rack elevation picture. */
 export function rackAlt(p: Project, rack: Rack): string {
   const byId = new Map(p.pages.flatMap((pg) => pg.nodes).map((n) => [n.id, n]));
-  const names = [...rack.items].sort((a, b) => b.u - a.u).map((i) => {
+  // Top to bottom, then what runs up the side channels.
+  const names = [...rack.items].sort((a, b) => (a.zeroU ? 1 : 0) - (b.zeroU ? 1 : 0) || b.u - a.u).map((i) => {
     const n = i.nodeId ? byId.get(i.nodeId) : undefined;
-    return n?.type === 'device' ? n.data.name : i.label || i.kind.replace('-', ' ');
+    const name = n?.type === 'device' ? n.data.name : i.label || i.kind.replace('-', ' ');
+    return i.zeroU && name ? `${name} (0U ${i.zeroU})` : name;
   }).filter(Boolean);
   return `Rack elevation of ${rack.name}${rack.location ? ` (${rack.location})` : ''} at ${p.name}, ${rack.units}U: ${names.length ? list(names) : 'empty'}.`;
 }

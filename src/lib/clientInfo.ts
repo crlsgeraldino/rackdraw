@@ -68,6 +68,17 @@ const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' 
 const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 
+/** A date as YYYY-MM-DD (what the date boxes take); another written date is converted, anything else dropped. */
+function isoDate(v: unknown): string | undefined {
+  const t = text(v)?.trim();
+  if (!t) return undefined;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(t);
+  if (Number.isNaN(d.getTime()) || (m && (d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])))) return undefined;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 /** Renewals from a file: only well-formed entries, with unique ids. */
 export function cleanRenewals(v: unknown): Renewal[] | undefined {
   if (!Array.isArray(v)) return undefined;
@@ -77,7 +88,7 @@ export function cleanRenewals(v: unknown): Renewal[] | undefined {
     if (seen.has(id)) id = newId('rn');
     seen.add(id);
     const kind = RENEWAL_KINDS.includes(r.kind as RenewalKind) ? (r.kind as RenewalKind) : 'Other';
-    return { id, kind, name: text(r.name) ?? '', vendor: text(r.vendor), expires: text(r.expires), seats: count(r.seats), cost: count(r.cost), autoRenew: r.autoRenew === true || undefined, notes: text(r.notes) };
+    return { id, kind, name: text(r.name) ?? '', vendor: text(r.vendor), expires: isoDate(r.expires), seats: count(r.seats), cost: count(r.cost), autoRenew: r.autoRenew === true || undefined, notes: text(r.notes) };
   });
 }
 
@@ -133,8 +144,16 @@ export const renewalTable = (rows: RenewalRow[]) =>
   rows.map((r) => [r.kind, r.name, r.vendor ?? '', r.expires ?? '', whenText(r.days), r.seats ?? '', r.cost ?? '', r.autoRenew ? 'Yes' : '', r.notes ?? '']);
 
 export const CONTACT_HEADER = ['Name', 'Role', 'Phone', 'Email', 'After hours', 'Notes'];
+/** The first contact with a name, "Jane Smith (Office manager, 555-0100)", for a cover page. */
+export function firstContact(p: Project): string | undefined {
+  const c = (p.contacts ?? []).find((x) => x.name.trim());
+  if (!c) return undefined;
+  const more = [c.role, c.phone].filter((x) => x?.trim()).join(', ');
+  return more ? `${c.name} (${more})` : c.name;
+}
+
 export const contactTable = (list: Contact[]) =>
-  list.filter((c) => c.name.trim() || c.phone || c.email).map((c) => [c.name, c.role ?? '', c.phone ?? '', c.email ?? '', c.afterHours ? 'Yes' : '', c.notes ?? '']);
+  list.filter((c) => [c.name, c.role, c.phone, c.email, c.notes].some((x) => x?.trim())).map((c) => [c.name, c.role ?? '', c.phone ?? '', c.email ?? '', c.afterHours ? 'Yes' : '', c.notes ?? '']);
 
 /** The access notes that are filled in, as label / value pairs, in the order of ACCESS_FIELDS. */
 export const accessLines = (a?: SiteAccess) => ACCESS_FIELDS.filter((f) => a?.[f.key]?.trim()).map((f) => [f.label, a![f.key]!.trim()] as [string, string]);

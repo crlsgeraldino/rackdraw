@@ -43,7 +43,8 @@ export function DataMenu() {
     if (picker) {
       try {
         const [h] = await picker({ types: pickerTypes, multiple: false });
-        await idbSet(handleKey(project.id), h).catch(() => {});
+        // Only a device list is the linked file (that Refresh reopens); a cable schedule is a one-off import.
+        if (!cables) await idbSet(handleKey(project.id), h).catch(() => {});
         await load(await h.getFile(), refresh);
       } catch {
         // cancelled
@@ -56,6 +57,7 @@ export function DataMenu() {
 
   const refresh = async () => {
     setOpen(false);
+    forCables.current = false;
     const h = await idbGet<Handle>(handleKey(project.id)).catch(() => undefined);
     if (h) {
       try {

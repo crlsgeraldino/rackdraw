@@ -26,6 +26,9 @@ export const CABLE_FIELDS: { key: CableField; label: string; aliases: string[]; 
 
 export type CableMapping = Record<CableField, number>;
 
+/** Interface names of fiber / uplink ports: 10G and faster, SFP, or a Cisco uplink module (Gi1/1/1, not Gi1/0/1). */
+const FIBER_NAME = /^(te|tengig|xe|xg|fo|forty|hu|hundred|twe|twentyfive|tw|sfp|qsfp)|sfp|\b(10|25|40|100)g|^[a-z]+ ?\d+\/[1-9]\d*\/\d+$/;
+
 const norm = (s: string) => s.trim().toLowerCase().replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ');
 
 /** Columns matched to fields by their headers (each column used once; "From port" before "Port"). */
@@ -51,12 +54,12 @@ export function cableTypeOf(text: string): CableType | undefined {
   if (!t) return undefined;
   const exact = (Object.keys(CABLE_STYLES) as CableType[]).find((k) => k.toLowerCase().replace(/\s/g, '') === t);
   if (exact) return exact;
-  if (/^cat?6a/.test(t)) return 'Cat6a';
-  if (/^cat?6/.test(t)) return 'Cat6';
-  if (/^cat?5/.test(t)) return 'Cat5e';
+  if (/cat?6a/.test(t)) return 'Cat6a';
+  if (/cat?6/.test(t)) return 'Cat6';
+  if (/cat?5/.test(t)) return 'Cat5e';
   if (/os[12]|singlemode|^sm|smf/.test(t)) return 'Fiber SM';
   if (/om[1-5]|multimode|^mm|mmf/.test(t)) return 'Fiber MM';
-  if (/fib(er|re)|lc|sc/.test(t)) return 'Fiber';
+  if (/fib(er|re)|^(lc|sc)(upc|apc)?$|(lc|sc)-?(lc|sc)/.test(t)) return 'Fiber';
   if (/dac|twinax|directattach/.test(t)) return 'DAC';
   if (/coax|rg6|rg59/.test(t)) return 'Coax';
   if (/console|rollover/.test(t)) return 'Console';
@@ -139,6 +142,9 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     pairs.add(pairKey(e.source, e.sourceHandle ?? undefined, e.target, e.targetHandle ?? undefined));
   }
   const created = new Map<string, PlannedDevice>();
+  // Patch panels and wall jacks take a cable in and one out per port, those the import adds too.
+  const through = (end: End) => isPassThrough(end.device ?? ({ id: end.id, type: 'device', position: { x: 0, y: 0 }, data: { stencilId: end.stencil?.id ?? '', name: end.name } } as DeviceNode), end.stencil);
+  const limit = (end: End) => (through(end) ? 2 : 1);
   const plan: CableImportPlan = { cables: [], devices: [], skipped: [] };
 
   const findEnd = (name: string, otherPage?: string): End | string => {
@@ -159,12 +165,13 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
   const findPort = (end: End, text: string): { id?: string; label: string } | string => {
     const ports = end.stencil?.ports ?? [];
     const labelOf = (id: string) => end.device?.data.ports?.[id]?.label || ports.find((q) => q.id === id)?.label || id;
-    const free = (id: string) => (onPort.get(portKey(end.id, id)) ?? 0) < (isPassThrough(end.device, end.stencil) ? 2 : 1);
+    const free = (id: string) => (onPort.get(portKey(end.id, id)) ?? 0) < limit(end);
+    // A cable is drawn between two ports: a shape without any (a plain picture) can't take one.
+    if (!ports.length) return `${end.name} has no ports on its shape to plug a cable into`;
     if (!text) {
-      // No port given: a device without ports takes the cable as a whole; else its first free network port.
-      if (!ports.length) return { id: undefined, label: '' };
-      const q = ports.find((x) => (x.kind === 'rj45' || x.kind === 'sfp') && free(x.id)) ?? ports.find((x) => free(x.id));
-      return q ? { id: q.id, label: labelOf(q.id) } : `${end.name} has no free port`;
+      // No port given: its first free network port (never the console, power or a wireless link).
+      const q = ports.find((x) => (x.kind === 'rj45' || x.kind === 'sfp') && free(x.id));
+      return q ? { id: q.id, label: labelOf(q.id) } : `${end.name} has no free network port`;
     }
     const want = norm(text);
     const exact = ports.find((q) => norm(labelOf(q.id)) === want || norm(q.label ?? '') === want || norm(q.id) === want);
@@ -173,27 +180,31 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     if (num) {
       const tail = (s: string) => /(\d+)\s*$/.exec(norm(s))?.[1];
       const same = ports.filter((q) => tail(labelOf(q.id)) === num || tail(q.id) === num);
-      // "Gi1/0/14" or "14": the copper port numbered 14 when there are copper and fiber ports of that number.
-      const pick = same.length === 1 ? same[0] : same.filter((q) => q.kind === 'rj45').length === 1 ? same.find((q) => q.kind === 'rj45') : undefined;
+      // Ports of that number on copper and fiber: "Gi1/0/14" or "14" is the copper one; "Te1/1/1", "Gi1/1/1" (an
+      // uplink module) or "SFP+ 1" the fiber one.
+      const kind = FIBER_NAME.test(want) ? 'sfp' : 'rj45';
+      const pick = same.length === 1 ? same[0] : same.filter((q) => q.kind === kind).length === 1 ? same.find((q) => q.kind === kind) : undefined;
       if (pick) return { id: pick.id, label: labelOf(pick.id) };
     }
     // A device with a single network port (a PC, a camera, an AP): that one, whatever the schedule calls it.
     const net = ports.filter((q) => q.kind === 'rj45' || q.kind === 'sfp');
     if (net.length === 1 && free(net[0].id)) return { id: net[0].id, label: labelOf(net[0].id) };
-    return ports.length ? `${end.name} has no port "${text}"` : { id: undefined, label: text };
+    return `${end.name} has no port "${text}"`;
   };
 
   t.rows.forEach((r, i) => {
-    const row = i + 2; // as Excel numbers it: the header is row 1
+    const row = t.rowNumbers?.[i] ?? i + 2; // as Excel numbers it: the header is row 1
     const skip = (reason: string) => plan.skipped.push({ row, reason });
     const fromName = cell(r, 'fromDevice'), toName = cell(r, 'toDevice');
     if (!fromName || !toName) return skip('a device name is missing');
-    if (norm(fromName) === norm(toName)) return skip('both ends are the same device');
-    const known = (byName.get(norm(fromName)) ?? [])[0] ?? (byName.get(norm(toName)) ?? [])[0];
-    const home = known ? pageOf.get(known.id) : undefined;
+    // A loopback between two ports of one device is a cable; the same device with no ports given is a typo.
+    if (norm(fromName) === norm(toName) && (!cell(r, 'fromPort') || !cell(r, 'toPort') || norm(cell(r, 'fromPort')) === norm(cell(r, 'toPort')))) return skip('both ends are the same port');
+    // A new device goes on the page of the device it plugs into (one already drawn, or one this import adds).
+    const homeOf = (name: string) => { const d = (byName.get(norm(name)) ?? [])[0]; return d ? pageOf.get(d.id) : created.get(norm(name))?.pageId; };
+    const home = homeOf(fromName) ?? homeOf(toName);
     const a = findEnd(fromName, home);
     if (typeof a === 'string') return skip(a);
-    const b = findEnd(toName, a.pageId);
+    const b = norm(toName) === norm(fromName) ? a : findEnd(toName, a.pageId);
     if (typeof b === 'string') return skip(b);
     if (a.pageId !== b.pageId) return skip(`${a.name} and ${b.name} are on different pages`);
     const ap = findPort(a, cell(r, 'fromPort'));
@@ -202,7 +213,7 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     if (typeof bp === 'string') return skip(bp);
     if (pairs.has(pairKey(a.id, ap.id, b.id, bp.id))) return skip('this cable is already drawn');
     for (const [end, port] of [[a, ap], [b, bp]] as const) {
-      if (port.id && (onPort.get(portKey(end.id, port.id)) ?? 0) >= (isPassThrough(end.device, end.stencil) ? 2 : 1)) return skip(`${end.name} ${port.label} already has a cable`);
+      if (port.id && (onPort.get(portKey(end.id, port.id)) ?? 0) >= limit(end)) return skip(`${end.name} ${port.label} already has a cable`);
     }
     const typeText = cell(r, 'cable');
     const data: CableData = { cable: cableTypeOf(typeText) ?? 'Cat6' };
@@ -214,7 +225,7 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
       text: `${[a.name, ap.label].filter(Boolean).join(' ')} → ${[b.name, bp.label].filter(Boolean).join(' ')}`,
     });
     pairs.add(pairKey(a.id, ap.id, b.id, bp.id));
-    for (const end of [a, b]) if (end.pending) { created.set(norm(end.name), end.pending); plan.devices.push(end.pending); }
+    for (const end of [a, b]) if (end.pending && !created.has(norm(end.name))) { created.set(norm(end.name), end.pending); plan.devices.push(end.pending); }
     for (const [end, port] of [[a, ap], [b, bp]] as const) onPort.set(portKey(end.id, port.id), (onPort.get(portKey(end.id, port.id)) ?? 0) + 1);
   });
   return plan;

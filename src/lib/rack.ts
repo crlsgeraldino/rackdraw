@@ -53,11 +53,25 @@ export const ACCESSORIES: { kind: Exclude<RackItemKind, 'device'>; label: string
   { kind: 'other', label: 'Other 1U', height: 1, depth: 'full' },
   // Zero-U: upright in the side channel, the full height of the rack (resize it in its properties).
   { kind: 'pdu', label: 'Vertical PDU 0U', height: 0, depth: 'rear', zeroU: 'right' },
-  { kind: 'cable-manager', label: 'Vertical cable manager 0U', height: 0, depth: 'full', zeroU: 'left' },
+  // On the front (where the patch cords run), so the side channels at the back stay free for A + B vertical PDUs.
+  { kind: 'cable-manager', label: 'Vertical cable manager 0U', height: 0, depth: 'front', zeroU: 'left' },
 ];
 
 export const RACK_SIZES = [6, 9, 12, 15, 18, 22, 24, 27, 32, 42, 45, 48];
 
+/** Zero-U items span at least this many units (a strip of outlets needs the height). */
+export const MIN_ZERO_U = 4;
+
+/** Zero-U items running the whole height of the rack. */
+export const isFullSpan = (r: Rack, it: RackItem) => !!it.zeroU && it.u === 1 && it.height === r.units;
+
+/** The rack at a new height: zero-U items that ran its whole height still do. */
+export function resizeRack(r: Rack, units: number): Rack {
+  if (units === r.units) return r;
+  return { ...r, units, items: r.items.map((it) => (isFullSpan(r, it) ? { ...it, height: units } : it)) };
+}
+
+/** Where an item is, short: "U12", "U3–U4", "0U left". */
 export function rackLabel(it: RackItem) {
   if (it.zeroU) return `0U ${it.zeroU}`;
   return it.height > 1 ? `U${it.u}–U${it.u + it.height - 1}` : `U${it.u}`;

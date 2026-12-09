@@ -30,7 +30,7 @@ const isSwitchedPdu = (st?: StencilDef) => st?.id === 'pdu-network' || (!!st?.cu
 
 /** Whether a rack item gives power: a PDU (accessory or switched PDU device) or a UPS. */
 export function sourceOf(it: RackItem, d: DeviceNode | undefined, st: StencilDef | undefined): PowerSource | null {
-  if (it.kind === 'pdu') return { itemId: it.id, label: `${it.label || 'PDU'} (U${it.u})`, kind: 'pdu', outlets: it.outlets ?? PDU_OUTLETS };
+  if (it.kind === 'pdu') return { itemId: it.id, label: `${it.label || 'PDU'} (${it.zeroU ? `0U ${it.zeroU}` : `U${it.u}`})`, kind: 'pdu', outlets: it.outlets ?? PDU_OUTLETS };
   if (it.kind !== 'device' || !d) return null;
   if (isUps(d, st)) return { itemId: it.id, label: d.data.name, kind: 'ups', outlets: it.outlets ?? UPS_OUTLETS };
   if (isSwitchedPdu(st)) return { itemId: it.id, label: d.data.name, kind: 'pdu', outlets: it.outlets ?? PDU_OUTLETS };

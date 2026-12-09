@@ -44,6 +44,8 @@ export interface RackPreview {
   u: number;
   height: number;
   valid: boolean;
+  /** A zero-U item: shown in that side channel. */
+  zeroU?: 'left' | 'right';
 }
 
 interface Props {
@@ -110,9 +112,14 @@ const zeroX = (side: 'left' | 'right') => (side === 'left' ? 2 : RAIL * 2 + INNE
 function zeroOutlet(rack: Rack, it: RackItem, outlet: number, count: number): [number, number] | null {
   if (outlet < 1 || outlet > count) return null;
   const y = slotY(rack, it.u, it.height), h = it.height * U_H;
-  const sp = Math.min(34, (h - 56) / Math.max(1, count));
-  return [zeroX(it.zeroU!) + ZERO_W / 2, y + 44 + (outlet - 0.5) * sp];
+  const sp = zeroSpacing(h, count);
+  return [zeroX(it.zeroU!) + ZERO_W / 2, y + 30 + (outlet - 0.5) * sp];
 }
+
+/** Room for the strip's name, rotated at its foot: only on a strip tall enough to keep its outlets apart. */
+const zeroLabelRoom = (h: number) => (h >= 200 ? 80 : 6);
+/** Outlets down a zero-U strip: under its inlet, above its name, all inside the strip. */
+const zeroSpacing = (h: number, count: number) => Math.max(1, Math.min(34, (h - 30 - zeroLabelRoom(h)) / Math.max(1, count)));
 
 /** Where outlet `n` (1…) of a PDU / UPS is, on the back of the rack. */
 function outletPoint(rack: Rack, it: RackItem, outlet: number, count: number): [number, number] | null {
@@ -676,6 +683,8 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
   const size = rackSize(rack);
   const x0 = RAIL;
   const frameR = RAIL * 2 + INNER_W;
+  const onSide = (side: 'left' | 'right') => (u: number) => rack.items.some((it) => it.zeroU === side && onFace(it, face) && it.id !== hiddenId && u >= it.u && u <= it.u + it.height - 1);
+  const strips = { left: onSide('left'), right: onSide('right') };
   const labelX = frameR + LEADER + 6;
   const bodyBottom = TOP + rack.units * U_H;
   const open = rack.type === '2-post' || rack.type === '4-post';
@@ -738,6 +747,9 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
             <line x1={x0 + INNER_W + 2} x2={x0 + INNER_W + 12} y1={y} y2={y} stroke="#6b7280" opacity={0.8} />
             <text x={RAIL / 2 - 6} y={y + U_H / 2 + 4} fontSize={10} textAnchor="middle" fill="#cbd5e1" fontWeight={600}>{u}</text>
             <text x={frameR - RAIL / 2 + 6} y={y + U_H / 2 + 4} fontSize={10} textAnchor="middle" fill="#cbd5e1" fontWeight={600}>{u}</text>
+            {/* A zero-U strip covers that post's numbers: they show just inside the rails instead. */}
+            {strips.left(u) && <text x={x0 + 4} y={y + U_H / 2 + 3} fontSize={8} fill="#94a3b8">{u}</text>}
+            {strips.right(u) && <text x={x0 + INNER_W - 4} y={y + U_H / 2 + 3} fontSize={8} textAnchor="end" fill="#94a3b8">{u}</text>}
             {[8, 20, 32].map((dy) => (
               <g key={dy}>
                 <rect x={x0 - 9} y={y + dy - 2} width={4} height={4} fill="#1f2228" />
@@ -804,12 +816,15 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
             {it.kind === 'pdu' ? (
               <>
                 <rect x={zx + 3} y={y + 9} width={ZERO_W - 6} height={14} rx={2} fill="#111" stroke="#9ca3af" />
-                {Array.from({ length: n }, (_, i) => { const q = zeroOutlet(rack, it, i + 1, n); return q && <rect key={i} x={zx + 3} y={q[1] - 6} width={ZERO_W - 6} height={12} rx={2} fill="#0b0c0f" stroke="#4b5563" />; })}
+                {Array.from({ length: n }, (_, i) => {
+                  const q = zeroOutlet(rack, it, i + 1, n), oh = Math.max(1.5, Math.min(12, zeroSpacing(h, n) - 2));
+                  return q && <rect key={i} x={zx + 3} y={q[1] - oh / 2} width={ZERO_W - 6} height={oh} rx={Math.min(2, oh / 3)} fill="#0b0c0f" stroke="#4b5563" strokeWidth={oh < 4 ? 0.5 : 1} />;
+                })}
               </>
             ) : (
               Array.from({ length: Math.max(1, Math.floor((h - 12) / 40)) }, (_, i) => <rect key={i} x={zx + 3} y={y + 10 + i * 40} width={ZERO_W - 6} height={26} rx={6} fill="none" stroke="#9ca3af" strokeWidth={2} />)
             )}
-            <text transform={`translate(${zx + ZERO_W / 2 + 3.5},${y + h - 10}) rotate(-90)`} fontSize={10} fontWeight={600} fill="#e5e7eb" pointerEvents="none">{label}</text>
+            {zeroLabelRoom(h) > 6 && <text transform={`translate(${zx + ZERO_W / 2 + 3.5},${y + h - 8}) rotate(-90)`} fontSize={10} fontWeight={600} fill="#e5e7eb" pointerEvents="none">{label.length > 13 ? `${label.slice(0, 12)}…` : label}</text>}
             {selectedId === it.id && <rect x={zx - 3} y={y - 1} width={ZERO_W + 6} height={h + 2} fill="none" stroke="#3b82f6" strokeWidth={3} rx={3} />}
             {change && <rect x={zx - 2} y={y + 1} width={ZERO_W + 4} height={h - 2} fill="none" stroke={CHANGE_COLOR[change]} strokeWidth={3} strokeDasharray={change === 'remove' ? '7 4' : undefined} rx={3} />}
           </g>
@@ -943,9 +958,9 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
 
       {preview && (
         <rect
-          x={x0}
+          x={preview.zeroU ? zeroX(preview.zeroU) - 2 : x0}
           y={slotY(rack, Math.max(1, Math.min(preview.u, rack.units - preview.height + 1)), preview.height)}
-          width={INNER_W}
+          width={preview.zeroU ? ZERO_W + 4 : INNER_W}
           height={preview.height * U_H}
           fill={preview.valid ? '#22c55e33' : '#ef444433'}
           stroke={preview.valid ? '#16a34a' : '#dc2626'}
