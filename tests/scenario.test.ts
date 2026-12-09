@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { billOfMaterials } from '../src/lib/bom';
-import { cableChange, deviceChange, hiddenIn, onSiteFromCurrent } from '../src/lib/scenario';
+import { cableChange, deviceChange, hiddenIn, onSiteFromCurrent, rackInScenario } from '../src/lib/scenario';
 import { STENCIL_MAP } from '../src/lib/stencils';
-import type { AppNode, CableEdge, Project } from '../src/lib/types';
+import type { AppNode, CableEdge, Project, Rack } from '../src/lib/types';
 
 const stencil = (id: string) => STENCIL_MAP[id];
 const dev = (id: string, stencilId: string, status?: string): AppNode => ({ id, type: 'device', position: { x: 0, y: 0 }, data: { stencilId, name: id, ...(status ? { status } : {}) } }) as AppNode;
@@ -37,4 +37,27 @@ test('quoting what is planned counts everything that stays as already on site', 
   assert.equal(on[sw.key], 1);
   const fw = rows.find((r) => /firewall/i.test(r.item))!;
   assert.equal(on[fw.key], fw.qty);
+});
+
+test('a rack in each scenario: what is hidden goes with its power cords, and Changes names what is new / going', () => {
+  const nodes = [dev('sw', 'switch-24-poe'), dev('new', 'switch-24-poe', 'planned'), dev('old', 'switch-24-poe', 'retired'), dev('pdu', 'pdu')];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const item = (id: string, u: number) => ({ id: `i-${id}`, kind: 'device', u, height: 1, nodeId: id, depth: 'full' });
+  const rack = {
+    id: 'r', name: 'Rack', units: 12, items: [item('sw', 1), item('new', 2), item('old', 3), item('pdu', 4), { id: 'blank', kind: 'blank', u: 5, height: 1, depth: 'full' }],
+    power: [{ id: 'p1', from: 'i-new', inlet: 'PSU', to: 'i-pdu', outlet: 1 }, { id: 'p2', from: 'i-old', inlet: 'PSU', to: 'i-pdu', outlet: 2 }, { id: 'p3', from: 'i-sw', inlet: 'PSU', to: 'i-pdu', outlet: 3 }],
+  } as unknown as Rack;
+  const ids = (r: Rack) => r.items.map((it) => it.id);
+  assert.equal(rackInScenario(rack, byId, undefined).rack, rack);
+  const cur = rackInScenario(rack, byId, 'current');
+  assert.deepEqual(ids(cur.rack), ['i-sw', 'i-old', 'i-pdu', 'blank']);
+  assert.deepEqual(cur.rack.power?.map((c) => c.id), ['p2', 'p3']);
+  assert.equal(cur.cableHidden(cable('c', 'sw', 'P1', 'new', 'P1')), true);
+  assert.equal(cur.cableHidden(cable('c', 'sw', 'P1', 'old', 'P1')), false);
+  const pro = rackInScenario(rack, byId, 'proposed');
+  assert.deepEqual(ids(pro.rack), ['i-sw', 'i-new', 'i-pdu', 'blank']);
+  assert.deepEqual(pro.rack.power?.map((c) => c.id), ['p1', 'p3']);
+  const chg = rackInScenario(rack, byId, 'changes');
+  assert.equal(chg.rack, rack);
+  assert.deepEqual([...chg.changes], [['i-new', 'new'], ['i-old', 'remove']]);
 });

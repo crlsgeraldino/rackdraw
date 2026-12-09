@@ -16,6 +16,7 @@ import { libraryNameFromFile } from './libraries';
 import { deviceListRows } from './dataImport';
 import { DEFAULT_DISPLAY } from './display';
 import { pageLegend } from './pageLegend';
+import { rackInScenario, type Scenario } from './scenario';
 import { endName, FRAMEWORKS } from './compliance';
 import { logicalModel } from './logicalView';
 import { currentRevision, pageSheetNumber, SHEET_PREFIX, sheetNo } from './docSet';
@@ -299,8 +300,12 @@ export function cablePathRows(p: Project) {
 /* ---------- rack elevations ---------- */
 
 /** Renders a rack's front and rear elevations side by side into a PNG, using the same component as the screen. */
-export async function renderRack(p: Project, rack: Rack) {
+export async function renderRack(p: Project, stored: Rack, scenario = p.display?.scenario) {
   const devices = new Map(allDevices(p).map((n) => [n.id, n]));
+  // The rack as the scenario shows it (Review → Scenario), as on screen.
+  const scn = rackInScenario(stored, devices as Map<string, AppNode>, scenario);
+  const rack = scn.rack;
+  const edgeById = new Map(p.pages.flatMap((pg) => pg.edges).map((e) => [e.id, e]));
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-30000px;top:0;';
   document.body.appendChild(host);
@@ -311,8 +316,9 @@ export async function renderRack(p: Project, rack: Rack) {
         createElement(
           'div',
           null,
-          createElement(RackElevation, { rack, face: 'front', devices, stencil: getStencil, portStates: rackPortStates(p), cables: rackCables(p, rack) }),
-          createElement(RackElevation, { rack, face: 'rear', devices, stencil: getStencil, portStates: rackPortStates(p) }),
+          createElement(RackElevation, { rack, face: 'front', devices, stencil: getStencil, portStates: rackPortStates(p), changes: scn.changes,
+            cables: rackCables(p, stored).filter((c) => { const e = edgeById.get(c.id); return !e || !scn.cableHidden(e); }) }),
+          createElement(RackElevation, { rack, face: 'rear', devices, stencil: getStencil, portStates: rackPortStates(p), changes: scn.changes }),
         ),
       ),
     );
@@ -416,7 +422,16 @@ export const renderCanvasPng = (bounds: Rect) => renderViewport('png', bounds);
 /** Captures the live canvas as SVG, with the transform used (to place things on the picture). */
 export const renderCanvasSvg = (bounds: Rect) => renderViewport('svg', bounds);
 
-export async function exportPdf(p: Project, renderPage: PageRenderer) {
+/**
+ * Options for the PDF report. `proposal`: every diagram page and rack twice, as the network is today and after the job,
+ * then the changes (Review → Scenario), with `show` putting the canvas in each view before it is captured.
+ */
+export interface PdfOptions { proposal?: { show: (s: Scenario | undefined) => Promise<void> } }
+
+const VIEW_NAME: Record<Scenario, string> = { current: 'current', proposed: 'proposed', changes: 'changes' };
+const VIEW_NO: Record<Scenario, string> = { current: 'C', proposed: 'P', changes: 'X' };
+
+export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfOptions = {}) {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
   const W = doc.internal.pageSize.getWidth();
@@ -482,8 +497,8 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
 
   // Legend of each diagram page (lib/pageLegend.ts: the line styles and colours used on it), in its top-right corner.
   const settings = p.display ?? DEFAULT_DISPLAY;
-  const legend = (pg: Page) => {
-    const groups = settings.showLegend ? pageLegend(p, pg, getStencil) : [];
+  const legend = (pg: Page, view?: Scenario) => {
+    const groups = settings.showLegend ? pageLegend(view ? { ...p, display: { ...settings, scenario: view } } : p, pg, getStencil) : [];
     if (!groups.length) return;
     doc.setFontSize(7);
     let x = W - m;
@@ -520,15 +535,31 @@ export async function exportPdf(p: Project, renderPage: PageRenderer) {
     doc.setTextColor(0);
   };
 
-  for (const pg of p.pages) {
-    const img = await renderPage(pg);
-    if (!img) continue;
-    picture(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}` : 'Network diagram', img, pageSheetNumber(p, pg));
-    legend(pg);
+  // A proposal: each page and rack as it is today, after the job, and the changes; otherwise once, as shown.
+  const views: (Scenario | undefined)[] = opts.proposal ? ['current', 'proposed', 'changes'] : [undefined];
+  const viewed = (title: string, no: string, v?: Scenario) => (v ? { title: `${title} (${VIEW_NAME[v]})`, no: `${no}${VIEW_NO[v]}` } : { title, no });
+  try {
+    for (const pg of p.pages) {
+      // The logical page shows networks, not equipment: once is enough.
+      for (const v of pg.kind === 'logical' ? [undefined] : views) {
+        if (opts.proposal) await opts.proposal.show(v);
+        const img = await renderPage(pg);
+        if (!img) continue;
+        const t = viewed(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}` : 'Network diagram', pageSheetNumber(p, pg), v);
+        picture(t.title, img, t.no);
+        legend(pg, v);
+      }
+    }
+  } finally {
+    if (opts.proposal) await opts.proposal.show(p.display?.scenario);
   }
   let rackN = 0, tableN = 0;
   for (const rack of p.racks ?? []) {
-    picture(['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), await renderRack(p, rack), sheetNo(SHEET_PREFIX.rack, ++rackN));
+    const no = sheetNo(SHEET_PREFIX.rack, ++rackN);
+    for (const v of views) {
+      const t = viewed(['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), no, v);
+      picture(t.title, await renderRack(p, rack, v ?? p.display?.scenario), t.no);
+    }
   }
 
   const table = (title: string, cols: string[], widths: number[], rows: string[][]) => {

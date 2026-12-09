@@ -61,7 +61,10 @@ and keyboard shortcuts. After each update a **What's new** window lists what cha
   cables green, removed cables red and dashed). New is a device with Status *Planned*; going is *Retired*; a cable
   can be marked New or Remove in its properties, else it follows its devices. Pictures, PDFs and Visio drawings show
   the chosen view, and the legend says which. In the Bill of Materials, **Quote what's planned** counts everything
-  that stays as already on site, so the quote covers only the new work.
+  that stays as already on site, so the quote covers only the new work. The **rack view** follows the scenario too
+  (planned or retired equipment left out, or outlined NEW / REMOVE in Changes, with their patch and power cords).
+- **Proposal PDF (before and after)** (File): every diagram page and rack three times, as it is today, after the job
+  and the changes (sheets NW-01C / NW-01P / NW-01X…), then the tables: the drawing set for a client proposal.
 - **Link speed**: each cable's **Speed** (100 Mb/s to 100 Gb/s) is set in its properties, or worked out from its ports:
   a speed written on the port, or the port's name (SFP+ is 10G, SFP28 25G, QSFP 40G, QSFP28 100G). Faster links are
   drawn heavier, and the legend lists the speeds on the page.

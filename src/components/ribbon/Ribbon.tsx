@@ -31,7 +31,7 @@ import { deviceFieldValue, reportFields } from '@/lib/report';
 import type { LayoutKind } from '@/lib/autolayout';
 import { TIDY_DEFAULTS, type TidyOptions } from '@/lib/tidy';
 import { GROUP_LABEL, type GroupKind } from '@/lib/redundancy';
-import { SCENARIOS } from '@/lib/scenario';
+import { cableChange, deviceChange, SCENARIOS, type Scenario } from '@/lib/scenario';
 import { useTidyDiagram } from '../tidyDiagram';
 import { BUILT_IN_TEMPLATES } from '@/lib/templates';
 import { HF_CODES } from '@/lib/headerFooter';
@@ -168,6 +168,16 @@ function useDocument() {
   return {
     busy,
     pdf: () => run(async () => { try { await exportPdf(project, renderPage); } finally { back(); } }),
+    // Before and after: every page and rack as it is today, after the job, and the changes (Review → Scenario).
+    proposal: () => run(async () => {
+      const byId = new Map(allNodes(project).map((n) => [n.id, n]));
+      if (!allNodes(project).some((n) => deviceChange(n)) && !project.pages.some((pg) => pg.edges.some((e) => cableChange(e, byId)))) {
+        alert('Nothing is marked as new or going yet. Set new equipment\'s Status to Planned, and equipment being removed to Retired (cables can be marked New or Remove), then make the proposal.');
+        return;
+      }
+      const show = async (s: Scenario | undefined) => { useDiagram.getState().setDisplay({ scenario: s }); await new Promise((r) => setTimeout(r, 300)); };
+      try { await exportPdf(project, renderPage, { proposal: { show } }); } finally { back(); }
+    }),
     png: () => run(() => (page.nodes.length ? exportImage('png', project, contentBounds(withBackground(page)), page.name) : alert('This page is empty.'))),
     svg: () => run(() => (page.nodes.length ? exportImage('svg', project, contentBounds(withBackground(page)), page.name) : alert('This page is empty.'))),
     csv: () => run(() => exportCsv(project), false),
@@ -498,7 +508,7 @@ export function Ribbon() {
           onOpen={() => { setFile(false); openRef.current?.click(); }}
           onSave={() => { setFile(false); doc.save(); }}
           onPrint={() => { setFile(false); setPrinting(true); }}
-          onExport={(kind) => { setFile(false); ({ pdf: doc.pdf, png: doc.png, svg: doc.svg, csv: doc.csv, vsdx: doc.vsdx, docx: doc.docx, pptx: doc.pptx, selPng: () => doc.selection('png'), selSvg: () => doc.selection('svg'), web: doc.web })[kind](); }}
+          onExport={(kind) => { setFile(false); ({ pdf: doc.pdf, png: doc.png, svg: doc.svg, csv: doc.csv, vsdx: doc.vsdx, docx: doc.docx, pptx: doc.pptx, selPng: () => doc.selection('png'), selSvg: () => doc.selection('svg'), web: doc.web, proposal: doc.proposal })[kind](); }}
         />
       )}
       <input ref={openRef} type="file" accept=".rackdraw,.json,application/json,.vsdx,.vstx" hidden onChange={(e) => { doc.open(e.target.files?.[0]); e.target.value = ''; }} />
@@ -688,7 +698,7 @@ function RecentFiles({ onClose }: { onClose: () => void }) {
 
 function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
   onClose: () => void; onNew: () => void; onOpen: () => void; onSave: () => void; onPrint: () => void;
-  onExport: (kind: 'pdf' | 'png' | 'svg' | 'csv' | 'vsdx' | 'docx' | 'pptx' | 'selPng' | 'selSvg' | 'web') => void;
+  onExport: (kind: 'pdf' | 'png' | 'svg' | 'csv' | 'vsdx' | 'docx' | 'pptx' | 'selPng' | 'selSvg' | 'web' | 'proposal') => void;
 }) {
   const project = useCurrentProject();
   const restoreRef = useRef<HTMLInputElement>(null);
@@ -703,7 +713,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
       <Icon name={icon} size={18} /> {label}
     </button>
   );
-  const exp = (icon: string, title: string, sub: string, kind: 'pdf' | 'png' | 'svg' | 'csv' | 'vsdx' | 'docx' | 'pptx' | 'selPng' | 'selSvg' | 'web') => (
+  const exp = (icon: string, title: string, sub: string, kind: 'pdf' | 'png' | 'svg' | 'csv' | 'vsdx' | 'docx' | 'pptx' | 'selPng' | 'selSvg' | 'web' | 'proposal') => (
     <button key={kind} className="flex items-start gap-3 rounded border border-gray-200 p-3 text-left hover:border-blue-400 hover:bg-blue-50" onClick={() => onExport(kind)}>
       <Icon name={icon} size={28} className="shrink-0 text-gray-700" />
       <span><span className="block text-sm font-medium text-gray-900">{title}</span><span className="text-xs text-gray-500">{sub}</span></span>
@@ -758,6 +768,7 @@ Nothing here is replaced: clients you already have stay as they are, and a clien
           {exp('fullscreen', 'PowerPoint slides (.pptx)', 'A title slide, then one slide per page and per rack, for client reviews', 'pptx')}
           {exp('page', 'Word report (.docx)', 'An editable report: client details, every page, rack elevations and all the tables', 'docx')}
           {exp('pdf', 'PDF report', 'Every page, rack elevations and the device, connection and port tables, with the title block', 'pdf')}
+          {exp('scenario', 'Proposal PDF (before and after)', 'Every page and rack as it is today, after the job, and the changes, then the quote tables: for client proposals', 'proposal')}
           {exp('image', 'PNG picture of this page', 'For Word documents and email', 'png')}
           {exp('exportFile', 'SVG drawing of this page', 'Scalable vector picture for Office and Visio', 'svg')}
           {exp('image', 'Selection as PNG', 'Only the selected devices and the cables between them, for a ticket or email', 'selPng')}
