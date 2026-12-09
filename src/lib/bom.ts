@@ -221,8 +221,14 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
   const accessories = new Map<string, number>();
   const ACC: Record<string, string> = { 'cable-manager': 'Horizontal cable manager', blank: 'Blanking panel', shelf: 'Rack shelf', pdu: 'Rack PDU', other: 'Other rack item' };
   for (const r of p.racks ?? []) {
-    count(racks, `${r.units}U rack / cabinet`);
-    for (const it of r.items) if (it.kind !== 'device') count(accessories, `${ACC[it.kind] ?? it.kind} ${it.height}U`);
+    // The kind of rack and its depth matter when ordering one.
+    const kind = r.type === '2-post' ? 'relay rack (2-post)' : r.type === '4-post' ? 'open frame rack (4-post)' : r.type === 'wall' ? 'wall-mount cabinet' : 'rack / cabinet';
+    count(racks, `${r.units}U ${kind}${r.depthIn ? `, ${r.depthIn} in deep` : ''}`);
+    for (const it of r.items) {
+      if (it.kind === 'device') continue;
+      if (it.zeroU) count(accessories, it.kind === 'pdu' ? 'Vertical rack PDU (0U)' : it.kind === 'cable-manager' ? 'Vertical cable manager (0U)' : `${ACC[it.kind] ?? it.kind} (0U)`);
+      else count(accessories, `${ACC[it.kind] ?? it.kind} ${it.height}U`);
+    }
     // Desktop units mounted in the rack (not on a shelf) need their rack-mount kit, bought separately.
     for (const it of r.items) {
       const d = it.kind === 'device' && it.nodeId ? byId.get(it.nodeId) : undefined;

@@ -56,6 +56,7 @@ import { FindBar } from './FindBar';
 import { nodeTypes } from './nodes';
 import { logicalNodeTypes, useLogicalView } from './LogicalNodes';
 import { RedundancyOverlay } from './RedundancyOverlay';
+import { CameraViews } from './CameraViews';
 import { cableChange, deviceChange, hiddenIn } from '@/lib/scenario';
 import { pageOf } from '@/lib/project';
 import type { NodeChange, NodeChangeset } from '@xyflow/react';
@@ -566,6 +567,7 @@ function Canvas() {
         {/* Bottom-left: the top-left corner is where pages start, and the legend hid what was drawn there. */}
         <Panel position="bottom-left" style={{ pointerEvents: 'none' }}><Legend /></Panel>
         <RedundancyOverlay />
+        <CameraViews />
         {minimap && <MiniMap pannable zoomable style={{ width: 170, height: 115 }} nodeColor={(n) => (n.type === 'zone' || n.type === 'backdrop' || n.type === 'measure' ? 'transparent' : n.type === 'note' ? '#fde68a' : '#374151')} />}
       </ReactFlow>
       {!presenting && <DrawOverlay />}

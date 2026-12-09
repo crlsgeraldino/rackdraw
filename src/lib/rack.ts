@@ -1,17 +1,34 @@
-import type { Rack, RackDepth, RackItem, RackItemKind } from './types';
+import type { Rack, RackDepth, RackItem, RackItemKind, RackType } from './types';
+
+export const RACK_TYPES: { value: RackType; label: string }[] = [
+  { value: 'cabinet', label: 'Enclosed cabinet' },
+  { value: '4-post', label: 'Open frame, 4-post' },
+  { value: '2-post', label: 'Relay rack, 2-post' },
+  { value: 'wall', label: 'Wall-mount' },
+];
+export const rackTypeLabel = (r: Rack) => RACK_TYPES.find((t) => t.value === (r.type ?? 'cabinet'))!.label;
 
 /** Do two depth settings compete for the same physical space? */
 function sharesFace(a: RackDepth, b: RackDepth) {
   return a === 'full' || b === 'full' || a === b;
 }
 
-/** True when an item of this size/depth can sit at `u` without leaving the rack or overlapping another item. */
-export function fits(rack: Rack, u: number, height: number, depth: RackDepth, ignoreId?: string) {
+/**
+ * True when an item of this size/depth can sit at `u` without leaving the rack or overlapping another item.
+ * Zero-U items (side channel) only meet other zero-U items on the same side; they never take rack units.
+ */
+export function fits(rack: Rack, u: number, height: number, depth: RackDepth, ignoreId?: string, zeroU?: 'left' | 'right') {
   if (!Number.isInteger(u) || u < 1 || !Number.isInteger(height) || height < 1 || u + height - 1 > rack.units) return false;
   // Devices on a shelf stand within the shelf's units: the shelf is what takes the space.
   return !rack.items.some(
-    (it) => it.id !== ignoreId && !it.shelf && sharesFace(it.depth, depth) && u <= it.u + it.height - 1 && it.u <= u + height - 1,
+    (it) => it.id !== ignoreId && !it.shelf && (it.zeroU ?? null) === (zeroU ?? null) && sharesFace(it.depth, depth) && u <= it.u + it.height - 1 && it.u <= u + height - 1,
   );
+}
+
+/** A side channel with room for a zero-U item spanning the whole rack: the preferred side, else the other. */
+export function freeSide(rack: Rack, depth: RackDepth, prefer: 'left' | 'right'): 'left' | 'right' | null {
+  for (const side of [prefer, prefer === 'left' ? 'right' : 'left'] as const) if (fits(rack, 1, rack.units, depth, undefined, side)) return side;
+  return null;
 }
 
 /** Highest free position (racks are usually filled from the top), or null if there is no room. */
@@ -22,11 +39,11 @@ export function findFreeU(rack: Rack, height: number, depth: RackDepth): number 
 
 export function usedUnits(rack: Rack) {
   const taken = new Set<number>();
-  for (const it of rack.items) for (let u = it.u; u < it.u + it.height; u++) taken.add(u);
+  for (const it of rack.items) if (!it.zeroU) for (let u = it.u; u < it.u + it.height; u++) taken.add(u);
   return taken.size;
 }
 
-export const ACCESSORIES: { kind: Exclude<RackItemKind, 'device'>; label: string; height: number; depth: RackDepth }[] = [
+export const ACCESSORIES: { kind: Exclude<RackItemKind, 'device'>; label: string; height: number; depth: RackDepth; zeroU?: 'left' | 'right' }[] = [
   { kind: 'blank', label: 'Blanking panel 1U', height: 1, depth: 'front' },
   { kind: 'blank', label: 'Blanking panel 2U', height: 2, depth: 'front' },
   { kind: 'cable-manager', label: 'Cable manager 1U', height: 1, depth: 'front' },
@@ -34,10 +51,14 @@ export const ACCESSORIES: { kind: Exclude<RackItemKind, 'device'>; label: string
   { kind: 'shelf', label: 'Shelf 2U', height: 2, depth: 'full' },
   { kind: 'pdu', label: 'PDU 1U', height: 1, depth: 'rear' },
   { kind: 'other', label: 'Other 1U', height: 1, depth: 'full' },
+  // Zero-U: upright in the side channel, the full height of the rack (resize it in its properties).
+  { kind: 'pdu', label: 'Vertical PDU 0U', height: 0, depth: 'rear', zeroU: 'right' },
+  { kind: 'cable-manager', label: 'Vertical cable manager 0U', height: 0, depth: 'full', zeroU: 'left' },
 ];
 
 export const RACK_SIZES = [6, 9, 12, 15, 18, 22, 24, 27, 32, 42, 45, 48];
 
 export function rackLabel(it: RackItem) {
+  if (it.zeroU) return `0U ${it.zeroU}`;
   return it.height > 1 ? `U${it.u}–U${it.u + it.height - 1}` : `U${it.u}`;
 }

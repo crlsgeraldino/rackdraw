@@ -77,7 +77,7 @@ export function templatePreview(p: Pick<Project, 'pages' | 'racks'>, stencil: (i
     const r = p.racks![0];
     const u = 12;
     items.push({ kind: 'rect', x: 0, y: 0, w: 220, h: r.units * u + 20, fill: '#f8fafc', stroke: '#334155', rx: 3 });
-    for (const it of r.items) items.push({ kind: 'rect', x: 20, y: 10 + (r.units - it.u - it.height + 1) * u, w: 180, h: it.height * u - 1, fill: '#475569', stroke: '#1e293b' });
+    for (const it of r.items) if (!it.zeroU) items.push({ kind: 'rect', x: 20, y: 10 + (r.units - it.u - it.height + 1) * u, w: 180, h: it.height * u - 1, fill: '#475569', stroke: '#1e293b' });
     grow.push({ x: 0, y: 0, w: 220, h: r.units * u + 20 });
   }
   if (!grow.length) return { viewBox: [0, 0, 160, 100], items: [], pages: p.pages.length, racks };

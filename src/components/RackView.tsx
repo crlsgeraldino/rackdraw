@@ -10,12 +10,12 @@ import { openPortMap } from '@/lib/events';
 import { isShelfDevice, isSmallGear, rackable, rackKitFor, rackUnitsOf } from '@/lib/autoRack';
 import { shelfAt } from '@/lib/rackShelf';
 import { inletsOf, powerLoads, powerSources, sourceOf, validCords } from '@/lib/powerCords';
-import { ACCESSORIES, RACK_SIZES, fits, findFreeU, rackLabel, usedUnits } from '@/lib/rack';
+import { ACCESSORIES, RACK_SIZES, RACK_TYPES, fits, findFreeU, freeSide, rackLabel, usedUnits } from '@/lib/rack';
 import { groupLibraries } from '@/lib/libraries';
 import { patchRows, rackCables, rackPortStates } from '@/lib/rackPatching';
 import { isPassThrough, pathLength, pathText, tracePath } from '@/lib/trace';
 import { STENCILS } from '@/lib/stencils';
-import { PORT_STATUSES, type AppNode, type CableData, type Rack, type RackDepth, type RackItem, type StencilDef } from '@/lib/types';
+import { PORT_STATUSES, type AppNode, type CableData, type Rack, type RackDepth, type RackItem, type RackType, type StencilDef } from '@/lib/types';
 import { findStencil, getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { rackFromDiagram } from './rackFromDiagram';
 import { PhotoStrip } from './PhotoStrip';
@@ -139,7 +139,7 @@ function SideList({ rack }: { rack: Rack | undefined }) {
           <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Accessories</h3>
           <div className="mb-3 grid grid-cols-2 gap-1">
             {ACCESSORIES.map((a, i) => (
-              <div key={a.label} draggable onDragStart={(e) => start(e, { type: 'accessory', index: i, height: a.height })} className="cursor-grab rounded border border-gray-200 px-1.5 py-1 text-[11px] hover:bg-gray-50" title="Drag into the rack">
+              <div key={a.label} draggable onDragStart={(e) => start(e, { type: 'accessory', index: i, height: a.zeroU ? rack.units : a.height })} className="cursor-grab rounded border border-gray-200 px-1.5 py-1 text-[11px] hover:bg-gray-50" title="Drag into the rack">
                 {a.label}
               </div>
             ))}
@@ -232,6 +232,9 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
     e.preventDefault();
     const u = uAtPoint(rack, refs[face].current!, e.clientY, payload.height);
     const shelf = shelfPayload(payload);
+    const zero = payload.type === 'accessory' ? ACCESSORIES[payload.index].zeroU : undefined;
+    // Zero-U items go up the side channel, the whole height of the rack.
+    if (zero) { setPreview({ face, p: { u: 1, height: rack.units, valid: !!freeSide(rack, depthFor(face, payload), zero) } }); return; }
     setPreview({ face, p: { u, height: shelf ? 1 : payload.height, valid: shelf ? shelfOk(u) : fits(rack, u, payload.height, depthFor(face, payload)) } });
   };
   const onDrop = (face: 'front' | 'rear') => (e: React.DragEvent) => {
@@ -246,7 +249,11 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
     if (p.type === 'node') ok = shelf ? putOnShelf(rack.id, p.nodeId, u) : placeRackItem(rack.id, { kind: 'device', nodeId: p.nodeId, u, height: p.height, depth: 'full' });
     else if (p.type === 'accessory') {
       const a = ACCESSORIES[p.index];
-      ok = placeRackItem(rack.id, { kind: a.kind, label: a.label.replace(/ \dU$/, ''), u, height: a.height, depth: depthFor(face, p) });
+      const side = a.zeroU ? freeSide(rack, depthFor(face, p), a.zeroU) : undefined;
+      ok = a.zeroU
+        ? !!side && placeRackItem(rack.id, { kind: a.kind, label: a.label.replace(/ 0U$/, ''), u: 1, height: rack.units, depth: depthFor(face, p), zeroU: side })
+        : placeRackItem(rack.id, { kind: a.kind, label: a.label.replace(/ \dU$/, ''), u, height: a.height, depth: depthFor(face, p) });
+      if (a.zeroU && !side) { setError('Both side channels already hold a zero-U item on this face.'); return; }
     } else {
       // A device of this kind already on the diagram and not in any rack is the one meant: mount it rather than
       // adding a second one to the diagram. Dragging the shape in again (none left unracked) adds a new one.
@@ -344,7 +351,7 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
       moved = true;
       target = u;
       setDragging(it);
-      setPreview({ face, p: { u, height: it.height, valid: it.shelf ? shelfOk(u) : fits(rack, u, it.height, it.depth, it.id) } });
+      setPreview({ face, p: { u, height: it.height, valid: it.shelf ? shelfOk(u) : fits(rack, u, it.height, it.depth, it.id, it.zeroU) } });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -554,10 +561,23 @@ function ItemProps({ rack, item, onHot }: { rack: Rack; item: RackItem; onHot: (
         <Field label="Bottom U">
           <DraftNumber min={1} max={rack.units} value={item.u} label="Bottom U" onCommit={(u) => move({ u: Math.round(u) })} />
         </Field>
-        <Field label="Height (U)">
+        <Field label={item.zeroU ? 'Spans (U)' : 'Height (U)'}>
           <DraftNumber min={1} max={rack.units} value={item.height} label="Height (U)" onCommit={(h) => move({ height: Math.max(1, Math.round(h) || 1) })} />
         </Field>
       </div>
+      {(item.kind === 'pdu' || item.kind === 'cable-manager') && (
+        <Field label="Mounted">
+          <select className={inputCls} value={item.zeroU ?? 'slot'} onChange={(e) => {
+            const v = e.target.value;
+            if (v === 'slot') move({ zeroU: undefined, height: item.zeroU ? 1 : item.height });
+            else move({ zeroU: v as 'left' | 'right', ...(item.zeroU ? {} : { u: 1, height: rack.units }) });
+          }}>
+            <option value="slot">In rack units (horizontal)</option>
+            <option value="left">0U, left side channel (vertical)</option>
+            <option value="right">0U, right side channel (vertical)</option>
+          </select>
+        </Field>
+      )}
       <Field label="Mounting depth">
         <select className={inputCls} value={item.depth} onChange={(e) => move({ depth: e.target.value as RackDepth })}>
           <option value="full">Full depth (front and rear)</option>
@@ -782,6 +802,17 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
         </select>
       </Field>
       {err && <p className="mb-2 text-xs text-red-600">{err}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Type">
+          <select className={inputCls} value={rack.type ?? 'cabinet'} onChange={(e) => { snapshot(); updateRack(rack.id, { type: e.target.value === 'cabinet' ? undefined : (e.target.value as RackType) }); }}>
+            {RACK_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Depth (in)">
+          <input className={inputCls} type="number" min={4} max={60} placeholder={rack.type === '2-post' ? '—' : 'e.g. 36'} value={rack.depthIn ?? ''} onFocus={armSnapshot}
+            onChange={(e) => { const n = Number(e.target.value); updateRack(rack.id, { depthIn: e.target.value && Number.isFinite(n) && n > 0 ? n : undefined }); }} />
+        </Field>
+      </div>
       <Field label="Location"><input className={inputCls} value={rack.location ?? ''} placeholder="e.g. 2nd floor IDF" onFocus={armSnapshot} onChange={(e) => updateRack(rack.id, { location: e.target.value })} /></Field>
       <Field label="Notes"><textarea className={inputCls} rows={3} value={rack.notes ?? ''} onFocus={armSnapshot} onChange={(e) => updateRack(rack.id, { notes: e.target.value })} /></Field>
       {/* Not a <label> (Field): a click on the strip would go to its first thumbnail. */}

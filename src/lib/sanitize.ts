@@ -3,6 +3,7 @@
  * not crash the app (and keep crashing it on every start, since the open client is saved).
  */
 import { cleanChangeLog } from './changeLog';
+import { cleanAccess, cleanContacts, cleanRenewals } from './clientInfo';
 import { cleanPhotos } from './photos';
 import { migrateProject } from './project';
 import { cleanDeep, num } from './safe';
@@ -161,7 +162,8 @@ export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'):
       .filter((it) => isObj(it) && finite(it.u) && finite(it.height) && (!it.nodeId || ids.has(it.nodeId)))
       .filter((it) => !it.nodeId || (mounted.has(it.nodeId) ? false : (mounted.add(it.nodeId), true)))
       .map((it) => (it.shelf !== undefined && !(isObj(it.shelf) && typeof it.shelf.id === 'string' && finite(it.shelf.x)) ? { ...it, shelf: undefined } : it))
-      .map((it) => (it.outlets !== undefined && !(finite(it.outlets) && it.outlets >= 1 && it.outlets <= 48) ? { ...it, outlets: undefined } : it));
+      .map((it) => (it.outlets !== undefined && !(finite(it.outlets) && it.outlets >= 1 && it.outlets <= 48) ? { ...it, outlets: undefined } : it))
+      .map((it) => (it.zeroU !== undefined && it.zeroU !== 'left' && it.zeroU !== 'right' ? { ...it, zeroU: undefined } : it));
     const itemIds = new Set(items.map((it) => it.id));
     return {
     ...r,
@@ -170,6 +172,8 @@ export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'):
     feedVolts: finite(r.feedVolts) ? r.feedVolts : undefined,
     feedAmps: finite(r.feedAmps) ? r.feedAmps : undefined,
     units: finite(r.units) && r.units > 0 ? Math.min(60, Math.round(r.units)) : 42,
+    type: ['cabinet', '4-post', '2-post', 'wall'].includes(r.type as string) ? r.type : undefined,
+    depthIn: finite(r.depthIn) && (r.depthIn as number) > 0 && (r.depthIn as number) <= 120 ? r.depthIn : undefined,
     photos: cleanPhotos(r.photos),
     items,
     power: Array.isArray(r.power)
@@ -201,6 +205,9 @@ export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'):
     racks,
     activePageId: pages.some((pg) => pg.id === p.activePageId) ? p.activePageId : pages[0].id,
     changeLog: cleanChangeLog(p.changeLog),
+    renewals: cleanRenewals(p.renewals),
+    contacts: cleanContacts(p.contacts),
+    access: cleanAccess(p.access),
     vlans: Array.isArray(p.vlans)
       ? p.vlans.filter((v) => isObj(v) && typeof v.name === 'string')
         .map((v) => ({ ...texts({ ...v }, VLAN_TEXT), id: typeof v.id === 'string' ? v.id : `v-${uid()}`, vlan: typeof v.vlan === 'string' ? v.vlan : finite(v.vlan) ? String(v.vlan) : '' }) as VlanDef)

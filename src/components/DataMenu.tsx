@@ -7,6 +7,7 @@ import { readTable, type Table } from '@/lib/dataImport';
 import { exportDeviceList } from '@/lib/export';
 import { useCurrentProject } from '@/store/useDiagramStore';
 import { DataImportDialog } from './DataImportDialog';
+import { CableImportDialog } from './CableImportDialog';
 import { Big } from './ribbon/parts';
 
 type Handle = { getFile: () => Promise<File>; queryPermission?: (o: object) => Promise<string>; requestPermission?: (o: object) => Promise<string> };
@@ -22,21 +23,23 @@ const pickerTypes = [{ description: 'Spreadsheets', accept: { 'text/csv': ['.csv
 export function DataMenu() {
   const project = useCurrentProject();
   const [open, setOpen] = useState(false);
-  const [dialog, setDialog] = useState<{ fileName: string; table: Table; refresh: boolean } | null>(null);
+  const [dialog, setDialog] = useState<{ fileName: string; table: Table; refresh: boolean; cables?: boolean } | null>(null);
+  const forCables = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const refreshing = useRef(false);
   const picker = typeof window !== 'undefined' ? (window as unknown as { showOpenFilePicker?: Picker }).showOpenFilePicker : undefined;
 
   const load = async (file: File, refresh: boolean) => {
     try {
-      setDialog({ fileName: file.name, table: await readTable(file), refresh });
+      setDialog({ fileName: file.name, table: await readTable(file), refresh, cables: forCables.current });
     } catch (e) {
       notify((e as Error).message);
     }
   };
 
-  const pick = async (refresh: boolean) => {
+  const pick = async (refresh: boolean, cables = false) => {
     setOpen(false);
+    forCables.current = cables;
     if (picker) {
       try {
         const [h] = await picker({ types: pickerTypes, multiple: false });
@@ -68,11 +71,14 @@ export function DataMenu() {
 
   return (
     <div className="relative">
-      <Big icon="excel" label="Excel Data" caret active={open} onClick={() => setOpen((o) => !o)} title="Link a spreadsheet: import a device list, refresh it, or export one to edit in Excel" />
+      <Big icon="excel" label="Excel Data" caret active={open} onClick={() => setOpen((o) => !o)} title="Link a spreadsheet: import a device list (and refresh it), import a cable schedule, or export the device list to edit in Excel" />
       {open && (
         <div className="absolute left-0 top-full z-50 mt-1 w-72 rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-xl ring-1 ring-black/5" onMouseLeave={() => setOpen(false)}>
           <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" onClick={() => pick(false)}>
             Import from Excel / CSV… <span className="block text-xs text-gray-400">Update devices from a spreadsheet</span>
+          </button>
+          <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" onClick={() => pick(false, true)}>
+            Import cable schedule… <span className="block text-xs text-gray-400">Cables from a sheet: from device and port, to device and port</span>
           </button>
           {project.dataLink && (
             <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" onClick={refresh}>
@@ -86,7 +92,8 @@ export function DataMenu() {
         </div>
       )}
       <input ref={inputRef} type="file" hidden accept=".csv,.xlsx,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) load(f, refreshing.current); e.target.value = ''; }} />
-      {dialog && (
+      {dialog?.cables && <CableImportDialog key={`c:${dialog.fileName}:${dialog.table.rows.length}`} fileName={dialog.fileName} table={dialog.table} onClose={() => setDialog(null)} />}
+      {dialog && !dialog.cables && (
         <DataImportDialog
           key={`${dialog.fileName}:${dialog.table.rows.length}`}
           fileName={dialog.fileName}

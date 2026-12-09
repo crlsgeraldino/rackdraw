@@ -4,6 +4,7 @@ import { logicalModel } from './logicalView';
 import { rackPower } from './rackPower';
 import { ipOf, ipPlanProblems } from './ipam';
 import { lifecycleProblems } from './lifecycle';
+import { renewalProblems } from './clientInfo';
 import { resolveLink } from './links';
 import { isPassThrough } from './trace';
 import { isDocumented, type AppNode, type DeviceNode, type Project, type StencilDef } from './types';
@@ -94,6 +95,7 @@ export function checkProject(p: Project, stencilOf: (id: string) => StencilDef |
   }
   // Lifecycle: out of warranty, past end of life, expiring soon, circuit contracts ending.
   for (const pr of lifecycleProblems(p)) add(pr.severity, pr.rule, pr.message, pageOf.get(pr.deviceId) ?? p.pages[0].id, 'node', pr.deviceId);
+  for (const pr of renewalProblems(p)) add(pr.severity, pr.rule, pr.message, p.pages[0].id, 'node', '');
   const definedVlans = new Set((p.vlans ?? []).map((v) => v.vlan.trim()).filter(Boolean));
 
   for (const pg of p.pages) {

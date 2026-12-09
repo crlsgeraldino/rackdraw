@@ -1,5 +1,6 @@
 'use client';
 
+import { isCamera, viewOf, type CameraView } from '@/lib/cameraView';
 import { PhotoStrip } from './PhotoStrip';
 import { notify } from '@/components/MessageHost';
 import { linkSpeed, parseSpeed, SPEEDS } from '@/lib/redundancy';
@@ -245,6 +246,35 @@ function PositionEditor({ id }: { id: string }) {
   );
 }
 
+/** Cameras: the field of view drawn on floor plans (which way, how wide, how far). */
+function CameraSection({ node }: { node: DeviceNode }) {
+  const pg = useCurrentPage();
+  const update = useDiagram((s) => s.updateNodeData);
+  const v = viewOf(node, pg.scale);
+  const cv = node.data.cameraView ?? {};
+  const set = (patch: Partial<CameraView>) => update(node.id, { cameraView: { ...cv, ...patch } });
+  const turn = (dir: number) => { useDiagram.getState().snapshot(); set({ direction: dir }); };
+  return (
+    <Section title="Camera view">
+      <div className="mb-1.5 flex items-center gap-1 text-xs text-gray-600" role="group" aria-label="Faces">
+        <span className="mr-1">Faces</span>
+        {([['↑', 0], ['→', 90], ['↓', 180], ['←', 270]] as const).map(([arrow, dir]) => (
+          <button key={dir} className={`rounded border px-1.5 py-0.5 ${v.direction === dir ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-300 hover:bg-gray-50'}`}
+            onClick={() => turn(dir)} aria-label={`Faces ${['up', 'right', 'down', 'left'][dir / 90]}`} aria-pressed={v.direction === dir}>{arrow}</button>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <NumField label="Direction (°)" value={cv.direction} onChange={(n) => set({ direction: n })} />
+        <NumField label="View angle (°)" value={cv.angle} onChange={(n) => set({ angle: n })} />
+        <NumField label={`Range (${v.unit})`} value={cv.range} onChange={(n) => set({ range: n })} />
+      </div>
+      <p className="text-[10px] text-gray-400">
+        Drawn on floor plans{pg.scale ? ' to scale' : ` (set the drawing scale for a true-to-scale cone; now ${v.range} ${v.unit})`}. 0° faces up the page; typical lenses: 2.8 mm ≈ 100°, 4 mm ≈ 80°, 6 mm ≈ 55°.
+      </p>
+    </Section>
+  );
+}
+
 function DeviceProps({ node }: { node: DeviceNode }) {
   const project = useCurrentProject();
   const pg = useCurrentPage();
@@ -339,6 +369,7 @@ function DeviceProps({ node }: { node: DeviceNode }) {
       </Section>
       <LifecycleSection node={node} />
       {(stencil && (CIRCUIT_STENCILS.test(stencil.id) || stencil.category === 'WAN' || stencil.category === 'Carrier') || d.circuit) && <CircuitSection node={node} />}
+      {isCamera(node, stencil ?? undefined) && <CameraSection node={node} />}
       {isAccessPoint(node, stencil ?? undefined) && (
         <Section title="Wi-Fi">
           <ApWifiFields node={node} />

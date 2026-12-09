@@ -100,6 +100,7 @@ const P: Record<string, ReactNode> = {
   chevronUp: <path d="M5 12l5-5 5 5" />,
   chevronDown: <path d="M5 8l5 5 5-5" />,
   label: <><path d="M2.5 6.5L8 2h9.5v8L12 15.5z" transform="rotate(0)" /><path d="M2.5 6.5V17.5h9.5" /><circle cx="13.5" cy="6" r="1.4" /></>,
+  contacts: <><circle cx="8" cy="7" r="3" /><path d="M2.5 17c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" /><path d="M14 5.5h4M14 8.5h4M15 11.5h3" /></>,
   lifecycle: <><rect x="2.5" y="4" width="15" height="13.5" rx="1.5" /><path d="M2.5 8h15M6.5 2.5v3M13.5 2.5v3" /><path d="M7 12.5l2 2 4-4" stroke="#16a34a" /></>,
   ipPlan: <><rect x="7" y="2" width="6" height="4.5" rx="1" /><rect x="2" y="13.5" width="6" height="4.5" rx="1" /><rect x="12" y="13.5" width="6" height="4.5" rx="1" /><path d="M10 6.5V10M5 13.5V10h10v3.5" /></>,
   ruler: <><rect x="1.5" y="6" width="17" height="8" /><path d="M4 6v3M7 6v2M10 6v3M13 6v2M16 6v3" /></>,
@@ -137,7 +138,7 @@ const TONE_OF: Record<string, keyof typeof TONES> = {
   // Notes, styles, protection
   note: 'amber', screenTip: 'amber', painter: 'amber', lock: 'amber', unlock: 'amber', fill: 'amber', colors: 'amber', shadow: 'amber', info: 'blue',
   // Equipment
-  device: 'teal', terminal: 'teal', wifi: 'blue', building: 'teal', scan: 'green', portMap: 'teal', changeLog: 'blue', ipPlan: 'teal', lifecycle: 'amber', label: 'purple', racks: 'teal', library: 'teal', keyboard: 'teal', hundred: 'teal', numbering: 'teal', grid: 'teal', edit: 'teal', replace: 'teal',
+  device: 'teal', terminal: 'teal', wifi: 'blue', building: 'teal', scan: 'green', portMap: 'teal', changeLog: 'blue', ipPlan: 'teal', lifecycle: 'amber', contacts: 'teal', label: 'purple', racks: 'teal', library: 'teal', keyboard: 'teal', hundred: 'teal', numbering: 'teal', grid: 'teal', edit: 'teal', replace: 'teal',
   // Destructive
   delete: 'red', cut: 'red', close: 'red',
 };

@@ -26,6 +26,7 @@ import { IpPlanDialog } from '../IpPlanDialog';
 import { RacksOverviewDialog } from '../RacksOverviewDialog';
 import { ComplianceDialog } from '../ComplianceDialog';
 import { LifecycleDialog } from '../LifecycleDialog';
+import { ContactsDialog } from '../ContactsDialog';
 import { ScanImportDialog } from '../ScanImportDialog';
 import { SitesDialog } from '../SitesDialog';
 import { WifiDialog } from '../WifiPlan';
@@ -2263,6 +2264,7 @@ function DesignTab() {
           </label>
           <Check label="Legend" checked={d.showLegend} onChange={(v) => s.setDisplay({ showLegend: v })} />
           <Check label="Redundancy" checked={d.showRedundancy !== false} onChange={(v) => s.setDisplay({ showRedundancy: v ? undefined : false })} />
+          <Check label="Camera views" checked={d.showCameraViews !== false} onChange={(v) => s.setDisplay({ showCameraViews: v ? undefined : false })} />
         </Column>
       </Group>
       <Group label="Cable Text">
@@ -2294,6 +2296,7 @@ function DataTab() {
   const [racksOverview, setRacksOverview] = useState(false);
   const [compliance, setCompliance] = useState(false);
   const [lifecycle, setLifecycle] = useState(false);
+  const [contacts, setContacts] = useState(false);
   const [labels, setLabels] = useState(false);
   const [defining, setDefining] = useState(false);
   const [scan, setScan] = useState(false);
@@ -2307,6 +2310,7 @@ function DataTab() {
       {racksOverview && <RacksOverviewDialog onClose={() => setRacksOverview(false)} />}
       {compliance && <ComplianceDialog onClose={() => setCompliance(false)} />}
       {lifecycle && <LifecycleDialog onClose={() => setLifecycle(false)} />}
+      {contacts && <ContactsDialog onClose={() => setContacts(false)} />}
       {labels && <LabelsDialog onClose={() => setLabels(false)} />}
       {scan && <ScanImportDialog onClose={() => setScan(false)} />}
       {sitesOpen && <SitesDialog onClose={() => setSitesOpen(false)} />}
@@ -2335,7 +2339,8 @@ function DataTab() {
         <Big icon="racks" label="Racks Overview" onClick={() => setRacksOverview(true)} title="Every rack on one screen: space used and what still fits, power against its circuit and UPS, heat, weight, free switch ports, and the racks that are nearly full or overloaded" />
         <Big icon="ipPlan" label="IP Plan" onClick={() => setIpPlan(true)} title="VLANs and subnets of this client: gateway, DHCP range, how full each subnet is, the next free IP, and every device IP checked against them" />
         <Big icon="compliance" label="Compliance" onClick={() => setCompliance(true)} title="PCI DSS, HIPAA or CMMC scope: which networks are in scope, connected or out of scope, and how the regulated data flows (drawn on the Logical network page)" />
-        <Big icon="lifecycle" label="Lifecycle" onClick={() => setLifecycle(true)} title="Warranties and end-of-life dates (what to renew or replace in the next 90 days), and the client's ISP / carrier circuits with their monthly cost" />
+        <Big icon="lifecycle" label="Lifecycle" onClick={() => setLifecycle(true)} title="Warranties and end-of-life dates (what to renew or replace in the next 90 days), the client's ISP / carrier circuits with their monthly cost, and its licences, domains, SSL certificates and subscriptions" />
+        <Big icon="contacts" label="Contacts" onClick={() => setContacts(true)} title="Contacts & site access: who to call (and after hours), business hours, check-in, parking, keys, alarm and where the equipment is. Printed in the reports" />
         <Big icon="csv" label="Bill of Materials" onClick={() => setBom(true)} title="What to order and what it costs: equipment by model, cable runs and patch cords, transceivers, jacks, racks, circuits; labor, markup and tax; and free ports per switch" />
         <Big
           icon="racks" label="Rack from Diagram"

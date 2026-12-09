@@ -56,7 +56,14 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
 
 **Plan and quote** (Data → Plan & Quote)
 - **IP Plan**: VLANs and subnets, DHCP ranges, next free IP, and IP checks.
-- **Lifecycle**: warranties and end-of-life dates, ISP / carrier circuits and their monthly cost.
+- **Lifecycle**: warranties and end-of-life dates, ISP / carrier circuits and their monthly cost, and **Renewals**
+  (software licences, domains, SSL certificates, subscriptions, support contracts) with their expiry dates; lapsing
+  ones show in Check Diagram unless they renew automatically.
+- **Contacts**: who to call at the client (and after hours), and how to get in: business hours, check-in, parking,
+  keys, alarm, where the equipment is (where codes are kept, never the codes). First in the PDF and Word reports.
+- **Cable schedule import** (Data → Excel Data → Import cable schedule): a CSV / Excel cable list (from device and port,
+  to device and port, type, label, length, VLAN) becomes cables; devices are found by name and ports by label
+  ("Gi1/0/14", "14"), rows that can't be drawn are listed with the reason, and missing devices can be added.
 - **Bill of Materials**: what to order (equipment, cable footage, patch cords, transceivers, jacks, racks), with a
   price book, labor estimate, markup, tax and a Word / Excel quote; port and PoE capacity per switch.
 - **Labels**: cable labels, asset labels with QR codes, patch panel strips, on Avery sheets.
@@ -95,6 +102,11 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
   plus a typical service life for its kind, else warranty end) and what that costs per year for the next 5 years plus
   anything overdue, from the same price book as the Bill of Materials; circuits as a yearly cost (Data → Lifecycle →
   Replacement budget, to Excel / CSV).
+- **Camera views**: on floor plans each camera shows its field of view as a cone (Shape Data → Camera view: which way
+  it faces, view angle, range; to scale with a drawing scale), so blind spots show. Design → Camera views hides them.
+- **Rack types and 0U items**: a rack is an enclosed cabinet, a 4-post open frame, a 2-post relay rack or wall-mount,
+  with its depth; vertical PDUs and cable managers go up the side channels (0U) without taking units, and the
+  vertical PDU's outlets take power cords like any PDU.
 - **Wi-Fi planning**: on a floor plan with a drawing scale, Data → Wi-Fi Plan shows a map of the estimated signal from
   the access points (walls by material, doors and windows included), how much of the rooms gets signal good enough
   for calls and video, and how many access points the floor needs for coverage and for the number of people, with a

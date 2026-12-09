@@ -1,4 +1,5 @@
 import { expandHF, hasHeaderFooter } from './headerFooter';
+import { accessLines, CONTACT_HEADER, contactTable, RENEWAL_HEADER, renewalRows, renewalTable } from './clientInfo';
 import { printScale } from './printScale';
 import { patchRows, rackCables, rackPortStates } from './rackPatching';
 import { allPaths, pathLength, type TraceHop } from './trace';
@@ -253,7 +254,7 @@ export function rackRows(p: Project) {
       return {
         rack: r.name,
         position: rackLabel(it),
-        height: `${it.height}U`,
+        height: it.zeroU ? '0U' : `${it.height}U`,
         depth: it.depth === 'full' ? 'Full' : it.depth === 'front' ? 'Front' : 'Rear',
         item: it.kind === 'device' ? d?.name ?? 'Missing device' : it.label ?? it.kind,
         model: d?.model ?? '',
@@ -678,6 +679,9 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
   };
 
   const avail = R - L;
+  // Who to call and how to get in come first: what a technician on the way to site needs.
+  table('Contacts', CONTACT_HEADER, [0.17, 0.15, 0.13, 0.2, 0.08, 0.27].map((f) => f * avail), contactTable(p.contacts ?? []));
+  table('Site access', ['Topic', 'Details'], [0.2, 0.8].map((f) => f * avail), accessLines(p.access));
   table('Devices', ['Name', 'Type', 'Model', 'IP', 'Serial', 'Asset tag', 'Rack'], [0.18, 0.16, 0.14, 0.12, 0.13, 0.1, 0.17].map((f) => f * avail),
     deviceRows(p).map((d) => [d.name, d.type, d.model, d.ip, d.serial, d.assetTag, d.rack || d.location]));
   table('Rack contents', ['Rack', 'Position', 'Depth', 'Item', 'Model', 'Serial', 'Asset tag', 'Power'], [0.13, 0.1, 0.07, 0.2, 0.15, 0.14, 0.11, 0.1].map((f) => f * avail),
@@ -723,6 +727,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     table('Circuits', ['On', 'Carrier', 'Circuit ID', 'Type', 'Bandwidth', 'Support phone', 'Contract ends', 'Monthly'], [0.15, 0.15, 0.13, 0.15, 0.1, 0.12, 0.12, 0.08].map((f) => f * avail),
       lc.circuits.map((r) => [r.device, r.carrier, r.circuitId, r.kind, r.bandwidth, r.support, r.contractEnd, r.monthly === '' ? '' : String(r.monthly)]));
   }
+  table('Renewals', RENEWAL_HEADER, [0.12, 0.2, 0.11, 0.09, 0.1, 0.05, 0.07, 0.07, 0.19].map((f) => f * avail), renewalTable(renewalRows(p)).map((r) => r.map(String)));
   table('Connections', ['Page', 'From', 'Port', 'To', 'Port', 'Cable', 'Function', 'VLAN', 'Length', 'Label'], [0.09, 0.15, 0.07, 0.15, 0.07, 0.08, 0.1, 0.07, 0.08, 0.14].map((f) => f * avail),
     connectionRows(p).map((c) => [c.page, c.fromDevice, c.fromPort, c.toDevice, c.toPort, c.cable, c.role, c.vlan, c.length, c.label]));
   table('Port notes', ['Device', 'Port', 'Uplink', 'Link', 'Connected to', 'IP', 'VLAN', 'Notes'], [0.15, 0.07, 0.07, 0.13, 0.2, 0.11, 0.06, 0.21].map((f) => f * avail),

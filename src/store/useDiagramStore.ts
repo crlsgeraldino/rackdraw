@@ -271,7 +271,7 @@ interface DiagramState {
   // projects
   newProject: (name: string) => void;
   openProject: (id: string) => void;
-  updateProject: (patch: Partial<Pick<Project, 'name' | 'site' | 'address' | 'contact' | 'notes' | 'quote' | 'vlans' | 'compliance'>>) => void;
+  updateProject: (patch: Partial<Pick<Project, 'name' | 'site' | 'address' | 'contact' | 'notes' | 'quote' | 'vlans' | 'compliance' | 'renewals' | 'contacts' | 'access'>>) => void;
   deleteProject: (id: string) => void;
   /** File → Restore from backup: adds the backup's clients (same id → a copy), stencils, templates and versions. */
   restoreBackup: (b: BackupFile) => { clients: number; copies: number; stencils: number; templates: number };
@@ -282,6 +282,8 @@ interface DiagramState {
    * (stencil picked from the row's Type when it names one, else `defaultStencilId`). Returns counts.
    */
   applyImport: (plan: ImportPlan, defaultStencilId: string, link: DataLink) => { updated: number; created: number };
+  /** Insert → Cable Schedule: add the planned devices and cables (lib/cableImport.ts), as one undo step. */
+  applyCableImport: (plan: import('@/lib/cableImport').CableImportPlan) => void;
   /** Data → Import Network Scan: adds the new hosts and updates the matched devices (one undo step). */
   applyScan: (rows: ScanRow[], target: 'new-page' | 'active-page', pageName: string) => { updated: number; created: number };
 
@@ -348,7 +350,7 @@ interface DiagramState {
    */
   /** Mounts the page's unmounted rack equipment: in new racks, or into the rack `into` (grown if needed). */
   buildRackFromDiagram: (name?: string, into?: string) => number;
-  updateRack: (id: string, patch: Partial<Pick<Rack, 'name' | 'units' | 'location' | 'notes' | 'photos' | 'feedVolts' | 'feedAmps' | 'redundantFeeds' | 'power'>>) => boolean;
+  updateRack: (id: string, patch: Partial<Pick<Rack, 'name' | 'units' | 'location' | 'notes' | 'photos' | 'feedVolts' | 'feedAmps' | 'redundantFeeds' | 'power' | 'type' | 'depthIn'>>) => boolean;
   deleteRack: (id: string) => void;
   /** Places an item if it fits; returns false otherwise. */
   placeRackItem: (rackId: string, item: Omit<RackItem, 'id'>) => boolean;
@@ -2048,6 +2050,29 @@ export const useDiagram = create<DiagramState>()(
           return { updated: plan.updates.length, created: created.length };
         },
 
+        applyCableImport: (plan) => {
+          if (!plan.cables.length && !plan.devices.length) return;
+          get().snapshot();
+          const custom = get().customStencils;
+          const pages = cur().pages.map((pg) => {
+            const mine = plan.devices.filter((d) => d.pageId === pg.id);
+            const cables = plan.cables.filter((c) => c.pageId === pg.id);
+            if (!mine.length && !cables.length) return pg;
+            // New devices go in a grid below what is already on their page.
+            const top = pg.nodes.reduce((m, n) => Math.max(m, n.position.y + (n.measured?.height ?? 100)), 0) + (pg.nodes.length ? 120 : 0);
+            const nodes: AppNode[] = mine.map((d, i) => ({
+              id: d.id, type: 'device', position: { x: (i % 5) * 260, y: top + Math.floor(i / 5) * 200 },
+              data: { ...findStencil(d.stencilId, custom)?.defaults, name: d.name, stencilId: d.stencilId } as DeviceData,
+            }));
+            const edges: CableEdge[] = cables.map((c) => ({
+              id: `e-${uid()}`, type: 'cable', source: c.source, target: c.target,
+              sourceHandle: c.sourceHandle ?? null, targetHandle: c.targetHandle ?? null, data: c.data,
+            }));
+            return { ...pg, nodes: [...pg.nodes, ...nodes], edges: [...pg.edges, ...edges] };
+          });
+          commit({ pages });
+        },
+
         addLayer: (name) => {
           const layer: Layer = { id: `l-${uid()}`, name, visible: true };
           const p = cur();
@@ -2429,9 +2454,12 @@ export const useDiagram = create<DiagramState>()(
           const racks = cur().racks ?? [];
           const r = racks.find((x) => x.id === id);
           if (!r) return false;
+          // Zero-U items that run the whole height of the rack stay the whole height when it is resized.
+          const fullSpan = (it: RackItem) => !!it.zeroU && it.u === 1 && it.height === r.units;
           // Shrinking a rack must not cut off mounted equipment.
-          if (patch.units !== undefined && r.items.some((it) => it.u + it.height - 1 > patch.units!)) return false;
-          commit({ racks: racks.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+          if (patch.units !== undefined && r.items.some((it) => !fullSpan(it) && it.u + it.height - 1 > patch.units!)) return false;
+          const items = patch.units !== undefined && patch.units !== r.units ? r.items.map((it) => (fullSpan(it) ? { ...it, height: patch.units! } : it)) : r.items;
+          commit({ racks: racks.map((x) => (x.id === id ? { ...x, ...patch, items } : x)) });
           return true;
         },
         deleteRack: (id) => {
@@ -2443,7 +2471,7 @@ export const useDiagram = create<DiagramState>()(
         placeRackItem: (rackId, item) => {
           const racks = cur().racks ?? [];
           const r = racks.find((x) => x.id === rackId);
-          if (!r || !fits(r, item.u, item.height, item.depth)) return false;
+          if (!r || !fits(r, item.u, item.height, item.depth, undefined, item.zeroU)) return false;
           // A device can only be mounted once across all racks.
           if (item.nodeId && racks.some((x) => x.items.some((it) => it.nodeId === item.nodeId))) return false;
           get().snapshot();
@@ -2458,9 +2486,9 @@ export const useDiagram = create<DiagramState>()(
           const it = r?.items.find((x) => x.id === itemId);
           if (!r || !it) return false;
           const next = { ...it, ...patch };
-          const moved = next.u !== it.u || next.height !== it.height || next.depth !== it.depth;
+          const moved = next.u !== it.u || next.height !== it.height || next.depth !== it.depth || next.zeroU !== it.zeroU;
           if (moved && it.shelf) return get().putOnShelf(rackId, it.nodeId!, next.u);
-          if (moved && !fits(r, next.u, next.height, next.depth, itemId)) return false;
+          if (moved && !fits(r, next.u, next.height, next.depth, itemId, next.zeroU)) return false;
           if (moved) get().snapshot();
           // What stands on a shelf moves with it.
           const follow = (y: RackItem) => (y.shelf?.id === itemId ? { ...y, u: next.u, height: next.height, depth: next.depth } : y);

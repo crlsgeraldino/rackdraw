@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { CHANGE_COLOR, type Change } from '@/lib/scenario';
-import { rackLabel } from '@/lib/rack';
+import { rackLabel, rackTypeLabel } from '@/lib/rack';
 import { shelfArtHeight, shelfWidth, TRAY_PX } from '@/lib/rackShelf';
 import { isSmallGear } from '@/lib/autoRack';
 import { isBackPort, sideOf } from '@/lib/backView';
@@ -103,8 +103,20 @@ function outletRow(x: number, n: number, start: number, end: number) {
 const PDU_ROW = [64, INNER_W - 92] as const;
 const UPS_ROW = [24, INNER_W - 130] as const;
 
+/** Zero-U items (vertical PDU, vertical cable manager) stand in the side channel, over the post. */
+const ZERO_W = 18;
+const zeroX = (side: 'left' | 'right') => (side === 'left' ? 2 : RAIL * 2 + INNER_W - 2 - ZERO_W);
+/** Outlet `n` (1…) of a vertical PDU: a column down the strip, below its input at the top. */
+function zeroOutlet(rack: Rack, it: RackItem, outlet: number, count: number): [number, number] | null {
+  if (outlet < 1 || outlet > count) return null;
+  const y = slotY(rack, it.u, it.height), h = it.height * U_H;
+  const sp = Math.min(34, (h - 56) / Math.max(1, count));
+  return [zeroX(it.zeroU!) + ZERO_W / 2, y + 44 + (outlet - 0.5) * sp];
+}
+
 /** Where outlet `n` (1…) of a PDU / UPS is, on the back of the rack. */
 function outletPoint(rack: Rack, it: RackItem, outlet: number, count: number): [number, number] | null {
+  if (it.zeroU) return zeroOutlet(rack, it, outlet, count);
   const y = slotY(rack, it.u, it.height), h = it.height * U_H;
   const [a, b] = it.kind === 'pdu' ? PDU_ROW : UPS_ROW;
   const o = outletRow(RAIL, count, a, b)[outlet - 1];
@@ -114,6 +126,7 @@ function outletPoint(rack: Rack, it: RackItem, outlet: number, count: number): [
 /** Where a rack item's power inlet is, on the back of the rack. */
 function inletPoint(rack: Rack, it: RackItem, d: DeviceNode | undefined, st: StencilDef | undefined, inlet: string): [number, number] | null {
   const y = slotY(rack, it.u, it.height), h = it.height * U_H;
+  if (it.kind === 'pdu' && it.zeroU) return [zeroX(it.zeroU) + ZERO_W / 2, y + 16];
   if (it.kind === 'pdu') return [RAIL + INNER_W - 77, y + h / 2];
   if (it.shelf) {
     const b = shelfBox(it, st, RAIL, y);
@@ -665,6 +678,7 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
   const frameR = RAIL * 2 + INNER_W;
   const labelX = frameR + LEADER + 6;
   const bodyBottom = TOP + rack.units * U_H;
+  const open = rack.type === '2-post' || rack.type === '4-post';
 
   return (
     <svg
@@ -678,25 +692,39 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
     >
       <Defs />
       <text x={RAIL + INNER_W / 2} y={16} fontSize={14} fontWeight={700} textAnchor="middle" fill="#111827">
-        {rack.name} — {face === 'front' ? 'FRONT' : 'REAR'} ({rack.units}U)
+        {rack.name} — {face === 'front' ? 'FRONT' : 'REAR'} ({[`${rack.units}U`, rack.type && rack.type !== 'cabinet' ? rackTypeLabel(rack).toLowerCase() : '', rack.depthIn ? `${rack.depthIn} in deep` : ''].filter(Boolean).join(', ')})
       </text>
 
-      {/* Cabinet: top cap with vents, steel side posts, dark interior, plinth with levelling feet. */}
-      <g filter="url(#rk-shadow)">
-        <rect x={-2} y={TOP - 20} width={frameR + 4} height={16} rx={4} fill="url(#rk-cap)" />
-        <rect x={0} y={TOP - 6} width={frameR} height={rack.units * U_H + 12} rx={3} fill="#1b1d22" />
-        <rect x={-2} y={bodyBottom + 6} width={frameR + 4} height={18} rx={4} fill="url(#rk-cap)" />
-      </g>
-      <Vents x={frameR * 0.22} y={TOP - 15} w={frameR * 0.56} h={7} color="#111318" />
-      <rect x={0} y={TOP - 6} width={RAIL} height={rack.units * U_H + 12} fill="url(#rk-post)" />
-      <rect x={frameR - RAIL} y={TOP - 6} width={RAIL} height={rack.units * U_H + 12} fill="url(#rk-post)" />
-      <rect x={x0} y={TOP} width={INNER_W} height={rack.units * U_H} fill="url(#rk-cavity)" />
-      {[12, frameR - 52].map((fx) => (
-        <g key={fx}>
-          <rect x={fx} y={bodyBottom + 24} width={40} height={6} rx={1} fill="#111318" />
-          <rect x={fx + 12} y={bodyBottom + 30} width={16} height={8} rx={2} fill="#0b0c0f" />
-        </g>
-      ))}
+      {open ? (
+        // Open frame / relay rack: bare uprights on a base, nothing behind the equipment.
+        <>
+          <rect x={x0} y={TOP} width={INNER_W} height={rack.units * U_H} fill="#f1f5f9" stroke="#e2e8f0" />
+          <rect x={0} y={TOP - 10} width={RAIL} height={rack.units * U_H + 20} fill="url(#rk-post)" />
+          <rect x={frameR - RAIL} y={TOP - 10} width={RAIL} height={rack.units * U_H + 20} fill="url(#rk-post)" />
+          {rack.type === '4-post' && <rect x={-2} y={TOP - 14} width={frameR + 4} height={6} rx={2} fill="url(#rk-cap)" />}
+          <rect x={-2} y={bodyBottom + 10} width={frameR + 4} height={10} rx={2} fill="url(#rk-cap)" />
+        </>
+      ) : (
+        <>
+          {/* Cabinet: top cap with vents, steel side posts, dark interior, plinth with levelling feet. */}
+          <g filter="url(#rk-shadow)">
+            <rect x={-2} y={TOP - 20} width={frameR + 4} height={16} rx={4} fill="url(#rk-cap)" />
+            <rect x={0} y={TOP - 6} width={frameR} height={rack.units * U_H + 12} rx={3} fill="#1b1d22" />
+            <rect x={-2} y={bodyBottom + 6} width={frameR + 4} height={18} rx={4} fill="url(#rk-cap)" />
+          </g>
+          <Vents x={frameR * 0.22} y={TOP - 15} w={frameR * 0.56} h={7} color="#111318" />
+          <rect x={0} y={TOP - 6} width={RAIL} height={rack.units * U_H + 12} fill="url(#rk-post)" />
+          <rect x={frameR - RAIL} y={TOP - 6} width={RAIL} height={rack.units * U_H + 12} fill="url(#rk-post)" />
+          <rect x={x0} y={TOP} width={INNER_W} height={rack.units * U_H} fill="url(#rk-cavity)" />
+          {/* A wall cabinet hangs on the wall: no feet. */}
+          {rack.type !== 'wall' && [12, frameR - 52].map((fx) => (
+            <g key={fx}>
+              <rect x={fx} y={bodyBottom + 24} width={40} height={6} rx={1} fill="#111318" />
+              <rect x={fx + 12} y={bodyBottom + 30} width={16} height={8} rx={2} fill="#0b0c0f" />
+            </g>
+          ))}
+        </>
+      )}
       {/* Rails with square cage-nut holes, and unit numbers on the posts. */}
       <rect x={x0 - 12} y={TOP} width={10} height={rack.units * U_H} fill="url(#rk-rail)" />
       <rect x={x0 + INNER_W + 2} y={TOP} width={10} height={rack.units * U_H} fill="url(#rk-rail)" />
@@ -720,7 +748,7 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
         );
       })}
 
-      {rack.items.filter((it) => onFace(it, face) && it.id !== hiddenId).sort((a, b) => (a.shelf ? 1 : 0) - (b.shelf ? 1 : 0)).map((it) => {
+      {rack.items.filter((it) => onFace(it, face) && it.id !== hiddenId && !it.zeroU).sort((a, b) => (a.shelf ? 1 : 0) - (b.shelf ? 1 : 0)).map((it) => {
         const y = slotY(rack, it.u, it.height);
         const h = it.height * U_H;
         const device = it.nodeId ? devices.get(it.nodeId) : undefined;
@@ -760,6 +788,30 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
               {changes?.get(it.id) && <tspan fontWeight={700} fill={CHANGE_COLOR[changes.get(it.id)!]}>{changes.get(it.id) === 'new' ? '  NEW' : '  REMOVE'}</tspan>}
             </text>
             {extra && <text x={labelX} y={y + h / 2 + 12} fontSize={10} fill="#6b7280">{extra}</text>}
+          </g>
+        );
+      })}
+
+      {rack.items.filter((it) => it.zeroU && onFace(it, face) && it.id !== hiddenId).map((it) => {
+        const zx = zeroX(it.zeroU!), y = slotY(rack, it.u, it.height), h = it.height * U_H;
+        const label = it.label ?? (it.kind === 'pdu' ? 'Vertical PDU' : 'Cable manager');
+        const n = it.kind === 'pdu' ? it.outlets ?? PDU_OUTLETS : 0;
+        const change = changes?.get(it.id);
+        return (
+          <g key={it.id} onPointerDown={onItemPointerDown ? (e) => onItemPointerDown(it, e) : undefined} style={onItemPointerDown ? { cursor: 'grab' } : undefined}>
+            <title>{`${label} (0U, ${it.zeroU} side, U${it.u}–U${it.u + it.height - 1})`}</title>
+            <rect x={zx} y={y + 2} width={ZERO_W} height={h - 4} rx={3} fill={it.kind === 'pdu' ? '#3f4652' : '#4b5563'} stroke="#e5e7eb" strokeWidth={1.5} />
+            {it.kind === 'pdu' ? (
+              <>
+                <rect x={zx + 3} y={y + 9} width={ZERO_W - 6} height={14} rx={2} fill="#111" stroke="#9ca3af" />
+                {Array.from({ length: n }, (_, i) => { const q = zeroOutlet(rack, it, i + 1, n); return q && <rect key={i} x={zx + 3} y={q[1] - 6} width={ZERO_W - 6} height={12} rx={2} fill="#0b0c0f" stroke="#4b5563" />; })}
+              </>
+            ) : (
+              Array.from({ length: Math.max(1, Math.floor((h - 12) / 40)) }, (_, i) => <rect key={i} x={zx + 3} y={y + 10 + i * 40} width={ZERO_W - 6} height={26} rx={6} fill="none" stroke="#9ca3af" strokeWidth={2} />)
+            )}
+            <text transform={`translate(${zx + ZERO_W / 2 + 3.5},${y + h - 10}) rotate(-90)`} fontSize={10} fontWeight={600} fill="#e5e7eb" pointerEvents="none">{label}</text>
+            {selectedId === it.id && <rect x={zx - 3} y={y - 1} width={ZERO_W + 6} height={h + 2} fill="none" stroke="#3b82f6" strokeWidth={3} rx={3} />}
+            {change && <rect x={zx - 2} y={y + 1} width={ZERO_W + 4} height={h - 2} fill="none" stroke={CHANGE_COLOR[change]} strokeWidth={3} strokeDasharray={change === 'remove' ? '7 4' : undefined} rx={3} />}
           </g>
         );
       })}

@@ -11,6 +11,17 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.24.0',
+    title: 'Renewals, contacts and cable schedules',
+    items: [
+      'Data → Lifecycle → Renewals: licences, domains, SSL certificates, subscriptions and support contracts with their expiry dates; Check Diagram warns before they lapse.',
+      'Data → Contacts: who to call (and after hours) and how to get into the site. Printed first in the PDF and Word reports.',
+      'Data → Excel Data → Import cable schedule: turn a cable list from Excel or CSV into cables, matching devices by name and ports by label.',
+      'Floor plans show each camera’s field of view as a cone (set its direction, angle and range in Shape Data → Camera view).',
+      'Racks can be cabinets, open frames, 2-post relay racks or wall-mount, with a depth; vertical PDUs and cable managers mount in the side channels (0U).',
+    ],
+  },
+  {
     version: '1.23.0',
     title: 'Backgrounds and more themes',
     items: [
