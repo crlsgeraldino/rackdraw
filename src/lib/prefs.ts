@@ -50,7 +50,7 @@ export interface Prefs {
   /** The RackDraw version last used on this computer (What's new shows what came after it). */
   lastSeenVersion: string;
 }
-const DEFAULTS: Prefs = { quickInfo: true, minimap: true, shapesPane: true, propsPane: true, ribbonCollapsed: false, rulers: true, grid: true, pageBreaks: true, dynamicGrid: true, snapToGrid: true, gridSize: 20, navPane: false, deviceTable: false, units: 'auto', favorites: [], author: '', priceBook: {}, fileLinks: {}, recentFiles: [], protectedClients: {}, lastSeenVersion: '' };
+const DEFAULTS: Prefs = { quickInfo: true, minimap: false, shapesPane: true, propsPane: true, ribbonCollapsed: false, rulers: true, grid: true, pageBreaks: true, dynamicGrid: true, snapToGrid: true, gridSize: 20, navPane: false, deviceTable: false, units: 'auto', favorites: [], author: '', priceBook: {}, fileLinks: {}, recentFiles: [], protectedClients: {}, lastSeenVersion: '' };
 
 let current: Prefs = DEFAULTS;
 let loaded = false;

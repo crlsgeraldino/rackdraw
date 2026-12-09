@@ -11,6 +11,17 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.21.0',
+    title: 'A smoother first hour',
+    items: [
+      'A first start shows a welcome with three ways to begin (a client from a template, open a file, draw from scratch) instead of release notes.',
+      'Pages open with the whole drawing in view and never zoomed past 100%: a new template client no longer opens at 400% on the Internet cloud, and dropping the first device no longer zooms in on it.',
+      'Cleaner canvas: Pan & Zoom is off for new installs (View → Pan & Zoom) and smaller when on and the library watermark is gone.',
+      'Quick info opens on the left of a device near the right edge, instead of being cut off.',
+      'Racks: "On the diagram, not racked" lists rack gear only; PCs, phones, access points and the Internet are one click away.',
+    ],
+  },
+  {
     version: '1.20.0',
     title: 'Visio containers for zones and HA groups',
     items: [
@@ -401,7 +412,7 @@ export function compareVersions(a: string, b: string): number {
 export function notesSince(lastSeen: string, current: string, max = 6, existingUser = false): ReleaseNotes[] {
   if (!current || (lastSeen && compareVersions(lastSeen, current) >= 0)) return [];
   const upTo = RELEASES.filter((r) => compareVersions(r.version, current) <= 0);
-  if (!lastSeen) return upTo.slice(0, existingUser ? 4 : 1);
+  if (!lastSeen) return existingUser ? upTo.slice(0, 4) : [];
   return upTo.filter((r) => compareVersions(r.version, lastSeen) > 0).slice(0, max);
 }
 

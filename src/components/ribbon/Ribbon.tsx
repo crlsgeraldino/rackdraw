@@ -1,5 +1,6 @@
 'use client';
 
+import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
 import { useReactFlow } from '@xyflow/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_DISPLAY } from '@/lib/display';
@@ -378,6 +379,14 @@ export function Ribbon() {
   const [naming, setNaming] = useState<string | null>(null);
   const [peek, setPeek] = useState(false); // collapsed ribbon shown temporarily after clicking a tab
   const openRef = useRef<HTMLInputElement>(null);
+  // The first-run welcome starts a client or opens a file the way File does.
+  useEffect(() => {
+    const create = () => { setFile(false); setNaming(''); };
+    const open = () => { setFile(false); openRef.current?.click(); };
+    window.addEventListener(NEW_CLIENT_EVENT, create);
+    window.addEventListener(OPEN_FILE_EVENT, open);
+    return () => { window.removeEventListener(NEW_CLIENT_EVENT, create); window.removeEventListener(OPEN_FILE_EVENT, open); };
+  }, []);
   const page = useCurrentPage();
   const hasSelection = view === 'diagram' && (page.nodes.some((n) => n.selected && n.type !== 'backdrop') || page.edges.some((e) => e.selected));
   const active: Tab = tab === 'shape' && !hasSelection ? 'home' : tab;

@@ -14,6 +14,11 @@ export const paletteAction = (action: PaletteAction) => window.dispatchEvent(new
 export const EDIT_TEXT_EVENT = 'netcraft:edit-text';
 /** Right-click → Save selection as picture: detail is 'png' or 'svg'. */
 export const SAVE_SELECTION_EVENT = 'netcraft:save-selection';
+/** File → New client… and File → Open…, from outside the ribbon (the first-run welcome). */
+export const NEW_CLIENT_EVENT = 'netcraft:new-client';
+export const OPEN_FILE_EVENT = 'netcraft:open-file';
+export const startNewClient = () => window.dispatchEvent(new Event(NEW_CLIENT_EVENT));
+export const startOpenFile = () => window.dispatchEvent(new Event(OPEN_FILE_EVENT));
 /** F1: open the keyboard shortcuts list. */
 export const SHORTCUTS_EVENT = 'netcraft:shortcuts';
 /** Data → Port Map (or a device's "Port map" button): detail is the device id to show first, if any. */

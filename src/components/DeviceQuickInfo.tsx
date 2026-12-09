@@ -1,7 +1,7 @@
 'use client';
 
-import { NodeToolbar, Position } from '@xyflow/react';
-import { useEffect, useRef, useState } from 'react';
+import { NodeToolbar, Position, useReactFlow } from '@xyflow/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveLink } from '@/lib/links';
 import { usePref } from '@/lib/prefs';
 import { rackLabel } from '@/lib/rack';
@@ -74,8 +74,17 @@ export function DeviceQuickInfo({ id, data, stencil, visible, card }: {
   visible: boolean;
   card: { onMouseEnter: () => void; onMouseLeave: () => void };
 }) {
+  const rf = useReactFlow();
+  const side = useMemo(() => {
+    if (!visible) return Position.Right;
+    const n = rf.getInternalNode(id);
+    const pane = document.querySelector('.react-flow')?.getBoundingClientRect();
+    if (!n || !pane) return Position.Right;
+    const right = rf.flowToScreenPosition({ x: n.internals.positionAbsolute.x + (n.measured.width ?? 0), y: 0 }).x;
+    return right + 12 + 260 > pane.right ? Position.Left : Position.Right;
+  }, [visible, id, rf]);
   return (
-    <NodeToolbar nodeId={id} isVisible={visible} position={Position.Right} offset={12} align="start">
+    <NodeToolbar nodeId={id} isVisible={visible} position={side} offset={12} align="start">
       {visible && <Card id={id} data={data} stencil={stencil} card={card} />}
     </NodeToolbar>
   );

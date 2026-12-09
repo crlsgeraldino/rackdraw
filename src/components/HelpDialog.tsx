@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { HELP_EVENT, SHORTCUTS_EVENT } from '@/lib/events';
+import { HELP_EVENT, openHelp, SHORTCUTS_EVENT, startNewClient, startOpenFile } from '@/lib/events';
 import { getPref, setPref } from '@/lib/prefs';
 import { APP_VERSION, notesSince, RELEASES, type ReleaseNotes } from '@/lib/whatsNew';
 import { useDiagram } from '@/store/useDiagramStore';
@@ -234,6 +234,7 @@ function HelpDialog({ section, onSection, onClose }: { section: HelpSection; onS
 /** After an update: what's new since the version last used on this computer, once. */
 export function WhatsNewHost() {
   const [notes, setNotes] = useState<ReleaseNotes[]>([]);
+  const [welcome, setWelcome] = useState(false);
   useEffect(() => {
     const last = getPref('lastSeenVersion');
     // Someone with clients already was using RackDraw before this window existed: show them the last few releases.
@@ -242,7 +243,10 @@ export function WhatsNewHost() {
     const shown = notesSince(last, APP_VERSION, 6, existing);
     if (APP_VERSION) setPref('lastSeenVersion', APP_VERSION);
     if (shown.length) setNotes(shown);
+    // A first start on this computer: how to begin, rather than what changed.
+    else if (!last && !existing && APP_VERSION) setWelcome(true);
   }, []);
+  if (welcome) return <Welcome onClose={() => setWelcome(false)} />;
   if (!notes.length) return null;
   const close = () => setNotes([]);
   return (
@@ -256,6 +260,45 @@ export function WhatsNewHost() {
         <div className="flex items-center border-t border-gray-200 px-5 py-2.5 text-xs text-gray-500">
           See it again any time in Help (F1) → What&apos;s new.
           <button className="ml-auto rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700" onClick={close}>Got it</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The first start on a computer: three ways to begin. */
+function Welcome({ onClose }: { onClose: () => void }) {
+  const go = (fn: () => void) => () => { onClose(); setTimeout(fn, 0); };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
+  const choice = (title: string, sub: string, run: () => void, primary = false) => (
+    <button
+      className={`w-full rounded-lg border p-4 text-left hover:border-blue-400 hover:bg-blue-50 ${primary ? 'border-blue-300 bg-blue-50/50' : 'border-gray-200'}`}
+      onClick={go(run)}
+    >
+      <div className="text-sm font-semibold text-gray-900">{title}</div>
+      <div className="mt-0.5 text-xs text-gray-600">{sub}</div>
+    </button>
+  );
+  return (
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="flex max-h-[85vh] w-[min(520px,94vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Welcome to RackDraw">
+        <div className="flex items-center border-b border-gray-200 px-5 py-3">
+          <h2 className="text-base font-semibold text-gray-900">Welcome to RackDraw</h2>
+          <button className="ml-auto rounded px-2 text-lg text-gray-500 hover:bg-gray-100" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        <div className="space-y-2.5 overflow-y-auto px-5 py-4">
+          <p className="pb-1 text-sm text-gray-700">Network, rack and floor-plan drawings for your clients, with the quote and the paperwork. How would you like to start?</p>
+          {choice('Start a client from a template', 'A small, medium or large network with its rack, already wired: change it to match the site.', startNewClient, true)}
+          {choice('Open a file', 'A RackDraw file, or a Visio drawing (.vsdx) or template (.vstx) to bring across.', startOpenFile)}
+          {choice('Draw from scratch', 'Drag devices from the Shapes window on the left; drag from one port to another to add a cable.', () => {})}
+        </div>
+        <div className="flex items-center border-t border-gray-200 px-5 py-2.5 text-xs text-gray-500">
+          <button className="text-blue-700 hover:underline" onClick={go(() => openHelp())}>Getting started guide</button>
+          <span className="ml-auto">Help is always on F1.</span>
         </div>
       </div>
     </div>

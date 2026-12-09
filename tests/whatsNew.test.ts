@@ -16,7 +16,7 @@ describe("what's new", () => {
     assert.deepEqual(notesSince('0.107.0', '1.0.0').map((r) => r.version), ['1.0.0', '0.109.0', '0.108.0']);
     assert.deepEqual(notesSince('1.0.0', '1.0.0'), [], 'same version: nothing');
     assert.deepEqual(notesSince('1.1.0', '1.0.0'), [], 'going back: nothing');
-    assert.deepEqual(notesSince('', '1.0.0').map((r) => r.version), ['1.0.0'], 'first run: only the newest');
+    assert.deepEqual(notesSince('', '1.0.0'), [], 'first run: no release notes (the welcome instead)');
     assert.deepEqual(notesSince('', '1.0.0', 6, true).map((r) => r.version), ['1.0.0', '0.109.0', '0.108.0', '0.107.0'], 'someone with clients already: the last few');
     assert.equal(notesSince('0.50.0', '1.0.0').length, 6, 'a long jump is capped');
     assert.deepEqual(notesSince('0.100.0', ''), [], 'no version known: nothing');

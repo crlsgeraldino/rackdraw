@@ -29,7 +29,7 @@ export function tempDir(name: string) {
 }
 
 /** Starts RackDraw. `dir` reuses an earlier run's folder (to test that data survives a restart). */
-export async function launch(opts: { dir?: string; args?: string[]; name?: string } = {}): Promise<App> {
+export async function launch(opts: { dir?: string; args?: string[]; name?: string; keepWelcome?: boolean } = {}): Promise<App> {
   const dir = opts.dir ?? tempDir(opts.name ?? 'run');
   const files = path.join(dir, 'files');
   const app = await electron.launch({
@@ -65,7 +65,7 @@ export async function launch(opts: { dir?: string; args?: string[]; name?: strin
     document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP blocked ${e.violatedDirective} ${e.blockedURI}`));
   });
   await expect(page.locator('header')).toBeVisible({ timeout: 30_000 });
-  await dismissWelcome(page);
+  if (!opts.keepWelcome) await dismissWelcome(page);
   return {
     app, page, dir, files, errors, messages,
     async close() {
