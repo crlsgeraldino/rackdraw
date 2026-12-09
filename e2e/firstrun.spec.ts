@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { launch } from './app';
+import { expect, test, type Page } from '@playwright/test';
+import { launch, tab } from './app';
 
 test('first start: a welcome, not release notes; Start a client opens New client', async () => {
   const a = await launch({ name: 'firstrun', keepWelcome: true });
@@ -38,6 +38,45 @@ test('a new template client opens with the whole drawing in view, at most 100%',
       return nodes.length > 5 && zoom <= 1 && inside && clear;
     }), { timeout: 5000 }).toBe(true);
     expect(a.errors).toEqual([]);
+  } finally {
+    await a.close();
+  }
+});
+
+test('View → Interface size: a chosen size applies at once and is kept after a restart', async () => {
+  const dpr = (p: Page) => p.evaluate(() => window.devicePixelRatio);
+  const a = await launch({ name: 'uiscale' });
+  try {
+    const { page } = a;
+    await tab(page, 'View');
+    const pick = page.getByRole('combobox', { name: 'Interface size' });
+    await expect(pick).toHaveValue('auto');
+    await expect(pick.locator('option').first()).toHaveText('Auto (100%)');
+    const before = await dpr(page);
+    await pick.selectOption('0.8');
+    await expect.poll(async () => Math.round(((await dpr(page)) / before) * 100) / 100).toBe(0.8);
+  } finally {
+    await a.close();
+  }
+  const b = await launch({ dir: a.dir });
+  try {
+    await tab(b.page, 'View');
+    await expect(b.page.getByRole('combobox', { name: 'Interface size' })).toHaveValue('0.8');
+    expect(b.errors).toEqual([]);
+  } finally {
+    await b.close();
+  }
+});
+
+test('Interface size on a laptop screen: auto starts smaller', async () => {
+  const a = await launch({ name: 'uiscale-laptop', uiScale: '0.8' });
+  try {
+    const { page } = a;
+    await tab(page, 'View');
+    const pick = page.getByRole('combobox', { name: 'Interface size' });
+    await expect(pick.locator('option').first()).toHaveText('Auto (80%)');
+    // At 80% the page has more room in CSS pixels than the window has in screen pixels.
+    expect(await page.evaluate(() => window.outerWidth < window.innerWidth)).toBe(true);
   } finally {
     await a.close();
   }

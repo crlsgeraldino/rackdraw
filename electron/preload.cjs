@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld('rackdrawDesktop', {
     ipcRenderer.on('rd:open-failed', handler);
     return () => ipcRenderer.removeListener('rd:open-failed', handler);
   },
+  /** View → Interface size: the setting ('auto' or a size), the size in use, what auto picks here, the choices. */
+  uiScale: () => ipcRenderer.invoke('rd:ui-scale'),
+  setUiScale: (setting) => ipcRenderer.invoke('rd:set-ui-scale', setting),
   /** The page is ready for opened files. */
   ready: () => ipcRenderer.send('rd:ready'),
   /** Opens a client file from the Recent list (false if it is gone). */

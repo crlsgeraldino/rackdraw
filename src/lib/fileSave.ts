@@ -29,7 +29,12 @@ export interface DesktopBridge {
   openPath(path: string): Promise<boolean>;
   showInFolder(path: string): Promise<boolean>;
   pathOf(file: File): string;
+  uiScale?(): Promise<UiScale>;
+  setUiScale?(setting: 'auto' | number): Promise<{ setting: 'auto' | number; factor: number }>;
 }
+
+/** View → Interface size, from the desktop app. */
+export interface UiScale { setting: 'auto' | number; factor: number; auto: number; sizes: number[] }
 
 /** The desktop app's file bridge (electron/preload.cjs); undefined in a browser. */
 export const desktop = (): DesktopBridge | undefined =>

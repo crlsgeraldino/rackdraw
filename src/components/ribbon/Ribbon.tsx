@@ -7,7 +7,7 @@ import { DEFAULT_DISPLAY } from '@/lib/display';
 import { DEFAULT_SETUP, PAPER, sheetSize, type PaperSize } from '@/lib/pageSetup';
 import { openChangeLog, openFind, openHelp, openPortMap, openSwitchConfig, paletteAction } from '@/lib/events';
 import { downloadBlob, exportCsv, exportImage, exportPdf, renderCanvasPng, renderCanvasSvg, safeName, type PageRenderer } from '@/lib/export';
-import { contentSignature, desktop, fileOf, isProtected, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus } from '@/lib/fileSave';
+import { contentSignature, desktop, fileOf, isProtected, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus, type UiScale } from '@/lib/fileSave';
 import { askPassword } from '../PasswordHost';
 import { buildWebPage, type WebHotspot, type WebPage } from '@/lib/webPage';
 import { resolveLink } from '@/lib/links';
@@ -2347,6 +2347,7 @@ function ViewTab() {
           <Check label="Quick info" checked={quick} onChange={(v) => setPref('quickInfo', v)} />
         </Column>
       </Group>
+      <InterfaceSize />
       <Group label="Task Panes">
         <Column>
           <Check label="Shapes" checked={shapes} onChange={(v) => setPref('shapesPane', v)} />
@@ -2355,6 +2356,30 @@ function ViewTab() {
         </Column>
       </Group>
     </>
+  );
+}
+
+/** View → Interface size: how large the ribbon, panes and text are (desktop app). Auto is smaller on laptops. */
+function InterfaceSize() {
+  const [ui, setUi] = useState<UiScale | null>(null);
+  useEffect(() => { void desktop()?.uiScale?.().then(setUi); }, []);
+  if (!ui) return null;
+  const pct = (f: number) => `${Math.round(f * 100)}%`;
+  const choose = async (v: string) => {
+    const setting = v === 'auto' ? 'auto' : Number(v);
+    const r = await desktop()?.setUiScale?.(setting);
+    if (r) setUi({ ...ui, ...r });
+  };
+  return (
+    <Group label="Interface">
+      <label className="flex flex-col items-start gap-1 px-1 text-[11px]" title="How large the ribbon, panes and text are drawn. Auto is smaller on laptop screens. The drawing's zoom is separate.">
+        Interface size
+        <select aria-label="Interface size" className="rounded border border-gray-300 bg-white px-1 py-0.5 text-[11px]" value={String(ui.setting)} onChange={(e) => void choose(e.target.value)}>
+          <option value="auto">Auto ({pct(ui.auto)})</option>
+          {ui.sizes.map((s) => <option key={s} value={String(s)}>{pct(s)}</option>)}
+        </select>
+      </label>
+    </Group>
   );
 }
 
