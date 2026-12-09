@@ -4,6 +4,8 @@
  * a circuit or UPS above 80 %, short UPS runtime). Pure: the dialog, the reports and the tests use the same rows.
  */
 import { findFreeU, usedUnits } from './rack';
+import { portMap } from './portMap';
+import { isPassThrough } from './trace';
 import { fmtRuntime, rackPower } from './rackPower';
 import type { DeviceNode, Project, StencilDef } from './types';
 
@@ -41,22 +43,21 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 
 export function rackOverview(p: Project, stencil: (id: string) => StencilDef | undefined): RackOverviewRow[] {
   const devices = new Map(p.pages.flatMap((pg) => pg.nodes).filter((n): n is DeviceNode => n.type === 'device').map((n) => [n.id, n]));
-  const plugged = new Set<string>();
-  for (const e of p.pages.flatMap((pg) => pg.edges)) {
-    if (e.sourceHandle) plugged.add(`${e.source}|${e.sourceHandle}`);
-    if (e.targetHandle) plugged.add(`${e.target}|${e.targetHandle}`);
-  }
   return (p.racks ?? []).map((r) => {
-    const usedU = usedUnits(r);
+    // Blanking panels fill a gap that equipment can still go into: free space, not used.
+    const open = { ...r, items: r.items.filter((it) => it.kind !== 'blank') };
+    const usedU = usedUnits(open);
     let largestFreeU = 0;
-    for (let h = r.units - usedU; h >= 1; h--) if (findFreeU(r, h, 'full') !== null) { largestFreeU = h; break; }
+    for (let h = r.units - usedU; h >= 1; h--) if (findFreeU(open, h, 'full') !== null) { largestFreeU = h; break; }
     const pw = rackPower(p, r, stencil);
     let freePorts = 0;
     for (const it of r.items) {
       const d = it.nodeId ? devices.get(it.nodeId) : undefined;
       const st = d && stencil(d.data.stencilId);
-      if (!d || !st || st.category !== 'Switching' || /patch/i.test(st.id)) continue;
-      freePorts += st.ports.filter((pt) => (pt.kind === 'rj45' || pt.kind === 'sfp') && !plugged.has(`${d.id}|${pt.id}`)).length;
+      // As Sites and the Port Map count them: active switches only, a port is free when nothing is plugged in, noted
+      // or up on it, and it isn't disabled.
+      if (!d || !st || st.category !== 'Switching' || isPassThrough(d, st)) continue;
+      freePorts += portMap(p, d.id, stencil)?.free ?? 0;
     }
     const space = r.units ? usedU / r.units : 0;
     const circuit = pw.circuit?.pct;

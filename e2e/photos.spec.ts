@@ -29,6 +29,13 @@ test('a device keeps its site photos and the reports print them', async () => {
 
     await thumb.click();
     const viewer = page.getByRole('dialog', { name: 'Photos of Core switch' });
+    // Keys in the viewer are its own: the device behind it doesn't move or get deleted.
+    const sw = page.locator('.react-flow__node-device', { hasText: 'Core switch' }).first();
+    const before = await sw.getAttribute('style');
+    await viewer.getByRole('button', { name: 'Next photo' }).click({ force: true });
+    for (const k of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'Delete', 'Backspace']) await page.keyboard.press(k);
+    await expect(viewer).toBeVisible();
+    await expect(sw).toHaveAttribute('style', before!);
     await viewer.getByPlaceholder(/What it shows/).fill('Serial plate, back of the switch');
     await viewer.getByPlaceholder(/What it shows/).press('Enter');
     await page.screenshot({ path: process.env.RD_SHOT ?? 'C:/Users/CARLOS~1/AppData/Local/Temp/claude/e3ae9da215294fb5/aed11c76-79e3-4973-b563-76d63a4102c8/scratchpad/photo-viewer.png' });

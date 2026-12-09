@@ -43,11 +43,11 @@ describe('focus on a network', () => {
     const s = focusSet([dev('sw', '10.0.99.2'), dev('pc', '10.0.10.5')], [], mgmt, plan);
     assert.deepEqual([...s.nodes], ['sw']);
   });
-  it('the stylesheet keeps the focused items, their labels and info boxes', () => {
+  it('the stylesheet keeps the focused items and cable labels, and never fades an export', () => {
     const css = focusCss({ nodes: new Set(['n"1']), edges: new Set(['e1']) });
     assert.match(css, /opacity: 0\.12/);
     assert.ok(css.includes('[data-id="n\\"1"]'), 'ids are quoted');
-    assert.ok(css.includes('[data-id^="n\\"1#"]'), 'its label / info box');
     assert.ok(css.includes('[data-edge-label="e1"]'));
+    for (const line of css.split('\n').filter(Boolean)) assert.match(line, /body:not\(\.nc-exporting\)/);
   });
 });

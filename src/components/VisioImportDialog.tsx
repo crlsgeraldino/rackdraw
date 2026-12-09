@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { groupLibraries, libraryNameFromFile, resolveLibrary } from '@/lib/libraries';
@@ -66,6 +67,7 @@ export function VisioImportDialog({ file, onClose }: { file: File; onClose: () =
   const [category, setCategory] = useState<StencilCategory>('Custom');
   const [withPorts, setWithPorts] = useState(true);
   const [progress, setProgress] = useState<string | null>(null);
+  useEscape(onClose, !progress);
   const vendor = file.name.replace(/\.(vssx|vsdx|vstx)$/i, '').replace(/[-_]+/g, ' ');
   const [library, setLibrary] = useState(() => libraryNameFromFile(file.name));
   const custom = useDiagram((s) => s.customStencils);

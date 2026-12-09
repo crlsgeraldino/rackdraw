@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { ask, notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
 import { writeDocx } from '@/lib/docx';
@@ -20,6 +21,7 @@ const OPS: { value: ReportOp; label: string }[] = [
 
 /** Data → Reports: Visio's Report wizard — define, preview and export device reports. Definitions are saved per client. */
 export function ReportDialog({ onClose }: { onClose: () => void }) {
+  useEscape(onClose);
   const project = useCurrentProject();
   const saveReports = useDiagram((s) => s.saveReports);
   const saved = project.reports ?? [];

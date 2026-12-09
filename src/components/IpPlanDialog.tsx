@@ -144,17 +144,17 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
                           <td className="py-1 pr-1">{input(v, 'gateway', 'Gateway')}</td>
                           <td className="py-1 pr-1">{input(v, 'dhcpStart', 'DHCP start')}</td>
                           <td className="py-1 pr-1">{input(v, 'dhcpEnd', 'DHCP end')}</td>
-                          <td className="whitespace-nowrap py-1 pr-2 text-xs text-gray-600">
+                          <td className="overflow-hidden py-1 pr-2 text-xs text-gray-600">
                             {u.subnet ? (
-                              <span title={`${u.used} static (devices + gateway), ${u.free} static free, ${u.dhcp} in the DHCP pool, ${u.subnet.hosts} usable in all`}>
-                                <span className="inline-block h-1.5 w-14 overflow-hidden rounded bg-gray-200 align-middle">
+                              <span className="block" title={`${u.used} static (devices + gateway), ${u.free} static free, ${u.dhcp} in the DHCP pool, ${u.subnet.hosts} usable in all`}>
+                                <span className="block h-1.5 w-full max-w-24 overflow-hidden rounded bg-gray-200">
                                   <span className={`block h-full ${pct >= 0.9 ? 'bg-red-500' : pct >= 0.75 ? 'bg-amber-500' : 'bg-green-500'}`} style={{ width: `${Math.min(100, pct * 100)}%` }} />
                                 </span>
-                                <span className="ml-1.5 tabular-nums">{u.used} static · {u.free} free</span>
+                                <span className="block truncate tabular-nums">{u.used} static · {u.free} free</span>
                               </span>
                             ) : '—'}
                           </td>
-                          <td className="py-1 pr-1 font-mono text-xs text-gray-700">{u.next ?? ''}</td>
+                          <td className="truncate py-1 pr-1 font-mono text-xs text-gray-700" title={u.next}>{u.next ?? ''}</td>
                           <td className="py-1"><button className="rounded px-1 text-xs text-blue-700 hover:bg-blue-50 disabled:opacity-30" disabled={!v.vlan.trim() && !v.subnet} onClick={() => { setFocus(v.vlan.trim() ? `vlan:${v.vlan.trim()}` : `net:${v.id}`); useDiagram.getState().setView('diagram'); onClose(); }} title="Show this network on the diagram, everything else faded">Focus</button></td>
                           <td className="py-1"><button className="rounded px-1 text-gray-400 hover:bg-red-50 hover:text-red-600" onClick={() => remove(v)} aria-label={`Remove VLAN ${v.vlan}`} title="Remove from the plan">✕</button></td>
                         </tr>

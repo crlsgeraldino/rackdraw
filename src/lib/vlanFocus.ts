@@ -79,11 +79,12 @@ export function focusCss(set: { nodes: Set<string>; edges: Set<string> }): strin
   const q = (s: string) => JSON.stringify(s);
   const keep = [
     '.react-flow__node-zone', '.react-flow__node-backdrop',
-    ...[...set.nodes].flatMap((id) => [`.react-flow__node[data-id=${q(id)}]`, `.react-flow__node[data-id^=${q(`${id}#`)}]`]),
+    ...[...set.nodes].map((id) => `.react-flow__node[data-id=${q(id)}]`),
     ...[...set.edges].flatMap((id) => [`.react-flow__edge[data-id=${q(id)}]`, `[data-edge-label=${q(id)}]`]),
-  ].map((s) => `.react-flow ${s}`);
+  ].map((s) => `body:not(.nc-exporting) .react-flow ${s}`);
   return [
-    '.react-flow .react-flow__node, .react-flow .react-flow__edge, .react-flow .react-flow__edgelabel-renderer > * { opacity: 0.12; transition: opacity 0.15s; }',
+    // Not while a page is captured for a report or picture: exports always show everything.
+    ['.react-flow__node', '.react-flow__edge', '.react-flow__edgelabel-renderer > *'].map((s) => `body:not(.nc-exporting) .react-flow ${s}`).join(', ') + ' { opacity: 0.12; transition: opacity 0.15s; }',
     keep.length ? `${keep.join(',\n')} { opacity: 1; }` : '',
   ].join('\n');
 }

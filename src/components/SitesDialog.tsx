@@ -72,7 +72,7 @@ export function SitesDialog({ onClose }: { onClose: () => void }) {
                   <b className="text-gray-900">{s.devices}</b> device{s.devices === 1 ? '' : 's'}
                   {(Object.keys(GROUP_LABEL) as EquipmentGroup[]).filter((g) => s.groups[g]).map((g) => ` · ${s.groups[g]} ${GROUP_LABEL[g].toLowerCase()}`)}
                 </p>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-gray-700">
+                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-gray-700 [&>dt]:whitespace-nowrap">
                   {s.racks.length > 0 && <><dt className="text-gray-500">Racks</dt><dd className="truncate" title={s.racks.join(', ')}>{s.racks.join(', ')}</dd></>}
                   {s.ports.total > 0 && <><dt className="text-gray-500">Switch ports</dt><dd>{s.ports.used} used, <b>{s.ports.free} free</b> of {s.ports.total}{s.ports.poe ? ` · ${s.ports.poe} PoE` : ''}</dd></>}
                   {s.powerW > 0 && <><dt className="text-gray-500">Rack power</dt><dd>{Math.round(s.powerW).toLocaleString('en-US')} W</dd></>}

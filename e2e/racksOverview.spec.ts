@@ -11,9 +11,9 @@ test('the racks overview lists every rack and opens one', async () => {
     await page.getByRole('button', { name: 'Racks Overview' }).click();
     const d = page.getByRole('dialog', { name: 'Racks overview' });
     const rows = d.locator('tbody tr');
-    await expect(rows).toHaveCount(4);
+    await expect(rows).toHaveCount(3); // MDF, IDF-1, IDF-2 (the ISP modems are in the MDF rack)
     await expect(d.getByRole('meter').first()).toBeVisible();
-    await expect(d.locator('tfoot')).toContainText('All 4 racks');
+    await expect(d.locator('tfoot')).toContainText('All 3 racks');
     await page.screenshot({ path: process.env.RD_SHOT ?? 'C:/Users/CARLOS~1/AppData/Local/Temp/claude/e3ae9da215294fb5/aed11c76-79e3-4973-b563-76d63a4102c8/scratchpad/racks-overview.png' });
     // Sort by space, then open the first rack.
     await d.getByRole('button', { name: 'Space' }).click();
