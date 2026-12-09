@@ -11,6 +11,31 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.21.0',
+    title: 'A smoother first hour',
+    items: [
+      'A first start shows a welcome with three ways to begin (a client from a template, open a file, draw from scratch) instead of release notes.',
+      'Fits laptops: View → Interface size makes the ribbon, panes and text smaller or larger. Auto (the default) draws them at 80-90% on laptop screens, where 100% left little room for the drawing; the window also opens no larger than the screen.',
+      'Search commands (Alt+Q or Ctrl+K, the box in the title bar): type what you want to do ("vlan", "word report", "pan zoom") and press Enter. It finds every ribbon and File command by its name or tooltip, goes to its tab and lights it up so you learn where it lives.',
+      'Messages and questions are RackDraw’s own boxes instead of plain Windows pop-ups, with buttons that say what they do ("Delete", "Restore", "Open as another client"). Deleting is a red button, and Enter picks Cancel for those.',
+      'Pages open with the whole drawing in view and never zoomed past 100%: a new template client no longer opens at 400% on the Internet cloud, and dropping the first device no longer zooms in on it.',
+      'Cleaner canvas: Pan & Zoom is off for new installs (View → Pan & Zoom) and smaller when on and the library watermark is gone.',
+      'Fitting a page leaves room for the legend, so no device sits underneath it.',
+      'Quick info opens on the left of a device near the right edge, instead of being cut off.',
+      'File: "Open…" is a short label again (the file types it opens are in its tooltip).',
+      'Racks: "On the diagram, not racked" lists rack gear only; PCs, phones, access points and the Internet are one click away.',
+    ],
+  },
+  {
+    version: '1.20.0',
+    title: 'Visio containers for zones and HA groups',
+    items: [
+      'Save as Visio: zones and HA pairs / stacks are Visio containers with their devices as members. Move the zone in Visio and its devices go with it; it grows if a device is moved past its edge.',
+      'LAG ovals and their labels stay on their cables when devices move in Visio; zone headings move with their zone.',
+      'Opening a Visio drawing RackDraw saved no longer turns HA outlines and LAG ovals into plain shapes: RackDraw draws them again from the cables.',
+    ],
+  },
+  {
     version: '1.19.0',
     title: 'Visio cables stay connected',
     items: [
@@ -392,7 +417,7 @@ export function compareVersions(a: string, b: string): number {
 export function notesSince(lastSeen: string, current: string, max = 6, existingUser = false): ReleaseNotes[] {
   if (!current || (lastSeen && compareVersions(lastSeen, current) >= 0)) return [];
   const upTo = RELEASES.filter((r) => compareVersions(r.version, current) <= 0);
-  if (!lastSeen) return upTo.slice(0, existingUser ? 4 : 1);
+  if (!lastSeen) return existingUser ? upTo.slice(0, 4) : [];
   return upTo.filter((r) => compareVersions(r.version, lastSeen) > 0).slice(0, max);
 }
 

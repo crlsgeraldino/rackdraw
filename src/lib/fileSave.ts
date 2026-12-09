@@ -9,6 +9,7 @@
  * Which file a client is linked to (and what it held when last saved, to show unsaved changes) is remembered on this
  * computer only (prefs), never inside the file.
  */
+import { ask, notify } from '@/components/MessageHost';
 import { useEffect, useState } from 'react';
 import { projectFileBytes, projectFilePayload, readProjectFile, safeName, saveProjectFile } from './export';
 import { getPref, setPref, usePref } from './prefs';
@@ -29,7 +30,12 @@ export interface DesktopBridge {
   openPath(path: string): Promise<boolean>;
   showInFolder(path: string): Promise<boolean>;
   pathOf(file: File): string;
+  uiScale?(): Promise<UiScale>;
+  setUiScale?(setting: 'auto' | number): Promise<{ setting: 'auto' | number; factor: number }>;
 }
+
+/** View → Interface size, from the desktop app. */
+export interface UiScale { setting: 'auto' | number; factor: number; auto: number; sizes: number[] }
 
 /** The desktop app's file bridge (electron/preload.cjs); undefined in a browser. */
 export const desktop = (): DesktopBridge | undefined =>
@@ -87,7 +93,7 @@ async function secretFor(projectId: string, fileName: string): Promise<Secret | 
     if (pw === null) return null;
     if (pw === PASSWORD_ALT) {
       // The client on this computer is not encrypted: it can always be saved as a new file with a new password.
-      if (!confirm(`Save this client as a NEW file with a new password instead?\n\n"${fileName}" is not changed (it keeps its old password). Nothing on this computer is lost.`)) continue;
+      if (!await ask(`Save this client as a NEW file with a new password instead?\n\n"${fileName}" is not changed (it keeps its old password). Nothing on this computer is lost.`)) continue;
       const npw = await askPassword({ title: 'Password for the new file', message: 'Choose a password for the new file. Save then asks where to put it.', confirm: true, okLabel: 'Choose where to save' });
       if (npw === null) return null;
       const [secret, fresh] = await Promise.all([deriveSecret(npw), makeCheck(npw)]);
@@ -139,7 +145,7 @@ export async function setClientPassword(): Promise<void> {
   });
   if (pw === null) return;
   if (pw === '') {
-    if (!confirm(`Remove the password from "${name}"? The file will open without a password.`)) return;
+    if (!await ask(`Remove the password from "${name}"? The file will open without a password.`)) return;
     protection.delete(p.id);
     rememberProtection(p.id, undefined);
     const link = fileOf(p.id);
@@ -169,7 +175,7 @@ export async function saveClientCopy(p: Project): Promise<'saved' | 'started' | 
   try {
     return (await d.save(bytes, name, undefined, true)) ? 'saved' : null;
   } catch (e) {
-    alert(`The copy could not be saved: ${(e as Error).message}`);
+    notify(`The copy could not be saved: ${(e as Error).message}`);
     return null;
   }
 }
@@ -221,7 +227,7 @@ async function saveNow(as: boolean): Promise<{ path: string; name: string } | nu
     showToast(`Saved to ${r.name}`);
     return r;
   } catch (e) {
-    alert(`The client could not be saved: ${(e as Error).message}\n\nTry Save As to pick another place (the disk may be full or the folder read-only).`);
+    notify(`The client could not be saved: ${(e as Error).message}\n\nTry Save As to pick another place (the disk may be full or the folder read-only).`);
     return null;
   }
 }
@@ -235,7 +241,7 @@ export async function openClientFile(file: File, path: string): Promise<void> {
   const links = getPref('fileLinks');
   const already = path ? Object.entries(links).find(([id, l]) => s.projects[id] && l.path.toLowerCase() === path.toLowerCase())?.[0] : undefined;
   if (already) {
-    const again = confirm(`"${file.name}" is already open as the client "${s.projects[already].name}".\n\nOK: open the saved file as another client.\nCancel: go to the client that is open.`);
+    const again = await ask(`"${file.name}" is already open as the client "${s.projects[already].name}".\n\nOpen the saved file as another client, or go to the one that is open?`, { ok: 'Open as another client', cancel: 'Go to the open client' });
     if (!again) { s.openProject(already); return; }
   }
   // A password-protected file: ask for the password, then read the drawing inside.
@@ -268,7 +274,7 @@ export async function openClientFile(file: File, path: string): Promise<void> {
   if (path) addRecent(path, file.name);
   if (dropped) {
     // Not linked: Save must not write the file back without the items that couldn't be read.
-    alert(`${dropped} damaged item${dropped === 1 ? '' : 's'} in "${file.name}" could not be opened and ${dropped === 1 ? 'was' : 'were'} left out.\n\nThe file itself is not changed: Save asks for a new name, so the original stays as it is.`);
+    notify(`${dropped} damaged item${dropped === 1 ? '' : 's'} in "${file.name}" could not be opened and ${dropped === 1 ? 'was' : 'were'} left out.\n\nThe file itself is not changed: Save asks for a new name, so the original stays as it is.`);
     return;
   }
   // Linked only to .rackdraw files: an older .json file is saved as a new .rackdraw file (Save asks where).
@@ -284,14 +290,14 @@ export async function openRecent(path: string, name: string) {
   if (!d) return;
   if (!(await d.openPath(path))) {
     removeRecent(path);
-    alert(`"${name}" isn't there any more (moved, renamed or deleted). It has been taken off the list.`);
+    notify(`"${name}" isn't there any more (moved, renamed or deleted). It has been taken off the list.`);
   }
 }
 
 /** Explorer with the file selected. */
 export async function showFileInFolder(path: string) {
   const d = desktop();
-  if (d && !(await d.showInFolder(path))) alert('That file isn\'t there any more (moved, renamed or deleted).');
+  if (d && !(await d.showInFolder(path))) notify('That file isn\'t there any more (moved, renamed or deleted).');
 }
 
 /**

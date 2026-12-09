@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { useState } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { isLocked, type AlignMode, type DistributeAxis } from '@/lib/arrange';
@@ -93,7 +94,7 @@ export function useAutoArrange() {
   return (kind: LayoutKind = 'top-down', spacing = 1) => {
     const sel = page.nodes.filter((n) => n.selected && n.type === 'device');
     const nodes = (sel.length >= 2 ? sel : page.nodes.filter((n) => n.type === 'device')).filter((n) => !isLocked(n));
-    if (nodes.length < 2) return alert('Add or select at least two devices to arrange.');
+    if (nodes.length < 2) return notify('Add or select at least two devices to arrange.');
     const items: LayoutItem[] = nodes.map((n) => {
       const size = deviceSize(n, getStencil, page.look);
       const d = n.type === 'device' ? n.data : undefined;
@@ -174,8 +175,8 @@ export function ArrangeMenu({ onCopy, onCut, onPaste }: { onCopy: () => void; on
           {item('Lock position', () => setSelectionLocked(true), !st.unlocked)}
           {item('Unlock', () => setSelectionLocked(false), !st.locked)}
           {sep('e')}
-          {item('Copy format', () => { if (!copyFormat()) alert('Select one cable, shape or device to copy its format.'); }, !st.count && !hasEdgeSel)}
-          {item(`Paste format${kind ? ` (${kind})` : ''}`, () => { if (!pasteFormat()) alert(`Select ${kind === 'cable' ? 'cables' : kind === 'shape' ? 'shapes' : 'devices'} to paste the format onto.`); }, !kind)}
+          {item('Copy format', () => { if (!copyFormat()) notify('Select one cable, shape or device to copy its format.'); }, !st.count && !hasEdgeSel)}
+          {item(`Paste format${kind ? ` (${kind})` : ''}`, () => { if (!pasteFormat()) notify(`Select ${kind === 'cable' ? 'cables' : kind === 'shape' ? 'shapes' : 'devices'} to paste the format onto.`); }, !kind)}
           {sep('f')}
           {item('Check diagram…', () => window.dispatchEvent(new Event(OPEN_CHECK_EVENT)), false)}
           <p className="px-3 pb-1 pt-1.5 text-[10px] leading-snug text-gray-400">Select several items with Shift+click or by dragging a box with Shift held.</p>

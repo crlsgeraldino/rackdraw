@@ -147,3 +147,10 @@ body {
 .ribbon-group[data-compact] .ribbon-label {
   display: none;
 }
+
+/* Search commands: the command that was run glows for a moment, so you learn where it lives. */
+.nc-cmd-flash {
+  box-shadow: 0 0 0 2px #f59e0b, 0 0 0 6px rgba(245, 158, 11, 0.25) !important;
+  border-radius: 6px;
+  transition: box-shadow 0.2s;
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { drawingCables } from '@/lib/rackOnly';
 import {
   ConnectionMode,
@@ -8,8 +9,10 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
+  useNodesInitialized,
   useReactFlow,
 } from '@xyflow/react';
+import { DEFAULT_SETUP, sheetSize } from '@/lib/pageSetup';
 import '@xyflow/react/style.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FIND_EVENT } from '@/lib/events';
@@ -305,6 +308,32 @@ function Canvas() {
   const follow = useFollowLink();
   const minimap = usePref('minimap') && !presenting;
   const rulers = usePref('rulers') && !presenting;
+  // Opening a page: the whole drawing in view, never zoomed in past 100% (a page with one device stays at life
+  // size); an empty page shows its first sheet. Once per page: adding the first device doesn't zoom in on it.
+  const initialized = useNodesInitialized();
+  const fittedPage = useRef<string | null>(null);
+  useEffect(() => {
+    if (fittedPage.current === page.id) return;
+    const fitDrawing = () => {
+      fittedPage.current = page.id;
+      // The legend sits over the bottom-left corner of the canvas: keep the drawing clear of it.
+      const legend = document.querySelector('.nc-legend')?.getBoundingClientRect();
+      const left: `${number}px` | '4%' = legend && legend.width > 0 ? `${Math.round(legend.width + 24)}px` : '4%';
+      void safeFitView(rf, { padding: { top: '4%', right: '4%', bottom: '4%', left }, maxZoom: 1 });
+    };
+    if (initialized) { fitDrawing(); return; }
+    const t = setTimeout(() => {
+      if (rf.getNodes().length) return; // still measuring: fitted once they are
+      const el = document.querySelector<HTMLElement>('.react-flow');
+      const W = el?.clientWidth ?? 0, H = el?.clientHeight ?? 0;
+      if (!W || !H) return;
+      fittedPage.current = page.id;
+      const s = sheetSize(page.setup ?? DEFAULT_SETUP);
+      const zoom = Math.min(1, (W * 0.92) / s.w, (H * 0.92) / s.h);
+      void rf.setViewport({ x: (W - s.w * zoom) / 2, y: (H - s.h * zoom) / 2, zoom });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [page.id, page.setup, initialized, rf]);
   // Full Screen: fit each page to the screen.
   useEffect(() => {
     if (!presenting) return;
@@ -335,7 +364,7 @@ function Canvas() {
     if (answer === null) return;
     const d = parseLength(answer, page.scale?.unit ?? 'ft');
     const scale = d && scaleFrom(px, d);
-    if (!scale) return alert('Could not read that distance. Try something like 30 ft or 9.5 m.');
+    if (!scale) return notify('Could not read that distance. Try something like 30 ft or 9.5 m.');
     useDiagram.getState().setPageScale(scale);
   };
   const { selectItem } = useDiagram.getState();
@@ -514,11 +543,9 @@ function Canvas() {
         disableKeyboardA11y
         deleteKeyCode={['Delete', 'Backspace']}
         multiSelectionKeyCode={['Shift', 'Control', 'Meta']}
-        fitView
-        fitViewOptions={{ padding: '8%' }}
         minZoom={0.1}
         maxZoom={4}
-        proOptions={{ hideAttribution: false }}
+        proOptions={{ hideAttribution: true }}
         style={{ background: '#d9dde3' }}
       >
         <PageSheet />
@@ -528,7 +555,7 @@ function Canvas() {
         {/* Bottom-left: the top-left corner is where pages start, and the legend hid what was drawn there. */}
         <Panel position="bottom-left" style={{ pointerEvents: 'none' }}><Legend /></Panel>
         <RedundancyOverlay />
-        {minimap && <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'zone' || n.type === 'backdrop' || n.type === 'measure' ? 'transparent' : n.type === 'note' ? '#fde68a' : '#374151')} />}
+        {minimap && <MiniMap pannable zoomable style={{ width: 170, height: 115 }} nodeColor={(n) => (n.type === 'zone' || n.type === 'backdrop' || n.type === 'measure' ? 'transparent' : n.type === 'note' ? '#fde68a' : '#374151')} />}
       </ReactFlow>
       {!presenting && <DrawOverlay />}
       {presenting && <PresentBar />}

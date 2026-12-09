@@ -1,7 +1,7 @@
 // RackDraw desktop shell (formerly NetCraft): serves the static Next.js export (out/) from a private app:// origin.
 // A custom scheme (rather than file://) keeps absolute asset paths working and gives the app a
 // stable origin, so diagrams saved in localStorage persist between launches.
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, screen, session, shell } = require('electron');
 const crypto = require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -108,6 +108,21 @@ function openOutside(url) {
 /* ---------- .rackdraw files: Save / Save As, and files opened from Explorer ---------- */
 
 const { MAX_FILE, key, isUnc, mayWrite, approvedStore, writeAtomic, filesIn, suggestedPath, isClientFile } = require('./files.cjs');
+const uiScale = require('./uiScale.cjs');
+
+// Interface size (View → Interface size). RACKDRAW_UI_SCALE is what "auto" picks, whatever the screen (the app
+// tests run at 100%, or as on a laptop).
+const workArea = () => screen.getPrimaryDisplay().workAreaSize;
+const autoFactor = () => (process.env.RACKDRAW_UI_SCALE ? uiScale.normalize(Number(process.env.RACKDRAW_UI_SCALE)) : 'auto') === 'auto' ? uiScale.autoScale(workArea()) : Number(process.env.RACKDRAW_UI_SCALE);
+const uiSetting = () => uiScale.readSetting(app.getPath('userData'));
+const uiFactor = () => { const s = uiSetting(); return s === 'auto' ? autoFactor() : s; };
+ipcMain.handle('rd:ui-scale', () => ({ setting: uiSetting(), factor: uiFactor(), auto: autoFactor(), sizes: uiScale.SIZES }));
+ipcMain.handle('rd:set-ui-scale', (e, setting) => {
+  uiScale.writeSetting(app.getPath('userData'), setting);
+  const factor = uiFactor();
+  e.sender.setZoomFactor(factor);
+  return { setting: uiScale.normalize(setting), factor };
+});
 /**
  * Files the user picked in a Save dialog or opened (double-click, File → Open, command line): Save may write back to
  * them without asking. Kept here in the desktop app, remembered between runs; the page can't add to it.
@@ -197,9 +212,12 @@ ipcMain.on('rd:ready', (e) => {
 app.on('open-file', (e, p) => { e.preventDefault(); void openFiles([p]); });
 
 function createWindow() {
+  // Never larger than the screen: on a laptop the window fills the work area instead of spilling past it.
+  const work = workArea();
+  const fits = work.width >= 1440 && work.height >= 900;
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: Math.max(1000, Math.min(1440, work.width)),
+    height: Math.max(600, Math.min(900, work.height)),
     minWidth: 1000,
     minHeight: 600,
     title: 'RackDraw',
@@ -208,6 +226,10 @@ function createWindow() {
     backgroundColor: '#f9fafb',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true, preload: path.join(__dirname, 'preload.cjs') },
   });
+
+  if (!fits) win.maximize();
+  // The interface size, again after each load (a reload starts at 100%).
+  win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(uiFactor()));
 
   // Links to other sites open in the default browser, not inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {

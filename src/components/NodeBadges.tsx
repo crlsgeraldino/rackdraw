@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { useState } from 'react';
 import { openUrl, resolveLink } from '@/lib/links';
 import { openComments } from './CommentsPanel';
@@ -14,7 +15,7 @@ export function useFollowLink() {
     const s = useDiagram.getState();
     if (t.kind === 'url') openUrl(t.url);
     else if (s.projects[s.currentId].pages.some((p) => p.id === t.pageId)) s.setActivePage(t.pageId);
-    else alert('The page this link points to no longer exists.');
+    else notify('The page this link points to no longer exists.');
   };
 }
 

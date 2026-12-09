@@ -16,7 +16,14 @@ Tailwind CSS + Zustand, exported as a static site. The diagram engine is [React 
 ## Features
 
 Press **F1** (or the **?** next to the ribbon tabs) in the app for Help: every ribbon tab explained, files and saving,
-and keyboard shortcuts. After each update a **What's new** window lists what changed (also in Help).
+and keyboard shortcuts. The first start shows a short welcome (start from a template, open a file, or draw); after each
+update a **What's new** window lists what changed (also in Help).
+
+Can't find a command? **Alt+Q** (or Ctrl+K, or the search box in the title bar) finds any ribbon or File command by
+name and runs it.
+
+On a laptop the ribbon, panes and text are drawn a step smaller so the drawing has room; **View → Interface size**
+changes it (80% to 125%, or Auto).
 
 **Draw the network**
 - **76 built-in stencils** for every kind of network (PAN, WLAN, LAN, CAN, MAN, WAN), with a filter in the Shapes
@@ -114,7 +121,8 @@ and keyboard shortcuts. After each update a **What's new** window lists what cha
   server rack and a floor plan; save your own clients as templates.
 - **Export**: PDF report, Word report, PowerPoint, Visio `.vsdx`, web page, PNG / SVG, CSV and Excel. Print with a
   title block, header and footer. In the Visio drawing each cable is a connector glued to its ports, so moving a
-  device in Visio brings its cables (re-routed at right angles), label and info box with it.
+  device in Visio brings its cables (re-routed at right angles), label and info box with it; zones and HA pairs /
+  stacks are Visio containers holding their devices.
 - **Safe by default**: saved on this computer (never uploaded), Version History, File → Back up everything / Restore,
   recovery if saved data is damaged.
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { Handle, NodeResizer, Position, useInternalNode, useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { activePage } from '@/lib/project';
@@ -655,7 +656,7 @@ function ShapeNodeView({ id, data, selected, width, height, positionAbsoluteX, p
     const t = resolveLink(data.link);
     if (t?.kind !== 'page') return;
     const st = useDiagram.getState();
-    if (!st.projects[st.currentId].pages.some((p) => p.id === t.pageId)) return alert('The page this reference points to no longer exists.');
+    if (!st.projects[st.currentId].pages.some((p) => p.id === t.pageId)) return notify('The page this reference points to no longer exists.');
     st.setActivePage(t.pageId);
     // Select the partner and bring it into view once the other page is drawn.
     setTimeout(() => {

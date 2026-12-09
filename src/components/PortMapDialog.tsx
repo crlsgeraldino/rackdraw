@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openSwitchConfig, PORT_MAP_EVENT } from '@/lib/events';
 import { downloadBlob, safeName } from '@/lib/export';
@@ -73,7 +74,7 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
       await navigator.clipboard.writeText(portMapTsv([map]));
       setMsg('Copied: paste it into Excel.');
     } catch {
-      alert('The clipboard is blocked here. Use CSV instead.');
+      notify('The clipboard is blocked here. Use CSV instead.');
     }
   };
 

@@ -1,11 +1,12 @@
 'use client';
 
+import { ask } from '@/components/MessageHost';
 import { rackInScenario } from '@/lib/scenario';
 import { fmtRuntime, rackPower, upsRating } from '@/lib/rackPower';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { activePage, allDevices } from '@/lib/project';
 import { openPortMap } from '@/lib/events';
-import { isShelfDevice, isSmallGear, rackKitFor, rackUnitsOf } from '@/lib/autoRack';
+import { isShelfDevice, isSmallGear, rackable, rackKitFor, rackUnitsOf } from '@/lib/autoRack';
 import { shelfAt } from '@/lib/rackShelf';
 import { inletsOf, powerLoads, powerSources, sourceOf, validCords } from '@/lib/powerCords';
 import { ACCESSORIES, RACK_SIZES, fits, findFreeU, rackLabel, usedUnits } from '@/lib/rack';
@@ -56,7 +57,12 @@ function SideList({ rack }: { rack: Rack | undefined }) {
   const racks = project.racks ?? [];
 
   const mounted = new Set(racks.flatMap((r) => r.items.map((it) => it.nodeId)).filter(Boolean));
-  const unracked = [...devices.values()].filter((n) => !mounted.has(n.id));
+  const notMounted = [...devices.values()].filter((n) => !mounted.has(n.id));
+  // PCs, phones, access points and the Internet don't go in a rack: listed only on request.
+  const [showAll, setShowAll] = useState(false);
+  const rackGear = notMounted.filter((n) => rackable(getStencil(n.data.stencilId)));
+  const unracked = showAll ? notMounted : rackGear;
+  const others = notMounted.length - rackGear.length;
   const term = q.trim().toLowerCase();
   const hit = (s: StencilDef) => !term || s.name.toLowerCase().includes(term);
   // Imported stencils grouped by library (a matching library name lists all of it), then the built-ins.
@@ -108,7 +114,7 @@ function SideList({ rack }: { rack: Rack | undefined }) {
         <>
           <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">On the diagram, not racked ({unracked.length})</h3>
           <div className="mb-3 space-y-0.5">
-            {unracked.length === 0 && <p className="px-1 text-[11px] text-gray-400">Every device is mounted.</p>}
+            {unracked.length === 0 && <p className="px-1 text-[11px] text-gray-400">{others ? 'All rack gear is mounted.' : 'Every device is mounted.'}</p>}
             {unracked.map((n) => {
               const s = getStencil(n.data.stencilId);
               return (
@@ -118,6 +124,11 @@ function SideList({ rack }: { rack: Rack | undefined }) {
                 </div>
               );
             })}
+            {others > 0 && (
+              <button className="px-1 text-[11px] text-blue-700 hover:underline" onClick={() => setShowAll(!showAll)}>
+                {showAll ? 'Show rack gear only' : `Show ${others} desktop and other device${others === 1 ? '' : 's'}`}
+              </button>
+            )}
           </div>
 
           <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Accessories</h3>
@@ -793,7 +804,7 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
 
       <button
         className="mt-4 rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
-        onClick={() => { if (confirm(`Delete rack "${rack.name}"? The devices stay on the diagram.`)) deleteRack(rack.id); }}
+        onClick={async () => { if (await ask(`Delete rack "${rack.name}"? The devices stay on the diagram.`)) deleteRack(rack.id); }}
       >
         Delete rack
       </button>

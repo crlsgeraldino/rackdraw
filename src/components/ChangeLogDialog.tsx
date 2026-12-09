@@ -1,5 +1,6 @@
 'use client';
 
+import { ask } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { CHANGE_KINDS, changeKindLabel, changeLogCsv, changeTime, diffProjects, type ChangeEntry, type ChangeKind } from '@/lib/changeLog';
 import { CHANGE_LOG_EVENT } from '@/lib/events';
@@ -189,7 +190,7 @@ export function ChangeLogDialog({ onClose }: { onClose: () => void }) {
           <button
             type="button" disabled={!log.length}
             className="rounded px-2 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-40"
-            onClick={() => { if (confirm(`Clear the whole change log of ${project.name}? This can't be undone (save a CSV first if you need it).`)) useDiagram.getState().clearChangeLog(); }}
+            onClick={async () => { if (await ask(`Clear the whole change log of ${project.name}? This can't be undone (save a CSV first if you need it).`)) useDiagram.getState().clearChangeLog(); }}
           >
             Clear log…
           </button>

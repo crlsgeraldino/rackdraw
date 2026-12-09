@@ -1,4 +1,5 @@
 /** Insert → PDF Floor Plan: a PDF page behind the active page at its printed size, with its printed scale. */
+import { notify } from '@/components/MessageHost';
 import { askText } from '@/components/PromptHost';
 import { useDiagram } from '@/store/useDiagramStore';
 import { openPdf, parsePrintedScale } from './pdfImport';
@@ -27,9 +28,9 @@ export async function insertPdfBackdrop(file: File): Promise<void> {
     );
     if (answer === null || !answer.trim()) return;
     const scale = parsePrintedScale(answer);
-    if (!scale) { alert(`"${answer}" isn't a scale RackDraw can read. Try 1/8" = 1' or 1:100.`); continue; }
+    if (!scale) { notify(`"${answer}" isn't a scale RackDraw can read. Try 1/8" = 1' or 1:100.`); continue; }
     useDiagram.getState().setPageScale(scale);
-    alert(`Page scale set: the whole sheet is ${formatLength((r.paperWidth * scale.perPx), scale.unit)} wide in real life.`);
+    notify(`Page scale set: the whole sheet is ${formatLength((r.paperWidth * scale.perPx), scale.unit)} wide in real life.`);
     return;
   }
 }

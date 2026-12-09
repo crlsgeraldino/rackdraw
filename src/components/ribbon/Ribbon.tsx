@@ -1,12 +1,16 @@
 'use client';
 
+import { ask, notify } from '@/components/MessageHost';
+import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
+import { CommandSearch } from './CommandSearch';
+import { controlsIn, findControl, type Command } from './commands';
 import { useReactFlow } from '@xyflow/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_DISPLAY } from '@/lib/display';
 import { DEFAULT_SETUP, PAPER, sheetSize, type PaperSize } from '@/lib/pageSetup';
 import { openChangeLog, openFind, openHelp, openPortMap, openSwitchConfig, paletteAction } from '@/lib/events';
 import { downloadBlob, exportCsv, exportImage, exportPdf, renderCanvasPng, renderCanvasSvg, safeName, type PageRenderer } from '@/lib/export';
-import { contentSignature, desktop, fileOf, isProtected, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus } from '@/lib/fileSave';
+import { contentSignature, desktop, fileOf, isProtected, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus, type UiScale } from '@/lib/fileSave';
 import { askPassword } from '../PasswordHost';
 import { buildWebPage, type WebHotspot, type WebPage } from '@/lib/webPage';
 import { resolveLink } from '@/lib/links';
@@ -148,7 +152,7 @@ function useDocument() {
   };
 
   const run = async (fn: () => Promise<void> | void, needsCanvas = true) => {
-    if (!allNodes(project).length && !(project.racks ?? []).length) return alert('This client has no diagram or racks yet.');
+    if (!allNodes(project).length && !(project.racks ?? []).length) return notify('This client has no diagram or racks yet.');
     setBusy(true);
     try {
       // Picture exports capture the live canvas, so show the diagram first.
@@ -158,7 +162,7 @@ function useDocument() {
       }
       await fn();
     } catch (e) {
-      alert(`Export failed: ${(e as Error).message}`);
+      notify(`Export failed: ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -172,18 +176,18 @@ function useDocument() {
     proposal: () => run(async () => {
       const byId = new Map(allNodes(project).map((n) => [n.id, n]));
       if (!allNodes(project).some((n) => deviceChange(n)) && !project.pages.some((pg) => pg.edges.some((e) => cableChange(e, byId)))) {
-        alert('Nothing is marked as new or going yet. Set new equipment\'s Status to Planned, and equipment being removed to Retired (cables can be marked New or Remove), then make the proposal.');
+        notify('Nothing is marked as new or going yet. Set new equipment\'s Status to Planned, and equipment being removed to Retired (cables can be marked New or Remove), then make the proposal.');
         return;
       }
       const show = async (s: Scenario | undefined) => { useDiagram.getState().setDisplay({ scenario: s }); await new Promise((r) => setTimeout(r, 300)); };
       try { await exportPdf(project, renderPage, { proposal: { show } }); } finally { back(); }
     }),
-    png: () => run(() => (page.nodes.length ? exportImage('png', project, contentBounds(withBackground(page)), page.name) : alert('This page is empty.'))),
-    svg: () => run(() => (page.nodes.length ? exportImage('svg', project, contentBounds(withBackground(page)), page.name) : alert('This page is empty.'))),
+    png: () => run(() => (page.nodes.length ? exportImage('png', project, contentBounds(withBackground(page)), page.name) : notify('This page is empty.'))),
+    svg: () => run(() => (page.nodes.length ? exportImage('svg', project, contentBounds(withBackground(page)), page.name) : notify('This page is empty.'))),
     csv: () => run(() => exportCsv(project), false),
     selection: (kind: 'png' | 'svg') => run(() => {
       const nodes = page.nodes.filter((n) => n.selected && n.type !== 'backdrop').map((n) => n.id);
-      if (!nodes.length) return alert('Select the devices and shapes to put in the picture first.');
+      if (!nodes.length) return notify('Select the devices and shapes to put in the picture first.');
       const set = new Set(nodes);
       // The selected cables, and any cable between two selected items.
       const edges = new Set(page.edges.filter((e) => e.selected || (set.has(e.source) && set.has(e.target))).map((e) => e.id));
@@ -243,7 +247,7 @@ function useDocument() {
           }
           pages.push({ name: pg.name, image: shot.url, width: shot.width, height: shot.height, hotspots });
         }
-        if (!pages.length) return alert('There is nothing to put on a web page yet.');
+        if (!pages.length) return notify('There is nothing to put on a web page yet.');
         const html = buildWebPage({ name: project.name, site: project.site, date: new Date().toLocaleDateString() }, pages);
         downloadBlob(`${safeName(project.name)}.html`, new Blob([html], { type: 'text/html' }));
       } finally {
@@ -275,7 +279,7 @@ function useDocument() {
             useDiagram.getState().importProject(p, stencils);
             setTimeout(() => safeFitView(rf, { padding: 0.2 }), 80);
             const notes = [...new Set(summary.warnings)];
-            alert(
+            notify(
               `Opened ${f.name}: ${summary.pages} page${summary.pages === 1 ? '' : 's'}, ${summary.devices} devices, ${summary.cables} cables, ${summary.shapes} other shapes.` +
               (summary.skippedLines ? `\n${summary.skippedLines} line${summary.skippedLines === 1 ? ' was' : 's were'} not connected to two shapes and ${summary.skippedLines === 1 ? 'was' : 'were'} left out.` : '') +
               (stencils.length ? `\nIts shapes are in the "${stencils[0].library}" library.` : '') +
@@ -290,7 +294,7 @@ function useDocument() {
         await openClientFile(f, desktop()?.pathOf(f) ?? '');
         setTimeout(() => safeFitView(rf, { padding: 0.2 }), 50);
       } catch (e) {
-        alert((e as Error).message);
+        notify((e as Error).message);
       }
     },
   };
@@ -378,6 +382,15 @@ export function Ribbon() {
   const [naming, setNaming] = useState<string | null>(null);
   const [peek, setPeek] = useState(false); // collapsed ribbon shown temporarily after clicking a tab
   const openRef = useRef<HTMLInputElement>(null);
+  // The first-run welcome starts a client or opens a file the way File does.
+  useEffect(() => {
+    const create = () => { setFile(false); setNaming(''); };
+    const open = () => { setFile(false); openRef.current?.click(); };
+    window.addEventListener(NEW_CLIENT_EVENT, create);
+    window.addEventListener(OPEN_FILE_EVENT, open);
+    return () => { window.removeEventListener(NEW_CLIENT_EVENT, create); window.removeEventListener(OPEN_FILE_EVENT, open); };
+  }, []);
+  const [searching, setSearching] = useState(false);
   const page = useCurrentPage();
   const hasSelection = view === 'diagram' && (page.nodes.some((n) => n.selected && n.type !== 'backdrop') || page.edges.some((e) => e.selected));
   const active: Tab = tab === 'shape' && !hasSelection ? 'home' : tab;
@@ -428,6 +441,40 @@ export function Ribbon() {
     return () => { ro.disconnect(); mo.disconnect(); };
   }, [active, showBody]);
 
+  // Search commands: every tab (and the File page), rendered out of sight while the search box is open.
+  const searchable = (
+    <>
+      {TABS.map((t) => { const View = TAB_VIEWS[t.id]; return <div key={t.id} data-cmd-where={t.id} data-cmd-tab={t.label}><View /></div>; })}
+      {hasSelection && <div data-cmd-where="shape" data-cmd-tab="Shape"><ShapeTab /></div>}
+      <div data-cmd-where="file" data-cmd-tab="File">
+        <FileView onClose={() => {}} onNew={() => {}} onOpen={() => {}} onSave={() => {}} onPrint={() => {}} onExport={() => {}} />
+      </div>
+    </>
+  );
+  // Run a command found by the search: go to its tab, show where it is, then use it.
+  const runCommand = (c: Command) => {
+    const where = (): ParentNode | null => c.where === 'file'
+      ? [...document.querySelectorAll<HTMLElement>('[role=dialog][aria-label="File"]')].find((d) => !d.closest('[hidden]')) ?? null
+      : bodyRef.current;
+    if (c.where === 'file') setFile(true);
+    else { setTab(c.where as Tab); if (collapsed) setPeek(true); }
+    let tries = 0;
+    const step = () => {
+      const root = where();
+      const ctl = root ? findControl(controlsIn(root), c) : undefined;
+      if (!ctl) { if (tries++ < 20) requestAnimationFrame(step); return; }
+      const shown = (ctl.kind === 'check' ? ctl.el.closest('label') : ctl.el) as HTMLElement;
+      shown.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      shown.classList.add('nc-cmd-flash');
+      setTimeout(() => shown.classList.remove('nc-cmd-flash'), 1600);
+      if (ctl.kind === 'select') {
+        ctl.el.focus();
+        try { (ctl.el as HTMLSelectElement).showPicker?.(); } catch { /* not allowed here: focused is enough */ }
+      } else ctl.el.click();
+    };
+    requestAnimationFrame(step);
+  };
+
   return (
     <header className="relative z-40 shrink-0 select-none border-b border-slate-200 bg-white" onMouseLeave={() => collapsed && setPeek(false)}>
       {/* Title bar with the Quick Access Toolbar */}
@@ -452,6 +499,7 @@ export function Ribbon() {
           <FileName />
         </div>
         {doc.busy && <span className="text-xs text-white/80">Working…</span>}
+        <CommandSearch open={searching} setOpen={setSearching} hidden={searchable} run={runCommand} />
       </div>
 
       {/* Tab row */}
@@ -552,7 +600,7 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
     <div key={id} className={`group relative cursor-pointer rounded border p-2 text-left ${pick === id ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-gray-200 hover:border-blue-300'}`} onClick={() => setPick(id)} onDoubleClick={() => { setPick(id); setTimeout(create, 0); }}>
       <div className="text-sm font-medium text-gray-900">{title}</div>
       <div className="text-[11px] text-gray-500">{sub}</div>
-      {del && <button type="button" className="absolute right-1 top-1 hidden rounded px-1 text-xs text-gray-400 hover:text-red-600 group-hover:block" onClick={(e) => { e.stopPropagation(); if (confirm(`Delete the template "${title}"?`)) { del(); if (pick === id) setPick('blank'); } }} aria-label={`Delete template ${title}`}>✕</button>}
+      {del && <button type="button" className="absolute right-1 top-1 hidden rounded px-1 text-xs text-gray-400 hover:text-red-600 group-hover:block" onClick={async (e) => { e.stopPropagation(); if (await ask(`Delete the template "${title}"?`)) { del(); if (pick === id) setPick('blank'); } }} aria-label={`Delete template ${title}`}>✕</button>}
     </div>
   );
   return (
@@ -632,12 +680,12 @@ async function closeClient(project: Project, onClose: () => void) {
       });
   if (!choice) return;
   if (choice === 'save' && !(await saveClient())) {
-    alert(`"${name}" was not saved, so it is still open.`);
+    notify(`"${name}" was not saved, so it is still open.`);
     return;
   }
   // Deleted only once the copy exists: cancelling the copy's Save dialog keeps the client.
   if (choice === 'copy' && !(await saveClientCopy(project))) {
-    alert(`The copy of "${name}" was not saved, so the client was not deleted.`);
+    notify(`The copy of "${name}" was not saved, so the client was not deleted.`);
     return;
   }
   useDiagram.getState().deleteProject(project.id);
@@ -708,13 +756,13 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [onClose]);
-  const item = (icon: string, label: string, run: () => void, danger = false) => (
-    <button key={label} className={`flex w-full items-center gap-3 px-5 py-2 text-left text-sm hover:bg-white/15 ${danger ? 'text-red-200' : ''}`} onClick={run}>
-      <Icon name={icon} size={18} /> {label}
+  const item = (icon: string, label: string, run: () => void, danger = false, title?: string) => (
+    <button key={label} title={title} className={`flex w-full items-center gap-3 px-5 py-2 text-left text-sm hover:bg-white/15 ${danger ? 'text-red-200' : ''}`} onClick={run}>
+      <Icon name={icon} size={18} className="shrink-0" /> {label}
     </button>
   );
   const exp = (icon: string, title: string, sub: string, kind: 'pdf' | 'png' | 'svg' | 'csv' | 'vsdx' | 'docx' | 'pptx' | 'selPng' | 'selSvg' | 'web' | 'proposal') => (
-    <button key={kind} className="flex items-start gap-3 rounded border border-gray-200 p-3 text-left hover:border-blue-400 hover:bg-blue-50" onClick={() => onExport(kind)}>
+    <button key={kind} aria-label={title} title={sub} className="flex items-start gap-3 rounded border border-gray-200 p-3 text-left hover:border-blue-400 hover:bg-blue-50" onClick={() => onExport(kind)}>
       <Icon name={icon} size={28} className="shrink-0 text-gray-700" />
       <span><span className="block text-sm font-medium text-gray-900">{title}</span><span className="text-xs text-gray-500">{sub}</span></span>
     </button>
@@ -724,7 +772,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
       <nav className="flex w-56 shrink-0 flex-col bg-[#3955a3] py-3 text-white">
         <button className="mb-3 flex items-center gap-2 px-5 py-1 text-sm hover:bg-white/15" onClick={onClose}><Icon name="goBack" size={22} /> Back</button>
         {item('new', 'New client…', onNew)}
-        {item('open', 'Open… (RackDraw, Visio .vsdx or template .vstx)', onOpen)}
+        {item('open', 'Open…', onOpen, false, 'A RackDraw file, a Visio drawing (.vsdx) or a Visio template (.vstx)')}
         {item('save', 'Save', onSave)}
         {item('save', 'Save As…', () => { onClose(); void saveClient(true); })}
         {item('lock', isProtected(project.id) ? 'Password (protected)…' : 'Protect with password…', () => { onClose(); void setClientPassword(); })}
@@ -745,13 +793,13 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
               const b = await readBackup(f, (error) => askPassword({ title: 'Password needed', message: `"${f.name}" is a password-protected backup.`, error, okLabel: 'Open' }));
               if (!b) return;
               const n = Object.keys(b.projects).length;
-              if (!confirm(`Restore ${n} client${n === 1 ? '' : 's'} from the backup of ${new Date(b.createdAt).toLocaleString()}?
+              if (!await ask(`Restore ${n} client${n === 1 ? '' : 's'} from the backup of ${new Date(b.createdAt).toLocaleString()}?
 
 Nothing here is replaced: clients you already have stay as they are, and a client that is already here comes back as a copy named "(restored)".`)) return;
               const r = await restoreBackup(b);
-              alert(`Restored ${r.clients} client${r.clients === 1 ? '' : 's'}${r.copies ? ` (${r.copies} as copies)` : ''}, ${r.stencils} stencil${r.stencils === 1 ? '' : 's'} and ${r.templates} template${r.templates === 1 ? '' : 's'}.`);
+              notify(`Restored ${r.clients} client${r.clients === 1 ? '' : 's'}${r.copies ? ` (${r.copies} as copies)` : ''}, ${r.stencils} stencil${r.stencils === 1 ? '' : 's'} and ${r.templates} template${r.templates === 1 ? '' : 's'}.`);
             } catch (err) {
-              alert((err as Error).message);
+              notify((err as Error).message);
             }
           }}
         />
@@ -782,6 +830,11 @@ Nothing here is replaced: clients you already have stay as they are, and a clien
     </div>
   );
 }
+
+/** Each ribbon tab's contents (also rendered out of sight for the command search). */
+const TAB_VIEWS: Record<Tab, () => React.ReactElement> = {
+  home: HomeTab, insert: InsertTab, design: DesignTab, data: DataTab, review: ReviewTab, view: ViewTab, shape: ShapeTab,
+};
 
 /* ------------------------------------------------------------------ */
 /* Tabs                                                                */
@@ -816,7 +869,7 @@ function HomeTab() {
         </Column>
         <Column>
           <PainterButton disabled={!st.count && !anyEdge} />
-          <Small icon="painter" label="Paste format" onClick={() => { if (!s.pasteFormat()) alert('Select the items to paste the format onto.'); }} disabled={!fmt} title={fmt ? `Paste the copied ${fmt} format onto the selection (Ctrl+Shift+V)` : 'Copy a format first'} />
+          <Small icon="painter" label="Paste format" onClick={() => { if (!s.pasteFormat()) notify('Select the items to paste the format onto.'); }} disabled={!fmt} title={fmt ? `Paste the copied ${fmt} format onto the selection (Ctrl+Shift+V)` : 'Copy a format first'} />
         </Column>
       </Group>
       <Group label="Tools">
@@ -1109,13 +1162,13 @@ function InsertTab() {
           const f = e.target.files?.[0];
           e.target.value = '';
           if (!f) return;
-          try { await insertPdfBackdrop(f); } catch (err) { alert((err as Error).message); }
+          try { await insertPdfBackdrop(f); } catch (err) { notify((err as Error).message); }
         }} />
         <input ref={cadRef} type="file" hidden accept=".dxf,.dwg" onChange={async (e) => {
           const f = e.target.files?.[0];
           e.target.value = '';
           if (!f) return;
-          if (/\.dwg$/i.test(f.name)) return alert('DWG files cannot be read directly. In AutoCAD (or the free DWG TrueView / ODA File Converter), save the drawing as DXF and insert that.');
+          if (/\.dwg$/i.test(f.name)) return notify('DWG files cannot be read directly. In AutoCAD (or the free DWG TrueView / ODA File Converter), save the drawing as DXF and insert that.');
           try {
             const r = parseDxf(await f.text());
             const st = useDiagram.getState();
@@ -1123,11 +1176,11 @@ function InsertTab() {
             // The picture was sized to fit the page: carry its real-world scale over to the page (Visio's drawing scale).
             const bd = activePage(useDiagram.getState().projects[st.currentId]).nodes.find((n) => n.type === 'backdrop');
             if (r.scale && bd?.width) st.setPageScale({ perPx: (r.scale.perPx * r.width) / bd.width, unit: r.scale.unit });
-            alert(r.scale
+            notify(r.scale
               ? `Inserted "${f.name}" (${r.entities} items, drawn in ${r.units}). The page scale is set from it, so dimension lines and cable lengths measure in ${r.scale.unit === 'ft' ? 'feet' : 'metres'}.`
               : `Inserted "${f.name}" (${r.entities} items). The file doesn't say what units it uses: use Design → Set Scale on a known length (a door is about 3 ft / 0.9 m).`);
           } catch (err) {
-            alert((err as Error).message);
+            notify((err as Error).message);
           }
         }} />
         <input ref={shapePicRef} type="file" hidden accept=".png,.jpg,.jpeg,.webp,.gif,.svg,image/*" onChange={(e) => {
@@ -1139,7 +1192,7 @@ function InsertTab() {
           const f = e.target.files?.[0];
           e.target.value = '';
           if (!f) return;
-          try { const img = await loadImageFile(f); s.setBackdrop(img.dataUrl, img.width, img.height); } catch (err) { alert((err as Error).message); }
+          try { const img = await loadImageFile(f); s.setBackdrop(img.dataUrl, img.width, img.height); } catch (err) { notify((err as Error).message); }
         }} />
       </Group>
       <Group label="Shapes">
@@ -1161,8 +1214,8 @@ function InsertTab() {
           <Small icon="grid" label="Window" onClick={() => shape('window')} />
         </Column>
         <Column>
-          <Small icon="dimension" label="Wall Lengths" onClick={() => { const pg = activePage(useDiagram.getState().projects[useDiagram.getState().currentId]); const walls = pg.nodes.filter((n) => n.type === 'measure' && n.data.variant === 'wall'); const pick = walls.some((w) => w.selected) ? walls.filter((w) => w.selected) : walls; const on = !pick.every((w) => w.type === 'measure' && w.data.showLength); if (!s.setWallLengths(on)) alert('There are no walls on this page yet.'); else if (!pg.scale) alert('Wall lengths show once the page has a drawing scale (Design → Drawing Scale).'); }} title="Show or hide the real length beside the selected walls (or every wall on the page)" />
-          <Small icon="zone" label="Convert to Walls" onClick={() => { if (!s.convertToWalls()) alert('Select the rooms (zones) or rectangles to turn into walls first.'); }} title="Walls round the selected zones and rectangles (rectangles are replaced; zones stay as rooms), like Visio's Convert to Walls" />
+          <Small icon="dimension" label="Wall Lengths" onClick={() => { const pg = activePage(useDiagram.getState().projects[useDiagram.getState().currentId]); const walls = pg.nodes.filter((n) => n.type === 'measure' && n.data.variant === 'wall'); const pick = walls.some((w) => w.selected) ? walls.filter((w) => w.selected) : walls; const on = !pick.every((w) => w.type === 'measure' && w.data.showLength); if (!s.setWallLengths(on)) notify('There are no walls on this page yet.'); else if (!pg.scale) notify('Wall lengths show once the page has a drawing scale (Design → Drawing Scale).'); }} title="Show or hide the real length beside the selected walls (or every wall on the page)" />
+          <Small icon="zone" label="Convert to Walls" onClick={() => { if (!s.convertToWalls()) notify('Select the rooms (zones) or rectangles to turn into walls first.'); }} title="Walls round the selected zones and rectangles (rectangles are replaced; zones stay as rooms), like Visio's Convert to Walls" />
         </Column>
       </Group>
       <Group label="Tables">
@@ -1200,7 +1253,7 @@ function InsertTab() {
                     <div className="grid grid-cols-10 gap-0.5">
                       {g.chars.map((c) => (
                         <button key={c} className="h-6 rounded border border-gray-200 text-sm hover:border-blue-400 hover:bg-blue-50" title={`U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`}
-                          onClick={() => { if (!insertSymbol(c)) alert('Select a text box or drawing shape first.'); else close(); }}>{c}</button>
+                          onClick={() => { if (!insertSymbol(c)) notify('Select a text box or drawing shape first.'); else close(); }}>{c}</button>
                       ))}
                     </div>
                   </div>
@@ -1270,7 +1323,7 @@ async function saveTemplate() {
   if (!name) return;
   const description = (await askText('Description (optional)', '')) ?? '';
   st.saveAsTemplate(name, description.trim());
-  alert(`Saved. Choose "${name}" under File → New client.`);
+  notify(`Saved. Choose "${name}" under File → New client.`);
 }
 
 /** Fill ▾: transparency and gradient for the selected drawing shapes (Visio's Format Shape → Fill). */
@@ -1537,7 +1590,7 @@ export async function editAltText() {
   const st = useDiagram.getState();
   const pg = activePage(st.projects[st.currentId]);
   const sel = pg.nodes.filter((n) => n.selected && n.type !== 'backdrop');
-  if (!sel.length) return alert('Select the item(s) to describe first.');
+  if (!sel.length) return notify('Select the item(s) to describe first.');
   const first = sel[0].type !== 'backdrop' ? sel[0].data.alt ?? '' : '';
   const alt = await askText('Alt Text\nDescribe the item for someone who cannot see the drawing (screen readers, accessible exports). Leave empty to use its name. (Ctrl+Enter = OK)', first, { multiline: true });
   if (alt !== null) st.setAltOnSelection(alt);
@@ -1547,7 +1600,7 @@ export async function editScreenTip() {
   const st = useDiagram.getState();
   const pg = activePage(st.projects[st.currentId]);
   const sel = pg.nodes.filter((n) => n.selected && n.type !== 'backdrop');
-  if (!sel.length) return alert('Select the item(s) to add a ScreenTip to first.');
+  if (!sel.length) return notify('Select the item(s) to add a ScreenTip to first.');
   const first = sel[0].type !== 'backdrop' ? sel[0].data.tip ?? '' : '';
   const tip = await askText('ScreenTip\nShown when the pointer rests on the item. Leave empty to remove it. (Ctrl+Enter = OK)', first, { multiline: true });
   if (tip !== null) st.setTipOnSelection(tip);
@@ -1607,7 +1660,7 @@ function PainterButton({ disabled }: { disabled: boolean }) {
   const painter = usePainter();
   const start = (sticky: boolean) => {
     if (painter.on && !sticky) return setPainter(false);
-    if (!useDiagram.getState().copyFormat()) return alert('Select one item to copy its format from.');
+    if (!useDiagram.getState().copyFormat()) return notify('Select one item to copy its format from.');
     setPainter(true, sticky);
   };
   return (
@@ -2234,7 +2287,7 @@ function DataTab() {
         <Big
           icon="racks" label="Rack from Diagram"
           title="Mount this page's rack equipment (firewall, patch panels, switches, servers, UPS) in new racks, one per location, laid out like real ones; its cables show as patch cords"
-          onClick={() => void rackFromDiagram().then((msg) => { if (msg) alert(msg); })}
+          onClick={() => void rackFromDiagram().then((msg) => { if (msg) notify(msg); })}
         />
       </Group>
       <Group label="Reports">
@@ -2338,6 +2391,7 @@ function ViewTab() {
           <Check label="Quick info" checked={quick} onChange={(v) => setPref('quickInfo', v)} />
         </Column>
       </Group>
+      <InterfaceSize />
       <Group label="Task Panes">
         <Column>
           <Check label="Shapes" checked={shapes} onChange={(v) => setPref('shapesPane', v)} />
@@ -2346,6 +2400,30 @@ function ViewTab() {
         </Column>
       </Group>
     </>
+  );
+}
+
+/** View → Interface size: how large the ribbon, panes and text are (desktop app). Auto is smaller on laptops. */
+function InterfaceSize() {
+  const [ui, setUi] = useState<UiScale | null>(null);
+  useEffect(() => { void desktop()?.uiScale?.().then(setUi); }, []);
+  if (!ui) return null;
+  const pct = (f: number) => `${Math.round(f * 100)}%`;
+  const choose = async (v: string) => {
+    const setting = v === 'auto' ? 'auto' : Number(v);
+    const r = await desktop()?.setUiScale?.(setting);
+    if (r) setUi({ ...ui, ...r });
+  };
+  return (
+    <Group label="Interface">
+      <label className="flex flex-col items-start gap-1 px-1 text-[11px]" title="How large the ribbon, panes and text are drawn. Auto is smaller on laptop screens. The drawing's zoom is separate.">
+        Interface size
+        <select aria-label="Interface size" className="rounded border border-gray-300 bg-white px-1 py-0.5 text-[11px]" value={String(ui.setting)} onChange={(e) => void choose(e.target.value)}>
+          <option value="auto">Auto ({pct(ui.auto)})</option>
+          {ui.sizes.map((s) => <option key={s} value={String(s)}>{pct(s)}</option>)}
+        </select>
+      </label>
+    </Group>
   );
 }
 
@@ -2380,8 +2458,8 @@ function ShapeTab() {
                     <button key={op} className="block w-full px-3 py-1.5 text-left hover:bg-blue-50" onClick={() => {
                       close();
                       const r = s.shapeOperation(op);
-                      if (r === 0) alert('Select two or more drawing shapes (rectangles, ellipses, diamonds, arrows, freehand shapes).');
-                      else if (r === -1) alert('Nothing is left: the shapes do not overlap.');
+                      if (r === 0) notify('Select two or more drawing shapes (rectangles, ellipses, diamonds, arrows, freehand shapes).');
+                      else if (r === -1) notify('Nothing is left: the shapes do not overlap.');
                     }}>
                       <b className="font-medium">{label}</b><span className="block text-[10px] text-gray-500">{sub}</span>
                     </button>

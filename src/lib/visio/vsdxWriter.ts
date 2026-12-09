@@ -68,8 +68,9 @@ export type VShape = {
   text?: VText;
   /** Indexes into the page's layers. */
   layers?: number[];
-  /** A Visio container (RackDraw zone). */
+  /** A Visio container (RackDraw zone, HA group); `members`: keys of the shapes in it, which move with it. */
   container?: boolean;
+  members?: string[];
   /** Rotation about the centre in radians, counter-clockwise (Visio's Angle); boxes only. */
   angle?: number;
 } & (
@@ -229,6 +230,15 @@ function pageXml(page: VPage): PageOut {
     return { x: (a.x + z.x) / 2, y: H - (a.y + z.y) / 2, fx: `(${sh}BeginX+${sh}EndX)/2`, fy: `(${sh}BeginY+${sh}EndY)/2` };
   };
   const connects: string[] = [];
+  // Container membership, both ways: each container lists its members, each member its containers (as Visio saves it).
+  const inContainers = new Map<number, number[]>();
+  page.shapes.forEach((s, i) => {
+    if (!s.container) return;
+    for (const m of s.members ?? []) {
+      const mid = idOf.get(m);
+      if (mid) inContainers.set(mid, [...(inContainers.get(mid) ?? []), i + 1]);
+    }
+  });
   const shapes = page.shapes.map((s, i) => {
     const id = i + 1;
     // A shape connectors glue to keeps a plain universal name (Sheet.N), which the glue formulas refer to; its own
@@ -315,9 +325,14 @@ function pageXml(page: VPage): PageOut {
     const fy = lead ? ` F="${lead.fy}${off(py - lead.y)}"` : '';
     pin ||= cell('PinX', px, fx) + cell('PinY', py, fy) + cell('Width', box.w) + cell('Height', box.h) +
       cell('LocPinX', box.w / 2, ' F="Width*0.5"') + cell('LocPinY', box.h / 2, ' F="Height*0.5"') + cell('Angle', s.kind === 'line' ? 0 : s.angle ?? 0);
+    const mine = s.container ? (s.members ?? []).map((m) => idOf.get(m)).filter((x): x is number => !!x) : [];
+    const theirs = inContainers.get(id) ?? [];
+    const rel = (kind: number, ids: number[]) => cell('Relationships', 0, ` F="SUM(DEPENDSON(${kind},${ids.map((x) => `Sheet.${x}!SheetRef()`).join(',')}))"`);
+    if (mine.length) pin += rel(1, mine);
+    else if (theirs.length) pin += rel(4, theirs);
     const text = s.text?.text ? `<Text>${esc(s.text.text)}</Text>` : '';
     if (s.layers?.length) body += `<Section N="LayerMem"><Row IX="0">${cell('LayerMember', s.layers.join(';'))}</Row></Section>`;
-    if (s.container) body += `<Section N="User"><Row N="msvStructureType">${cell('Value', 'Container', ' U="STR"')}</Row><Row N="msvSDContainerMargin">${cell('Value', 0.125, ' U="IN"')}</Row></Section>`;
+    if (s.container) body += `<Section N="User"><Row N="msvStructureType">${cell('Value', 'Container', ' U="STR"')}</Row><Row N="msvSDContainerMargin">${cell('Value', 0.125, ' U="IN"')}</Row><Row N="msvSDContainerResize">${cell('Value', 1)}</Row></Section>`;
     return `<Shape ID="${id}"${name} Type="${s.kind === 'image' ? 'Foreign' : 'Shape'}" LineStyle="0" FillStyle="0" TextStyle="0">${pin}${body}${text}${foreign}</Shape>`;
   });
   return {

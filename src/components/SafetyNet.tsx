@@ -1,5 +1,6 @@
 'use client';
 
+import { ask, notify } from '@/components/MessageHost';
 import { Component, useState, type ReactNode } from 'react';
 import { backUpEverything } from '@/lib/backupFlow';
 import { downloadBlob, safeName } from '@/lib/export';
@@ -69,12 +70,12 @@ export function RecoveryScreen({ error }: { error: string }) {
               const msg = copy === 'unreadable'
                 ? 'Start with an empty workspace? The saved data stays untouched on this computer (RackDraw keeps the new workspace somewhere else).'
                 : copy === 'empty' ? 'Start with an empty workspace?' : 'Start with an empty workspace? The unreadable data is kept aside on this computer, and you have downloaded a copy.';
-              if (!confirm(msg)) return;
+              if (!await ask(msg, { ok: 'Start empty' })) return;
               try {
                 await setAsideSavedData();
                 location.reload();
               } catch (e) {
-                alert((e as Error).message);
+                notify((e as Error).message);
               }
             }}
           >

@@ -1,5 +1,6 @@
 'use client';
 
+import { ask } from '@/components/MessageHost';
 import { useEffect, useState } from 'react';
 import { useCurrentProject, useDiagram, type ProjectVersion } from '@/store/useDiagramStore';
 import { askText } from './PromptHost';
@@ -68,9 +69,9 @@ export function VersionsDialog() {
               <button className="rounded border border-gray-300 px-2 py-0.5 text-xs hover:bg-white" title="Open this version as a separate client, to compare or copy from"
                 onClick={() => { versionAsCopy(v.id); setOpen(false); }}>Open as copy</button>
               <button className="rounded border border-gray-300 px-2 py-0.5 text-xs hover:bg-white" title="Make this version the current drawing (the current one is saved as a version first)"
-                onClick={() => { if (confirm(`Restore "${v.name}" (${when(v.at)})?\nThe current drawing is saved as a version first, so you can go back.`)) { restoreVersion(v.id); setOpen(false); } }}>Restore</button>
+                onClick={async () => { if (await ask(`Restore "${v.name}" (${when(v.at)})?\nThe current drawing is saved as a version first, so you can go back.`)) { restoreVersion(v.id); setOpen(false); } }}>Restore</button>
               <button className="invisible rounded px-1 text-xs text-gray-400 hover:text-red-600 group-hover:visible" aria-label={`Delete ${v.name}`}
-                onClick={() => { if (confirm(`Delete the version "${v.name}"?`)) deleteVersion(v.id); }}>✕</button>
+                onClick={async () => { if (await ask(`Delete the version "${v.name}"?`)) deleteVersion(v.id); }}>✕</button>
             </li>
           ))}
         </ul>

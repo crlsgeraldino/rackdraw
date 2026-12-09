@@ -29,12 +29,13 @@ export function tempDir(name: string) {
 }
 
 /** Starts RackDraw. `dir` reuses an earlier run's folder (to test that data survives a restart). */
-export async function launch(opts: { dir?: string; args?: string[]; name?: string } = {}): Promise<App> {
+export async function launch(opts: { dir?: string; args?: string[]; name?: string; keepWelcome?: boolean; uiScale?: string } = {}): Promise<App> {
   const dir = opts.dir ?? tempDir(opts.name ?? 'run');
   const files = path.join(dir, 'files');
   const app = await electron.launch({
     args: [path.resolve('electron/main.cjs'), ...(opts.args ?? [])],
-    env: { ...process.env, RACKDRAW_DATA_DIR: path.join(dir, 'data') } as Record<string, string>,
+    // Interface size: "auto" is 100% whatever screen the tests run on (or what `uiScale` says).
+    env: { ...process.env, RACKDRAW_DATA_DIR: path.join(dir, 'data'), RACKDRAW_UI_SCALE: opts.uiScale ?? '1' } as Record<string, string>,
   });
   // Native dialogs can't be clicked by a test: Save goes to the files folder, questions get their default answer.
   await app.evaluate(({ dialog, session, shell }, folder) => {
@@ -49,13 +50,19 @@ export async function launch(opts: { dir?: string; args?: string[]; name?: strin
     session.defaultSession.on('will-download', (_e, item) => item.setSavePath(`${folder}\\${item.getFilename()}`));
   }, files);
   const page = await app.firstWindow();
+  // The same window whatever the screen (the app fits its window to small screens): tests that need another size set it.
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.unmaximize(); w.setSize(1440, 900); });
   // Printing opens the system print dialog: counted instead.
   await page.addInitScript(() => { (window as unknown as { __printed: number }).__printed = 0; window.print = () => { (window as unknown as { __printed: number }).__printed++; }; });
   await page.evaluate(() => { (window as unknown as { __printed: number }).__printed = 0; window.print = () => { (window as unknown as { __printed: number }).__printed++; }; });
   const errors: string[] = [];
   const messages: string[] = [];
   page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+  // RackDraw's own message boxes (MessageHost) answer themselves in tests and say what they showed in the console.
+  await page.addInitScript(() => { (window as unknown as { __rdAutoAnswer: boolean }).__rdAutoAnswer = true; });
+  await page.evaluate(() => { (window as unknown as { __rdAutoAnswer: boolean }).__rdAutoAnswer = true; });
   page.on('console', (m) => {
+    if (m.text().startsWith('[rd-message] ')) messages.push(m.text().slice('[rd-message] '.length));
     if (m.type() === 'error' && !/Download the React DevTools/.test(m.text())) errors.push(`console: ${m.text()}`);
   });
   // alert / confirm / prompt: accepted, so flows continue (tests that care answer them themselves first).
@@ -65,7 +72,7 @@ export async function launch(opts: { dir?: string; args?: string[]; name?: strin
     document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP blocked ${e.violatedDirective} ${e.blockedURI}`));
   });
   await expect(page.locator('header')).toBeVisible({ timeout: 30_000 });
-  await dismissWelcome(page);
+  if (!opts.keepWelcome) await dismissWelcome(page);
   return {
     app, page, dir, files, errors, messages,
     async close() {

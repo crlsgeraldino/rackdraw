@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { useReactFlow } from '@xyflow/react';
 import { useMemo, useRef, useState } from 'react';
 import { setPref } from '@/lib/prefs';
@@ -275,7 +276,7 @@ export function DeviceTable() {
     const head = [...(scope === 'all' ? ['Page'] : []), ...cols.map((c) => c.label)];
     const body = rows.map((r) => [...(scope === 'all' ? [r.pageName] : []), ...cols.map((c) => (c.key === 'status' ? DEVICE_STATUSES.find((x) => x.value === c.get(r))?.label ?? c.get(r) : c.get(r)))]);
     const tsv = [head, ...body].map((line) => line.map((v) => v.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\r\n');
-    void navigator.clipboard?.writeText(tsv).then(() => { setNote(`Copied ${rows.length} rows: paste them into Excel.`); setTimeout(() => setNote(''), 4000); }, () => alert('Could not use the clipboard.'));
+    void navigator.clipboard?.writeText(tsv).then(() => { setNote(`Copied ${rows.length} rows: paste them into Excel.`); setTimeout(() => setNote(''), 4000); }, () => notify('Could not use the clipboard.'));
   };
 
   const tabBtn = (t: 'devices' | 'cables' | 'ports', label: string) => (

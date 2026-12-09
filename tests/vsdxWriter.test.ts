@@ -70,3 +70,24 @@ test('cables are glued to their ports, and labels follow their device or cable, 
   const loose = xml.slice(xml.indexOf('Name="Loose"'));
   assert.doesNotMatch(loose.slice(0, loose.indexOf('</Shape>')), /BeginX/);
 });
+
+test('zones and HA groups are Visio containers that list their devices (and each device its containers), as Visio saves them', () => {
+  const dev = (key: string, x: number) => ({ kind: 'rect' as const, name: key, key, box: { x, y: 2, w: 1, h: 0.5 }, fill: '#FFFFFF' });
+  const f = unzipSync(writeVsdx({
+    media: {},
+    pages: [{ name: 'Network', width: 11, height: 8.5, shapes: [
+      { kind: 'rect', name: 'Server room', key: 'zone', container: true, members: ['a', 'b', 'gone'], box: { x: 0.5, y: 1, w: 6, h: 3 }, fill: null },
+      { kind: 'rect', name: 'HA pair', key: 'ha', container: true, members: ['a'], box: { x: 0.8, y: 1.8, w: 1.5, h: 1 }, fill: null },
+      { kind: 'rect', name: 'Server room heading', follow: 'zone', box: { x: 0.5, y: 1, w: 6, h: 0.3 }, fill: '#0EA5E9' },
+      dev('a', 1), dev('b', 3),
+    ] }],
+  }));
+  const xml = strFromU8(f['visio/pages/page1.xml']);
+  const shape = (name: string) => { const i = xml.indexOf(`Name="${name}"`); return xml.slice(i, xml.indexOf('</Shape>', i)); };
+  // A member that isn't on the page (left out of this view) is skipped.
+  assert.match(shape('Server room'), /<Cell N="Relationships" V="0" F="SUM\(DEPENDSON\(1,Sheet.4!SheetRef\(\),Sheet.5!SheetRef\(\)\)\)"\/>/);
+  assert.match(shape('Server room'), /<Row N="msvStructureType"><Cell N="Value" V="Container" U="STR"\/><\/Row>.*<Row N="msvSDContainerResize"><Cell N="Value" V="1"\/><\/Row>/);
+  assert.match(shape('a'), /F="SUM\(DEPENDSON\(4,Sheet.1!SheetRef\(\),Sheet.2!SheetRef\(\)\)\)"/);
+  assert.match(shape('b'), /F="SUM\(DEPENDSON\(4,Sheet.1!SheetRef\(\)\)\)"/);
+  assert.match(shape('Server room heading'), /<Cell N="PinX" V="3.5" F="Sheet.1!PinX\+0"\/>/);
+});

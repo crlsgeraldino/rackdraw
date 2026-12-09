@@ -1,5 +1,6 @@
 'use client';
 
+import { ask } from '@/components/MessageHost';
 import { useRef } from 'react';
 import { STENCIL_CATEGORIES, type FieldDef, type FieldType } from '@/lib/types';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -33,8 +34,8 @@ export function DefineShapeDataDialog({ onClose }: { onClose: () => void }) {
   const renaming = useRef<{ id: string; from: string } | null>(null);
   const change = (id: string, patch: Partial<FieldDef>) => setDefs(defs.map((d) => (d.id === id ? { ...d, ...patch } : d)));
   const add = (d: Omit<FieldDef, 'id'>) => setDefs([...defs, { ...d, id: `f-${uid()}` }]);
-  const remove = (d: FieldDef) => {
-    if (confirm(`Remove the field "${d.label}"? Values already typed on devices stay as their own fields.`)) setDefs(defs.filter((x) => x.id !== d.id));
+  const remove = async (d: FieldDef) => {
+    if (await ask(`Remove the field "${d.label}"? Values already typed on devices stay as their own fields.`)) setDefs(defs.filter((x) => x.id !== d.id));
   };
   const move = (i: number, dir: -1 | 1) => {
     const j = i + dir;

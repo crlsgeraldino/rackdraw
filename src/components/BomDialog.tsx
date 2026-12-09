@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { useMemo, useRef, useState } from 'react';
 import { billOfMaterials, ON_SITE_SECTION, onSiteQty, type BomRow, type OnSite } from '@/lib/bom';
 import { writeDocx } from '@/lib/docx';
@@ -81,7 +82,7 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
     try {
       await navigator.clipboard.writeText([header, ...rows].map((r) => r.map((c) => String(c ?? '').replace(/[\t\n]+/g, ' ')).join('\t')).join('\n'));
     } catch {
-      alert('Copying was blocked by the system. Click inside RackDraw and press Copy again, or use CSV / Excel.');
+      notify('Copying was blocked by the system. Click inside RackDraw and press Copy again, or use CSV / Excel.');
       return;
     }
     setCopied(true);
@@ -137,9 +138,9 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
       const clean = Object.fromEntries(Object.entries(prices).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) as Record<string, number>;
       if (!Object.keys(clean).length) throw new Error('No prices found in that file.');
       setPref('priceBook', { ...book, ...clean });
-      alert(`Imported ${Object.keys(clean).length} prices.`);
+      notify(`Imported ${Object.keys(clean).length} prices.`);
     } catch (e) {
-      alert(`Couldn't read the price book: ${(e as Error).message}`);
+      notify(`Couldn't read the price book: ${(e as Error).message}`);
     }
   };
 

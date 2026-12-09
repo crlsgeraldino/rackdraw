@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
 import { GROUP_LABEL, NO_SITE, SITE_TABLE, siteSummaries, siteTableRows, type EquipmentGroup } from '@/lib/sites';
@@ -36,7 +37,7 @@ export function SitesDialog({ onClose }: { onClose: () => void }) {
       await navigator.clipboard.writeText(table().map((r) => r.join('\t')).join('\n'));
       setMsg('Copied: paste it into Excel.');
     } catch {
-      alert('The clipboard is blocked here. Use CSV instead.');
+      notify('The clipboard is blocked here. Use CSV instead.');
     }
   };
 

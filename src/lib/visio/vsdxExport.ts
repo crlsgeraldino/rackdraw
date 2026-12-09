@@ -201,13 +201,21 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
             const zt = n.data.showArea && pg.scale ? `${n.data.title} · ${realArea(b.w, b.h, pg.scale)}` : n.data.title;
             const zb = ibox(b);
             const head = zs === 'header' || zs === 'band';
+            // The devices drawn inside the zone are its members (they move with it in Visio; it grows round them).
+            const inside = pg.nodes.filter((m) => {
+              if (m.type !== 'device') return false;
+              const mb = box(m.id);
+              if (!mb) return false;
+              const cx = mb.x + mb.w / 2, cy = mb.y + mb.h / 2;
+              return cx > b.x && cx < b.x + b.w && cy > b.y && cy < b.y + b.h;
+            }).map((m) => m.id);
             zones.push({
-              kind: 'rect', name: n.data.title, container: true, box: zb, line: n.data.color, dashed: zs === 'dashed', lineWeightPt: 1.5, fill: n.data.color, fillTransparency: zs === 'filled' ? 0.8 : 0.93, rounding: head ? inch(4) : inch(8),
+              kind: 'rect', name: n.data.title, key: `zone:${n.id}`, container: true, members: inside, box: zb, line: n.data.color, dashed: zs === 'dashed', lineWeightPt: 1.5, fill: n.data.color, fillTransparency: zs === 'filled' ? 0.8 : 0.93, rounding: head ? inch(4) : inch(8),
               text: head ? undefined : { text: zt.toUpperCase(), color: n.data.color, ...vLook(n.data, 7, true), align: 'left', valign: 'top' },
             });
             // Heading band (top) or side band (left), with the title in white.
-            if (zs === 'header') zones.push({ kind: 'rect', name: `${n.data.title} heading`, box: { x: zb.x, y: zb.y, w: zb.w, h: inch(22) }, fill: n.data.color, line: null, text: { text: zt.toUpperCase(), color: '#FFFFFF', ...vLook(n.data, 7, true), align: 'left', valign: 'middle' } });
-            if (zs === 'band') zones.push({ kind: 'rect', name: `${n.data.title} heading`, box: { x: zb.x, y: zb.y, w: inch(28), h: zb.h }, fill: n.data.color, line: null, text: { text: zt.toUpperCase(), color: '#FFFFFF', ...vLook(n.data, 7, true), dir: 'up' } });
+            if (zs === 'header') zones.push({ kind: 'rect', name: `${n.data.title} heading`, follow: `zone:${n.id}`, box: { x: zb.x, y: zb.y, w: zb.w, h: inch(22) }, fill: n.data.color, line: null, text: { text: zt.toUpperCase(), color: '#FFFFFF', ...vLook(n.data, 7, true), align: 'left', valign: 'middle' } });
+            if (zs === 'band') zones.push({ kind: 'rect', name: `${n.data.title} heading`, follow: `zone:${n.id}`, box: { x: zb.x, y: zb.y, w: inch(28), h: zb.h }, fill: n.data.color, line: null, text: { text: zt.toUpperCase(), color: '#FFFFFF', ...vLook(n.data, 7, true), dir: 'up' } });
           }
           break;
         case 'note':
@@ -575,21 +583,27 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       const [gx, gy, gw, gh] = ['x', 'y', 'w', 'h'].map((k) => Number(g.dataset[k]));
       if (![gx, gy, gw, gh].every(Number.isFinite)) continue;
       const label = g.dataset.ncGroup ?? '';
-      zones.push({ kind: 'rect', name: label, box: ibox({ x: gx, y: gy, w: gw, h: gh }), fill: null, line: '#475569', lineWeightPt: 1.1, dashed: true, rounding: Math.min(0.27, inch(gh) / 2) });
-      texts.push({ kind: 'rect', name: `${label} label`, box: { x: X(gx) + 0.15, y: Y(gy) - 0.085, w: label.length * 0.065 + 0.14, h: 0.17 }, fill: '#FFFFFF', line: '#475569', lineWeightPt: 0.75, rounding: 0.08,
+      // A container round its devices: they move together in Visio. RackDraw redraws it from the page on opening.
+      const key = `group:${gx},${gy}`;
+      zones.push({ kind: 'rect', name: label, key, container: true, members: (g.dataset.members ?? '').split(' ').filter(Boolean), data: [[RD_SHAPE, 'redundancy']],
+        box: ibox({ x: gx, y: gy, w: gw, h: gh }), fill: null, line: '#475569', lineWeightPt: 1.1, dashed: true, rounding: Math.min(0.27, inch(gh) / 2) });
+      texts.push({ kind: 'rect', name: `${label} label`, follow: key, data: [[RD_SHAPE, 'redundancy']], box: { x: X(gx) + 0.15, y: Y(gy) - 0.085, w: label.length * 0.065 + 0.14, h: 0.17 }, fill: '#FFFFFF', line: '#475569', lineWeightPt: 0.75, rounding: 0.08,
         text: { text: label, sizePt: 7, bold: true, color: '#475569' } });
     }
     for (const r of document.querySelectorAll<SVGGElement>('.nc-redundancy [data-nc-ring]')) {
       const [cx, cy, rx, ry, ang] = ['cx', 'cy', 'rx', 'ry', 'angle'].map((k) => Number(r.dataset[k]));
       if (![cx, cy, rx, ry, ang].every(Number.isFinite)) continue;
       const label = r.dataset.ncRing ?? '';
-      front.push({ kind: 'ellipse', name: label, box: { x: X(cx - rx), y: Y(cy - ry), w: inch(2 * rx), h: inch(2 * ry) }, angle: (-ang * Math.PI) / 180, fill: null, line: '#111827', lineWeightPt: 1.2 });
+      // The oval (and its label) keeps its place on the bundle's first cable when devices move in Visio.
+      const first = (r.dataset.edges ?? '').split(' ').filter(Boolean)[0];
+      const on = first ? { key: `cable:${first}`, at: 'mid' as const } : undefined;
+      front.push({ kind: 'ellipse', name: label, follow: on, data: [[RD_SHAPE, 'redundancy']], box: { x: X(cx - rx), y: Y(cy - ry), w: inch(2 * rx), h: inch(2 * ry) }, angle: (-ang * Math.PI) / 180, fill: null, line: '#111827', lineWeightPt: 1.2 });
       const t = r.querySelector('text');
       const tx = Number(t?.getAttribute('x')), ty = Number(t?.getAttribute('y'));
       if (Number.isFinite(tx) && Number.isFinite(ty)) {
         const w = label.length * 0.062 + 0.1;
         const mid = t?.getAttribute('text-anchor') === 'middle';
-        texts.push({ kind: 'rect', name: `${label} label`, box: { x: X(tx) - (mid ? w / 2 : 0.02), y: Y(ty) - 0.12, w, h: 0.15 }, fill: null, line: null, text: { text: label, sizePt: 7, bold: true, color: '#111827', align: mid ? 'center' : 'left', margin: 0.01 } });
+        texts.push({ kind: 'rect', name: `${label} label`, follow: on, data: [[RD_SHAPE, 'redundancy']], box: { x: X(tx) - (mid ? w / 2 : 0.02), y: Y(ty) - 0.12, w, h: 0.15 }, fill: null, line: null, text: { text: label, sizePt: 7, bold: true, color: '#111827', align: mid ? 'center' : 'left', margin: 0.01 } });
       }
     }
 
