@@ -17,7 +17,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
   { title: 'Tools', keys: [['Ctrl+1', 'Pointer'], ['Ctrl+2', 'Add a text box'], ['Ctrl+3', 'Connector'], ['Ctrl+4', 'Pencil'], ['Ctrl+6', 'Line'], ['Ctrl+8', 'Rectangle'], ['Ctrl+9', 'Ellipse'], ['Esc', 'Back to the pointer']] },
   { title: 'Edit', keys: [['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / X / V', 'Copy / Cut / Paste'], ['Ctrl+Shift+C / V', 'Copy / paste formatting'], ['Ctrl+D', 'Duplicate'], ['Del', 'Delete'], ['F2', 'Edit the text of the selected item'], ['Ctrl+A', 'Select all'], ['Ctrl+F / Ctrl+H', 'Find / Replace']] },
   { title: 'Arrange', keys: [['Arrow keys', 'Nudge one grid step'], ['Shift+Arrow', 'Nudge one pixel'], ['Ctrl+G / Ctrl+Shift+G', 'Group / Ungroup'], ['Ctrl+Shift+F', 'Bring to front'], ['Ctrl+Shift+B', 'Send to back'], ['Shift while dragging', 'Straight lines, square boxes']] },
-  { title: 'View', keys: [['Ctrl+Shift+W', 'Fit the page'], ['Ctrl+scroll', 'Zoom'], ['Ctrl+Page Down / Up', 'Next / previous page'], ['F5', 'Full Screen (arrows change page, Esc ends)'], ['Ctrl+F1', 'Collapse the ribbon'], ['F1', 'Help']] },
+  { title: 'View', keys: [['Ctrl+Shift+W', 'Fit the page'], ['Ctrl+scroll', 'Zoom'], ['Ctrl+Page Down / Up', 'Next / previous page'], ['F5', 'Full Screen (arrows change page, Esc ends)'], ['Ctrl+F1', 'Collapse the ribbon'], ['Alt+Q or Ctrl+K', 'Search commands: type what you want to do'], ['F1', 'Help']] },
 ];
 
 const P = ({ children }: { children: ReactNode }) => <p className="mb-2 text-sm leading-relaxed text-gray-700">{children}</p>;

@@ -16,6 +16,7 @@ export const RELEASES: ReleaseNotes[] = [
     items: [
       'A first start shows a welcome with three ways to begin (a client from a template, open a file, draw from scratch) instead of release notes.',
       'Fits laptops: View → Interface size makes the ribbon, panes and text smaller or larger. Auto (the default) draws them at 80-90% on laptop screens, where 100% left little room for the drawing; the window also opens no larger than the screen.',
+      'Search commands (Alt+Q or Ctrl+K, the box in the title bar): type what you want to do ("vlan", "word report", "pan zoom") and press Enter. It finds every ribbon and File command by its name or tooltip, goes to its tab and lights it up so you learn where it lives.',
       'Messages and questions are RackDraw’s own boxes instead of plain Windows pop-ups, with buttons that say what they do ("Delete", "Restore", "Open as another client"). Deleting is a red button, and Enter picks Cancel for those.',
       'Pages open with the whole drawing in view and never zoomed past 100%: a new template client no longer opens at 400% on the Internet cloud, and dropping the first device no longer zooms in on it.',
       'Cleaner canvas: Pan & Zoom is off for new installs (View → Pan & Zoom) and smaller when on and the library watermark is gone.',

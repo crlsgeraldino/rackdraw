@@ -2,6 +2,8 @@
 
 import { ask, notify } from '@/components/MessageHost';
 import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
+import { CommandSearch } from './CommandSearch';
+import { controlsIn, findControl, type Command } from './commands';
 import { useReactFlow } from '@xyflow/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_DISPLAY } from '@/lib/display';
@@ -388,6 +390,7 @@ export function Ribbon() {
     window.addEventListener(OPEN_FILE_EVENT, open);
     return () => { window.removeEventListener(NEW_CLIENT_EVENT, create); window.removeEventListener(OPEN_FILE_EVENT, open); };
   }, []);
+  const [searching, setSearching] = useState(false);
   const page = useCurrentPage();
   const hasSelection = view === 'diagram' && (page.nodes.some((n) => n.selected && n.type !== 'backdrop') || page.edges.some((e) => e.selected));
   const active: Tab = tab === 'shape' && !hasSelection ? 'home' : tab;
@@ -438,6 +441,40 @@ export function Ribbon() {
     return () => { ro.disconnect(); mo.disconnect(); };
   }, [active, showBody]);
 
+  // Search commands: every tab (and the File page), rendered out of sight while the search box is open.
+  const searchable = (
+    <>
+      {TABS.map((t) => { const View = TAB_VIEWS[t.id]; return <div key={t.id} data-cmd-where={t.id} data-cmd-tab={t.label}><View /></div>; })}
+      {hasSelection && <div data-cmd-where="shape" data-cmd-tab="Shape"><ShapeTab /></div>}
+      <div data-cmd-where="file" data-cmd-tab="File">
+        <FileView onClose={() => {}} onNew={() => {}} onOpen={() => {}} onSave={() => {}} onPrint={() => {}} onExport={() => {}} />
+      </div>
+    </>
+  );
+  // Run a command found by the search: go to its tab, show where it is, then use it.
+  const runCommand = (c: Command) => {
+    const where = (): ParentNode | null => c.where === 'file'
+      ? [...document.querySelectorAll<HTMLElement>('[role=dialog][aria-label="File"]')].find((d) => !d.closest('[hidden]')) ?? null
+      : bodyRef.current;
+    if (c.where === 'file') setFile(true);
+    else { setTab(c.where as Tab); if (collapsed) setPeek(true); }
+    let tries = 0;
+    const step = () => {
+      const root = where();
+      const ctl = root ? findControl(controlsIn(root), c) : undefined;
+      if (!ctl) { if (tries++ < 20) requestAnimationFrame(step); return; }
+      const shown = (ctl.kind === 'check' ? ctl.el.closest('label') : ctl.el) as HTMLElement;
+      shown.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      shown.classList.add('nc-cmd-flash');
+      setTimeout(() => shown.classList.remove('nc-cmd-flash'), 1600);
+      if (ctl.kind === 'select') {
+        ctl.el.focus();
+        try { (ctl.el as HTMLSelectElement).showPicker?.(); } catch { /* not allowed here: focused is enough */ }
+      } else ctl.el.click();
+    };
+    requestAnimationFrame(step);
+  };
+
   return (
     <header className="relative z-40 shrink-0 select-none border-b border-slate-200 bg-white" onMouseLeave={() => collapsed && setPeek(false)}>
       {/* Title bar with the Quick Access Toolbar */}
@@ -462,6 +499,7 @@ export function Ribbon() {
           <FileName />
         </div>
         {doc.busy && <span className="text-xs text-white/80">Working…</span>}
+        <CommandSearch open={searching} setOpen={setSearching} hidden={searchable} run={runCommand} />
       </div>
 
       {/* Tab row */}
@@ -724,7 +762,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
     </button>
   );
   const exp = (icon: string, title: string, sub: string, kind: 'pdf' | 'png' | 'svg' | 'csv' | 'vsdx' | 'docx' | 'pptx' | 'selPng' | 'selSvg' | 'web' | 'proposal') => (
-    <button key={kind} className="flex items-start gap-3 rounded border border-gray-200 p-3 text-left hover:border-blue-400 hover:bg-blue-50" onClick={() => onExport(kind)}>
+    <button key={kind} aria-label={title} title={sub} className="flex items-start gap-3 rounded border border-gray-200 p-3 text-left hover:border-blue-400 hover:bg-blue-50" onClick={() => onExport(kind)}>
       <Icon name={icon} size={28} className="shrink-0 text-gray-700" />
       <span><span className="block text-sm font-medium text-gray-900">{title}</span><span className="text-xs text-gray-500">{sub}</span></span>
     </button>
@@ -792,6 +830,11 @@ Nothing here is replaced: clients you already have stay as they are, and a clien
     </div>
   );
 }
+
+/** Each ribbon tab's contents (also rendered out of sight for the command search). */
+const TAB_VIEWS: Record<Tab, () => React.ReactElement> = {
+  home: HomeTab, insert: InsertTab, design: DesignTab, data: DataTab, review: ReviewTab, view: ViewTab, shape: ShapeTab,
+};
 
 /* ------------------------------------------------------------------ */
 /* Tabs                                                                */
