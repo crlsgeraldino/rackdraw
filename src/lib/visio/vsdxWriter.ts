@@ -50,8 +50,18 @@ export interface VText {
   margin?: number;
 }
 
+/** One end of a connector glued to a shape (by its `key`): to connection point `port` (index), else to the shape. */
+export interface VGlue { key: string; port?: number }
+
 export type VShape = {
   name?: string;
+  /** For gluing connectors to this shape (VShape `glue`), and for shapes that `follow` it. */
+  key?: string;
+  /**
+   * A box that moves with another shape in Visio: a device (its label, info box, tag), or a glued connector's begin,
+   * end or the middle between them (port names, cable label).
+   */
+  follow?: string | { key: string; at: 'begin' | 'end' | 'mid' };
   data?: [string, string][];
   /** Hyperlinks: a web address, or a page of this drawing (subAddress = page name). */
   links?: { label?: string; address?: string; subAddress?: string }[];
@@ -64,12 +74,13 @@ export type VShape = {
   angle?: number;
 } & (
   /** `ports`: connection points (cables glue here in Visio), inches from the picture's top-left. */
-  | { kind: 'image'; box: VBox; media: string; ports?: { x: number; y: number; name: string }[]; border?: { color: string; weightPt: number; pattern?: VStyle['pattern'] } }
+  | { kind: 'image'; box: VBox; media: string; ports?: { x: number; y: number; name: string; side?: 'top' | 'bottom' | 'left' | 'right' }[]; border?: { color: string; weightPt: number; pattern?: VStyle['pattern'] } }
   | ({ kind: 'rect' | 'ellipse'; box: VBox } & VStyle)
   /** Polygon with points as fractions (0–1) of the box, y down. */
   | ({ kind: 'polygon'; box: VBox; points: VPt[] } & VStyle)
   /** Open polyline in page inches (y down). */
-  | ({ kind: 'line'; points: VPt[]; arrowStart?: boolean; arrowEnd?: boolean } & VStyle)
+  /** `glue`: a connector, its ends glued to shapes so it follows them when they move in Visio. */
+  | ({ kind: 'line'; points: VPt[]; arrowStart?: boolean; arrowEnd?: boolean; glue?: { begin?: VGlue; end?: VGlue } } & VStyle)
 );
 
 export interface VPage {
@@ -186,6 +197,10 @@ function closedGeometry(pts: VPt[], noFill: boolean) {
 
 interface PageOut { xml: string; rels: { id: string; target: string }[] }
 
+/** A connection point's direction, pointing into the device from the side it is on (Visio's convention), so Visio routes the cable out that side. */
+const DIR_X: Record<string, number> = { left: 1, right: -1 };
+const DIR_Y: Record<string, number> = { top: -1, bottom: 1 };
+
 function pageXml(page: VPage): PageOut {
   const H = page.height;
   const rels: { id: string; target: string }[] = [];
@@ -196,19 +211,70 @@ function pageXml(page: VPage): PageOut {
     rels.push({ id, target: `../media/${media}` });
     return id;
   };
+  // Shape ids by key, for glue; and the Connect rows gluing connector ends.
+  const idOf = new Map(page.shapes.map((s, i) => [s.key, i + 1] as const).filter(([k]) => k));
+  // Where a follower's offset is measured from (page inches, y up), and the formula for that point.
+  const anchor = (f: NonNullable<VShape['follow']>): { x: number; y: number; fx: string; fy: string } | undefined => {
+    const key = typeof f === 'string' ? f : f.key;
+    const at = typeof f === 'string' ? 'pin' : f.at;
+    const i = page.shapes.findIndex((s) => s.key === key);
+    const s = page.shapes[i];
+    if (!s) return undefined;
+    const sh = `Sheet.${i + 1}!`;
+    if (s.kind !== 'line') return at === 'pin' ? { x: s.box.x + s.box.w / 2, y: H - (s.box.y + s.box.h / 2), fx: `${sh}PinX`, fy: `${sh}PinY` } : undefined;
+    if (at === 'pin' || !s.glue || !s.points.length) return undefined;
+    const a = s.points[0], z = s.points[s.points.length - 1];
+    if (at === 'begin') return { x: a.x, y: H - a.y, fx: `${sh}BeginX`, fy: `${sh}BeginY` };
+    if (at === 'end') return { x: z.x, y: H - z.y, fx: `${sh}EndX`, fy: `${sh}EndY` };
+    return { x: (a.x + z.x) / 2, y: H - (a.y + z.y) / 2, fx: `(${sh}BeginX+${sh}EndX)/2`, fy: `(${sh}BeginY+${sh}EndY)/2` };
+  };
+  const connects: string[] = [];
   const shapes = page.shapes.map((s, i) => {
     const id = i + 1;
-    const name = s.name ? ` NameU="${esc(s.name)}" Name="${esc(s.name)}"` : '';
+    // A shape connectors glue to keeps a plain universal name (Sheet.N), which the glue formulas refer to; its own
+    // name is what Visio shows.
+    const name = s.key && idOf.has(s.key) ? ` NameU="Sheet.${id}"${s.name ? ` Name="${esc(s.name)}"` : ''}` : s.name ? ` NameU="${esc(s.name)}" Name="${esc(s.name)}"` : '';
     let box: VBox;
     let body = '';
     let foreign = '';
+    let pin = '';
     if (s.kind === 'line') {
       const pts = s.points.length ? s.points : [{ x: 0, y: 0 }];
       const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
       const x0 = Math.min(...xs), y0 = Math.min(...ys);
       box = { x: x0, y: y0, w: Math.max(Math.max(...xs) - x0, 0.0001), h: Math.max(Math.max(...ys) - y0, 0.0001) };
-      const rows = s.points.map((p, k) => `<Row T="${k ? 'LineTo' : 'MoveTo'}" IX="${k + 1}">${cell('X', p.x - box.x)}${cell('Y', box.y + box.h - p.y)}</Row>`);
-      body = styleCells({ ...s, fill: null }) +
+      let rows = s.points.map((p, k) => `<Row T="${k ? 'LineTo' : 'MoveTo'}" IX="${k + 1}">${cell('X', p.x - box.x)}${cell('Y', box.y + box.h - p.y)}</Row>`);
+      // A glued connector: a 1D shape (Begin / End) routed by Visio (right-angle, like the drawing) once a glued shape
+      // moves; until then it keeps the drawn path. Each glued end is a Connect row (connection point or whole shape).
+      const glued = s.glue && [s.glue.begin, s.glue.end].some((g) => g && idOf.has(g.key));
+      let oneD = '';
+      if (glued) {
+        const a = pts[0], z = pts[pts.length - 1];
+        // As Visio's own connectors: the shape runs from Begin to End (Width and Height signed, no Angle) and its
+        // geometry is measured from the Begin point.
+        const w = z.x - a.x, h = a.y - z.y;
+        pin = cell('PinX', (a.x + z.x) / 2) + cell('PinY', H - (a.y + z.y) / 2) + cell('Width', w) + cell('Height', h) +
+          cell('LocPinX', w / 2, ' F="Width*0.5"') + cell('LocPinY', h / 2, ' F="Height*0.5"') + cell('Angle', 0);
+        rows = s.points.map((p, k) => `<Row T="${k ? 'LineTo' : 'MoveTo'}" IX="${k + 1}">${cell('X', p.x - a.x)}${cell('Y', a.y - p.y)}</Row>`);
+        // Glue is the Begin / End formulas: the point follows the connection point (or the shape's centre).
+        const at = (g?: VGlue) => {
+          const to = g && idOf.get(g.key);
+          if (!to) return null;
+          const [x, y] = g.port !== undefined ? [`Connections.X${g.port + 1}`, `Connections.Y${g.port + 1}`] : ['PinX', 'PinY'];
+          return ` F="PAR(PNT(Sheet.${to}!${x},Sheet.${to}!${y}))"`;
+        };
+        const fb = at(s.glue!.begin) ?? '', fe = at(s.glue!.end) ?? '';
+        oneD = cell('BeginX', a.x, fb) + cell('BeginY', H - a.y, fb) + cell('EndX', z.x, fe) + cell('EndY', H - z.y, fe) +
+          cell('ObjType', 2) + cell('ShapeRouteStyle', 1) + cell('ConLineRouteExt', 1) + cell('ConFixedCode', 0) + cell('GlueType', 0);
+        for (const [g, from, part] of [[s.glue!.begin, 'BeginX', 9], [s.glue!.end, 'EndX', 12]] as const) {
+          const to = g && idOf.get(g.key);
+          if (!to) continue;
+          connects.push(g.port !== undefined
+            ? `<Connect FromSheet="${id}" FromCell="${from}" FromPart="${part}" ToSheet="${to}" ToCell="Connections.X${g.port + 1}" ToPart="${100 + g.port}"/>`
+            : `<Connect FromSheet="${id}" FromCell="${from}" FromPart="${part}" ToSheet="${to}" ToCell="PinX" ToPart="3"/>`);
+        }
+      }
+      body = oneD + styleCells({ ...s, fill: null }) +
         (s.arrowStart ? cell('BeginArrow', 13) + cell('BeginArrowSize', 1) : '') +
         (s.arrowEnd ? cell('EndArrow', 13) + cell('EndArrowSize', 1) : '') + dataXml(s.data) + linksXml(s.links) +
         `<Section N="Geometry" IX="0">${cell('NoFill', 1)}${cell('NoLine', 0)}${cell('NoShow', 0)}${rows.join('')}</Section>`;
@@ -217,7 +283,7 @@ function pageXml(page: VPage): PageOut {
       if (s.kind === 'image') {
         const used = new Set<string>();
         const conns = s.ports?.length
-          ? `<Section N="Connection">${s.ports.map((p, k) => `<Row N="${rowName(p.name, used)}" IX="${k}">${cell('X', p.x)}${cell('Y', box.h - p.y)}${cell('DirX', 0)}${cell('DirY', 0)}${cell('Type', 0)}</Row>`).join('')}</Section>`
+          ? `<Section N="Connection">${s.ports.map((p, k) => `<Row N="${rowName(p.name, used)}" IX="${k}">${cell('X', p.x)}${cell('Y', box.h - p.y)}${cell('DirX', DIR_X[p.side ?? ''] ?? 0)}${cell('DirY', DIR_Y[p.side ?? ''] ?? 0)}${cell('Type', 0)}</Row>`).join('')}</Section>`
           : '';
         // A device outline (RackDraw's Line / Weight) is the picture shape's own line.
         const bl = s.border ? hex(s.border.color) : null;
@@ -241,7 +307,13 @@ function pageXml(page: VPage): PageOut {
         body = styleCells(s) + textXml(s.text, box) + dataXml(s.data) + linksXml(s.links) + geo;
       }
     }
-    const pin = cell('PinX', box.x + box.w / 2) + cell('PinY', H - (box.y + box.h / 2)) + cell('Width', box.w) + cell('Height', box.h) +
+    // A follower's pin is a formula: its offset from the shape it follows.
+    const px = box.x + box.w / 2, py = H - (box.y + box.h / 2);
+    const lead = s.follow && s.kind !== 'line' ? anchor(s.follow) : undefined;
+    const off = (v: number) => `${v < 0 ? '-' : '+'}${n(Math.abs(v))}`;
+    const fx = lead ? ` F="${lead.fx}${off(px - lead.x)}"` : '';
+    const fy = lead ? ` F="${lead.fy}${off(py - lead.y)}"` : '';
+    pin ||= cell('PinX', px, fx) + cell('PinY', py, fy) + cell('Width', box.w) + cell('Height', box.h) +
       cell('LocPinX', box.w / 2, ' F="Width*0.5"') + cell('LocPinY', box.h / 2, ' F="Height*0.5"') + cell('Angle', s.kind === 'line' ? 0 : s.angle ?? 0);
     const text = s.text?.text ? `<Text>${esc(s.text.text)}</Text>` : '';
     if (s.layers?.length) body += `<Section N="LayerMem"><Row IX="0">${cell('LayerMember', s.layers.join(';'))}</Row></Section>`;
@@ -249,7 +321,7 @@ function pageXml(page: VPage): PageOut {
     return `<Shape ID="${id}"${name} Type="${s.kind === 'image' ? 'Foreign' : 'Shape'}" LineStyle="0" FillStyle="0" TextStyle="0">${pin}${body}${text}${foreign}</Shape>`;
   });
   return {
-    xml: `${XML}<PageContents xmlns="${NS}" xmlns:r="${R}" xml:space="preserve"><Shapes>${shapes.join('')}</Shapes></PageContents>`,
+    xml: `${XML}<PageContents xmlns="${NS}" xmlns:r="${R}" xml:space="preserve"><Shapes>${shapes.join('')}</Shapes>${connects.length ? `<Connects>${connects.join('')}</Connects>` : ''}</PageContents>`,
     rels,
   };
 }
