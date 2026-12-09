@@ -167,6 +167,8 @@ export interface ItemComment {
 
 export interface DeviceData extends Record<string, unknown>, NodeExtras, TextLook {
   stencilId: string;
+  /** Site photos (lib/photos.ts): the label, the serial plate, how it is cabled. */
+  photos?: import('./photos').Photo[];
   name: string;
   model?: string;
   ip?: string;
@@ -672,6 +674,8 @@ export interface Rack {
   units: number;
   location?: string;
   notes?: string;
+  /** Site photos of the rack (lib/photos.ts). */
+  photos?: import('./photos').Photo[];
   /** Power cords between the rack's equipment and its PDUs / UPSes (drawn on its back). */
   power?: PowerCord[];
   /** The rack's power circuit: volts, amps, and whether it has A + B feeds (each must carry the whole load). */

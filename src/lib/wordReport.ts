@@ -1,7 +1,10 @@
 'use client';
 
+import { getStencil } from '@/store/useDiagramStore';
+import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
+import { photoForReport, photoSubjects } from './photos';
 import { writeDocx, type DocBlock } from './docx';
-import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackPowerRows, rackRows, recentChangeRows, renderRack, siteRowsForReport, type PageRenderer } from './export';
+import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, renderRack, siteRowsForReport, type PageRenderer } from './export';
 import { pageAlt, rackAlt } from './altText';
 import type { Project } from './types';
 
@@ -11,7 +14,7 @@ import type { Project } from './types';
  */
 
 // Picture area in inches on a Letter page with margins and a heading: landscape for pages, portrait for racks.
-const LAND = { w: 9.6, h: 6.2 }, PORT = { w: 7.1, h: 8.7 };
+const LAND = { w: 9.6, h: 6.2 }, PORT = { w: 7.1, h: 8.7 }, PHOTO = { w: 6.5, h: 4.2 };
 
 function dataUrlBytes(url: string): Uint8Array {
   const b64 = url.slice(url.indexOf(',') + 1);
@@ -57,6 +60,19 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
     blocks.push(i === 0 ? { kind: 'section', landscape: false } : { kind: 'pageBreak' }, { kind: 'h1', text: `Rack: ${[rack.name, rack.location].filter(Boolean).join(' – ')}` });
     add(img.url, img.width, img.height, PORT, rackAlt(p, rack));
   }
+  // Site photos of devices and racks, each with its caption (as JPEG: Word can't show WebP).
+  for (const s of photoSubjects(p)) {
+    blocks.push({ kind: 'pageBreak' }, { kind: 'h1', text: `Photos: ${s.title}` });
+    for (const [i, ph] of s.photos.entries()) {
+      try {
+        const img = await photoForReport(ph.src, 1200);
+        const name = `photo${Object.keys(media).length + 1}.jpg`;
+        media[name] = dataUrlBytes(img.url);
+        blocks.push({ kind: 'image', media: name, ...fit(img.width, img.height, PHOTO), alt: ph.caption || `Photo ${i + 1} of ${s.title}` });
+      } catch { continue; }
+      blocks.push({ kind: 'para', text: ph.caption || `Photo ${i + 1}`, color: '555555', sizePt: 9 });
+    }
+  }
   let portrait = racks.length > 0;
 
   const table = (title: string, header: string[], rows: (string | number)[][], widths?: number[]) => {
@@ -76,7 +92,7 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
     table('Lifecycle', ['Device', 'Model', 'Serial', 'Purchased', 'Warranty ends', 'End of life', 'State'], lc.devices.map((r) => [r.device, r.model, r.serial, r.purchase, r.warranty, r.eol, r.state]), [0.17, 0.17, 0.12, 0.1, 0.16, 0.16, 0.12]);
     table('Circuits', ['On', 'Carrier', 'Circuit ID', 'Type', 'Bandwidth', 'Support phone', 'Contract ends'], lc.circuits.map((r) => [r.device, r.carrier, r.circuitId, r.kind, r.bandwidth, r.support, r.contractEnd]), [0.16, 0.16, 0.14, 0.16, 0.1, 0.14, 0.14]);
   }
-  table('Rack power', ['Rack', 'Power', 'Heat', 'Weight', 'Circuit load', 'UPS load and runtime'], rackPowerRows(p).map((r) => [r.rack, r.power, r.heat, r.weight, r.circuit, r.ups]), [0.16, 0.1, 0.12, 0.1, 0.2, 0.32]);
+  table('Racks', RACK_TABLE, rackTableRows(rackOverview(p, getStencil)), [0.11, 0.13, 0.07, 0.09, 0.06, 0.13, 0.18, 0.07, 0.16]);
   table('Patching', ['Rack', 'Position', 'Device', 'Port', 'To device', 'Port', 'Where', 'Cable', 'VLAN'],
     patchingRows(p).map((r) => [r.rack, r.fromPosition, r.fromDevice, r.fromPort, r.toDevice, r.toPort, r.toWhere, r.cable, r.vlan]), [0.11, 0.08, 0.17, 0.07, 0.17, 0.07, 0.13, 0.1, 0.1]);
   table('Cable paths', ['From', 'Via (patch panels)', 'To', 'Jack / notes', 'Cables'], cablePathRows(p).map((r) => [r.from, r.via, r.to, r.notes, r.cables]), [0.2, 0.3, 0.2, 0.15, 0.15]);

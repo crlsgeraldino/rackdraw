@@ -1,5 +1,6 @@
 'use client';
 
+import { PhotoStrip } from './PhotoStrip';
 import { notify } from '@/components/MessageHost';
 import { linkSpeed, parseSpeed, SPEEDS } from '@/lib/redundancy';
 import { currentRevision, newRevision, nextRevision } from '@/lib/docSet';
@@ -331,6 +332,9 @@ function DeviceProps({ node }: { node: DeviceNode }) {
         <p className="mb-2 text-xs text-gray-400">Not in a rack. Use the Racks view to mount it.</p>
       ) : null}
       <Field label="Notes" value={d.notes} onChange={set('notes')} area />
+      </Section>
+      <Section title={`Photos${d.photos?.length ? ` (${d.photos.length})` : ''}`}>
+        <PhotoStrip photos={d.photos ?? []} subject={d.name || 'this device'} onChange={(photos) => { snapshot(); update(node.id, { photos: photos.length ? photos : undefined }); }} />
       </Section>
       <LifecycleSection node={node} />
       {(stencil && (CIRCUIT_STENCILS.test(stencil.id) || stencil.category === 'WAN' || stencil.category === 'Carrier') || d.circuit) && <CircuitSection node={node} />}

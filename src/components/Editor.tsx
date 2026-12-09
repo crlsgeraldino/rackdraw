@@ -28,6 +28,7 @@ import { ChangeLogHost, ChangeLogRecorder } from './ChangeLogDialog';
 import { DesktopFiles } from './DesktopFiles';
 import { Toast } from './Toast';
 import { PasswordHost } from './PasswordHost';
+import { FocusLayer } from './FocusLayer';
 import { saveClient } from '@/lib/fileSave';
 import { ChangeShapeDialog } from './ChangeShapeDialog';
 import { VersionsDialog } from './VersionsDialog';
@@ -551,6 +552,7 @@ function Canvas() {
         <PageSheet />
         <WifiOverlay />
         <GuidesLayer />
+        <FocusLayer />
         {!presenting && <AutoConnectArrows />}
         {/* Bottom-left: the top-left corner is where pages start, and the legend hid what was drawn there. */}
         <Panel position="bottom-left" style={{ pointerEvents: 'none' }}><Legend /></Panel>

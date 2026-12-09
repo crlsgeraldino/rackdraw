@@ -25,6 +25,12 @@ name and runs it.
 On a laptop the ribbon, panes and text are drawn a step smaller so the drawing has room; **View → Interface size**
 changes it (80% to 125%, or Auto).
 
+**View → Focus** fades everything that isn't on one VLAN or subnet (cables carrying it, trunks included, the
+devices they plug into, ports on it and IPs in its subnet), to explain or check one network. **Site photos** (closet,
+labels, serial plate) go on a device (Shape Data → Photos) or a rack, with captions, and print in the PDF and Word
+reports. **Data → Racks Overview** shows every rack's space, power against its circuit and UPS, heat, weight and free
+switch ports, and flags the ones nearly full or above 80%. **File → New** shows a picture of each template.
+
 **Draw the network**
 - **76 built-in stencils** for every kind of network (PAN, WLAN, LAN, CAN, MAN, WAN), with a filter in the Shapes
   window: front-panel switches (8–48 ports, PoE, core / aggregation), patch panels (24 / 48 / 96, fiber), firewalls,

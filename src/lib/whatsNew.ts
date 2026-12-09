@@ -11,6 +11,16 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.22.0',
+    title: 'Focus, photos and a racks overview',
+    items: [
+      'View → Focus: pick a VLAN or subnet and everything not on it fades, devices and cables both, with a count of what is on it. Also a Focus button on each row of the IP Plan. Esc shows everything again.',
+      'Site photos: add photos of the closet, a label or the serial plate to a device (Shape Data → Photos) or a rack (Racks view), by picking or dropping files. Each has a caption; the hover card shows them, and the PDF and Word reports print them.',
+      'Data → Racks Overview: every rack on one screen with bars for space, circuit and UPS load, power, heat, weight and free switch ports, flagging racks that are nearly full or above 80%. Click a rack to open it. The reports’ rack table shows the same.',
+      'File → New shows a picture of every template (your own templates too), four across, with its page and rack count.',
+    ],
+  },
+  {
     version: '1.21.0',
     title: 'A smoother first hour',
     items: [

@@ -344,7 +344,7 @@ interface DiagramState {
    */
   /** Mounts the page's unmounted rack equipment: in new racks, or into the rack `into` (grown if needed). */
   buildRackFromDiagram: (name?: string, into?: string) => number;
-  updateRack: (id: string, patch: Partial<Pick<Rack, 'name' | 'units' | 'location' | 'notes' | 'feedVolts' | 'feedAmps' | 'redundantFeeds' | 'power'>>) => boolean;
+  updateRack: (id: string, patch: Partial<Pick<Rack, 'name' | 'units' | 'location' | 'notes' | 'photos' | 'feedVolts' | 'feedAmps' | 'redundantFeeds' | 'power'>>) => boolean;
   deleteRack: (id: string) => void;
   /** Places an item if it fits; returns false otherwise. */
   placeRackItem: (rackId: string, item: Omit<RackItem, 'id'>) => boolean;

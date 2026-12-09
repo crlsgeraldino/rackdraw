@@ -1,4 +1,3 @@
-import { fmtRuntime, rackPower } from './rackPower';
 import { expandHF, hasHeaderFooter } from './headerFooter';
 import { patchRows, rackCables, rackPortStates } from './rackPatching';
 import { allPaths, pathLength, type TraceHop } from './trace';
@@ -32,6 +31,8 @@ import { FRAME_COLOR, isDocumented, portLink, type AppNode, type CableData, type
 import { safeColor } from './safe';
 import { borderHasTitle, borderLayout, borderText, type BorderPart } from './borders';
 import { csvOf } from './csv';
+import { photoForReport, photoSubjects } from './photos';
+import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 
 /* ---------- helpers ---------- */
 
@@ -214,17 +215,6 @@ export function bomTableRows(p: Project) {
   };
 }
 
-/** Each rack's power, heat, weight, circuit load and UPS runtime. */
-export function rackPowerRows(p: Project) {
-  return (p.racks ?? []).map((r) => {
-    const pw = rackPower(p, r, getStencil);
-    return {
-      rack: r.name, power: pw.totalW ? `${pw.totalW} W` : '', heat: pw.btu ? `${pw.btu} BTU/h` : '', weight: pw.weightLb ? `${pw.weightLb} lb` : '',
-      circuit: pw.circuit ? `${pw.circuit.amps} A / ${pw.circuit.volts} V${pw.circuit.redundant ? ' A+B' : ''}: ${Math.round(pw.circuit.pct * 100)}%` : '',
-      ups: pw.ups.map((u) => `${u.name} ${Math.round(u.pct * 100)}%, ~${fmtRuntime(u.runtimeMin)}`).join('; '),
-    };
-  });
-}
 
 /** Data → Lifecycle as table rows: devices with a date (most urgent first), and circuits. */
 export function lifecycleTableRows(p: Project) {
@@ -562,6 +552,28 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     }
   }
 
+  // Site photos of devices and racks (lib/photos.ts): four to a sheet, each with its caption.
+  for (const s of photoSubjects(p)) {
+    for (let i = 0; i < s.photos.length; i += 4) {
+      newPage();
+      header(`Photos: ${s.title}${i ? ' (cont.)' : ''}`);
+      const gap = 14, capH = 12;
+      const cw = (R - L - gap) / 2, ch = (bottom - pictureTop - gap) / 2 - capH;
+      for (const [j, ph] of s.photos.slice(i, i + 4).entries()) {
+        const x = L + (j % 2) * (cw + gap), y = pictureTop + Math.floor(j / 2) * (ch + capH + gap);
+        try {
+          const img = await photoForReport(ph.src);
+          const k = Math.min(cw / img.width, ch / img.height);
+          doc.addImage(img.url, 'JPEG', x + (cw - img.width * k) / 2, y, img.width * k, img.height * k, undefined, 'FAST');
+        } catch { /* an unreadable photo leaves its cell empty */ }
+        doc.setFontSize(8);
+        doc.setTextColor(80);
+        doc.text(pdfText(String(doc.splitTextToSize(ph.caption || `Photo ${i + j + 1}`, cw)[0] ?? '')), x, y + ch + 9);
+        doc.setTextColor(0);
+      }
+    }
+  }
+
   const table = (title: string, cols: string[], widths: number[], rows: string[][]) => {
     if (!rows.length) return;
     newPage();
@@ -603,8 +615,8 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     deviceRows(p).map((d) => [d.name, d.type, d.model, d.ip, d.serial, d.assetTag, d.rack || d.location]));
   table('Rack contents', ['Rack', 'Position', 'Depth', 'Item', 'Model', 'Serial', 'Asset tag', 'Power'], [0.13, 0.1, 0.07, 0.2, 0.15, 0.14, 0.11, 0.1].map((f) => f * avail),
     rackRows(p).map((r) => [r.rack, r.position, r.depth, r.item, r.model, r.serial, r.assetTag, r.powerW === '' ? '' : `${r.powerW} W`]));
-  table('Rack power', ['Rack', 'Power', 'Heat', 'Weight', 'Circuit load', 'UPS load and runtime'], [0.17, 0.1, 0.12, 0.1, 0.2, 0.31].map((f) => f * avail),
-    rackPowerRows(p).map((r) => [r.rack, r.power, r.heat, r.weight, r.circuit, r.ups]));
+  table('Racks', RACK_TABLE, [0.12, 0.13, 0.07, 0.09, 0.06, 0.13, 0.18, 0.07, 0.15].map((f) => f * avail),
+    rackTableRows(rackOverview(p, getStencil)));
   table('Patching', ['Rack', 'Position', 'Device', 'Port', 'To device', 'Port', 'Where', 'Cable', 'VLAN'], [0.11, 0.08, 0.17, 0.07, 0.17, 0.07, 0.13, 0.1, 0.1].map((f) => f * avail),
     patchingRows(p).map((r) => [r.rack, r.fromPosition, r.fromDevice, r.fromPort, r.toDevice, r.toPort, r.toWhere, r.cable, r.vlan]));
   table('Cable paths', ['From', 'Via (patch panels)', 'To', 'Jack / notes', 'Cables'], [0.2, 0.3, 0.2, 0.15, 0.15].map((f) => f * avail),
@@ -855,8 +867,8 @@ export function exportCsv(p: Project) {
     ['RACKS'], ['Rack', 'Position', 'Height', 'Depth', 'Item', 'Model', 'Serial', 'Asset tag', 'Power (W)'],
     ...rackRows(p).map((r) => [r.rack, r.position, r.height, r.depth, r.item, r.model, r.serial, r.assetTag, r.powerW]),
     [],
-    ['RACK POWER'], ['Rack', 'Power', 'Heat', 'Weight', 'Circuit load', 'UPS load and runtime'],
-    ...rackPowerRows(p).map((r) => [r.rack, r.power, r.heat, r.weight, r.circuit, r.ups]),
+    ['RACK OVERVIEW'], RACK_TABLE,
+    ...rackTableRows(rackOverview(p, getStencil)),
     [],
     ['PATCHING'], ['Rack', 'Position', 'Device', 'Port', 'To device', 'To port', 'Where', 'Cable', 'VLAN', 'Length'],
     ...patchingRows(p).map((r) => [r.rack, r.fromPosition, r.fromDevice, r.fromPort, r.toDevice, r.toPort, r.toWhere, r.cable, r.vlan, r.length]),
