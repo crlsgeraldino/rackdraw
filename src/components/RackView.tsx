@@ -1,5 +1,6 @@
 'use client';
 
+import { ask } from '@/components/MessageHost';
 import { rackInScenario } from '@/lib/scenario';
 import { fmtRuntime, rackPower, upsRating } from '@/lib/rackPower';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
@@ -803,7 +804,7 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
 
       <button
         className="mt-4 rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
-        onClick={() => { if (confirm(`Delete rack "${rack.name}"? The devices stay on the diagram.`)) deleteRack(rack.id); }}
+        onClick={async () => { if (await ask(`Delete rack "${rack.name}"? The devices stay on the diagram.`)) deleteRack(rack.id); }}
       >
         Delete rack
       </button>

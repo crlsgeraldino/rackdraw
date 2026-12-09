@@ -1,5 +1,6 @@
 'use client';
 
+import { ask, notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
 import { writeDocx } from '@/lib/docx';
 import { downloadBlob, safeName } from '@/lib/export';
@@ -36,8 +37,8 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
     save([...reports, r]);
     setCurrentId(r.id);
   };
-  const remove = () => {
-    if (!confirm(`Delete the report "${def.name}"?`)) return;
+  const remove = async () => {
+    if (!await ask(`Delete the report "${def.name}"?`)) return;
     const rest = reports.filter((r) => r.id !== def.id);
     save(rest);
     setCurrentId(rest[0]?.id ?? 'default');
@@ -78,7 +79,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
     try {
       await navigator.clipboard.writeText(tsv);
     } catch {
-      alert('Copying was blocked by the system. Click inside RackDraw and press Copy again, or use CSV / Excel.');
+      notify('Copying was blocked by the system. Click inside RackDraw and press Copy again, or use CSV / Excel.');
       return;
     }
     setCopied(true);

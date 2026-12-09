@@ -1,5 +1,6 @@
 'use client';
 
+import { ask, notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
 import { deviceIps, ipPlanProblems, subnetUsage, undefinedVlans, vlanOfIp, vlansInUse, type VlanDef } from '@/lib/ipam';
@@ -38,15 +39,15 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
   const save = (list: VlanDef[]) => updateProject({ vlans: list });
   const change = (id: string, patch: Partial<VlanDef>) => save(vlans.map((v) => (v.id === id ? { ...v, ...patch } : v)));
   const add = (v: Partial<VlanDef> = {}) => { snapshot(); save([...vlans, { id: `v-${uid()}`, vlan: '', name: '', ...v }]); };
-  const remove = (v: VlanDef) => {
-    if (!confirm(`Remove VLAN ${v.vlan} ${v.name} from the IP plan? Devices and cables keep their IPs and VLAN numbers.`)) return;
+  const remove = async (v: VlanDef) => {
+    if (!await ask(`Remove VLAN ${v.vlan} ${v.name} from the IP plan? Devices and cables keep their IPs and VLAN numbers.`)) return;
     snapshot();
     save(vlans.filter((x) => x.id !== v.id));
   };
   const addUsed = () => {
     const have = new Set(vlans.map((v) => v.vlan.trim()));
     const add = vlansInUse(project).filter((x) => !have.has(x));
-    if (!add.length) return alert('Every VLAN used on cables and ports is already in the plan.');
+    if (!add.length) return notify('Every VLAN used on cables and ports is already in the plan.');
     snapshot();
     save([...vlans, ...add.map((x) => ({ id: `v-${uid()}`, vlan: x, name: COMMON[x] ?? '' }))]);
   };
@@ -62,7 +63,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
     try {
       await navigator.clipboard.writeText([header, ...rows].map((r) => r.map((c) => String(c).replace(/[\t\n]+/g, ' ')).join('\t')).join('\n'));
     } catch {
-      alert('Copying was blocked by the system. Click inside RackDraw and press Copy again, or use CSV / Excel.');
+      notify('Copying was blocked by the system. Click inside RackDraw and press Copy again, or use CSV / Excel.');
       return;
     }
     setCopied(true);

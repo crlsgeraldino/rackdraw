@@ -1,5 +1,6 @@
 'use client';
 
+import { ask } from '@/components/MessageHost';
 import { useReactFlow } from '@xyflow/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { findInProject, type FindHit } from '@/lib/find';
@@ -56,9 +57,9 @@ export function FindBar({ onClose, replaceMode }: { onClose: () => void; replace
   const replaceOne = (h: FindHit) => {
     replaceInHits([h], term, replacement, matchCase);
   };
-  const replaceAll = () => {
+  const replaceAll = async () => {
     if (!hits.length) return;
-    if (!confirm(`Replace "${term}" with "${replacement}" in ${hits.length} field${hits.length === 1 ? '' : 's'}? You can undo this with Ctrl+Z.`)) return;
+    if (!await ask(`Replace "${term}" with "${replacement}" in ${hits.length} field${hits.length === 1 ? '' : 's'}? You can undo this with Ctrl+Z.`)) return;
     replaceInHits(hits, term, replacement, matchCase);
   };
 

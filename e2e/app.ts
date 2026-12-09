@@ -58,7 +58,11 @@ export async function launch(opts: { dir?: string; args?: string[]; name?: strin
   const errors: string[] = [];
   const messages: string[] = [];
   page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+  // RackDraw's own message boxes (MessageHost) answer themselves in tests and say what they showed in the console.
+  await page.addInitScript(() => { (window as unknown as { __rdAutoAnswer: boolean }).__rdAutoAnswer = true; });
+  await page.evaluate(() => { (window as unknown as { __rdAutoAnswer: boolean }).__rdAutoAnswer = true; });
   page.on('console', (m) => {
+    if (m.text().startsWith('[rd-message] ')) messages.push(m.text().slice('[rd-message] '.length));
     if (m.type() === 'error' && !/Download the React DevTools/.test(m.text())) errors.push(`console: ${m.text()}`);
   });
   // alert / confirm / prompt: accepted, so flows continue (tests that care answer them themselves first).

@@ -1,5 +1,6 @@
 'use client';
 
+import { ask, notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { readStencilLibrary, saveStencilLibrary } from '@/lib/export';
 import { DEFAULT_LIBRARY, groupLibraries, resolveLibrary, sameLibrary, type StencilLibrary } from '@/lib/libraries';
@@ -89,7 +90,7 @@ export function Palette() {
         setEditing(editableCopy(builtIn));
         setEditFor(nodeId ?? null);
       } catch (err) {
-        alert((err as Error).message);
+        notify((err as Error).message);
       }
     };
     window.addEventListener(EDIT_STENCIL_EVENT, open);
@@ -177,7 +178,7 @@ export function Palette() {
         ports: [],
       });
     } catch (e) {
-      alert((e as Error).message);
+      notify((e as Error).message);
     }
   };
 
@@ -187,9 +188,9 @@ export function Palette() {
       const { stencils, library } = await readStencilLibrary(file);
       const into = library ? ` into "${resolveLibrary(library, libraries.map((l) => l.name))}"` : '';
       const added = importStencils(stencils, library);
-      alert(added ? `Imported ${plural(added, 'stencil')}${into}.` : `Those stencils are already in your libraries (updated${into}).`);
+      notify(added ? `Imported ${plural(added, 'stencil')}${into}.` : `Those stencils are already in your libraries (updated${into}).`);
     } catch (e) {
-      alert((e as Error).message);
+      notify((e as Error).message);
     }
   };
 
@@ -197,16 +198,16 @@ export function Palette() {
   const usesOf = (ids: Set<string>) =>
     Object.values(projects).reduce((n, p) => n + allNodes(p).filter((x) => x.type === 'device' && ids.has(x.data.stencilId)).length, 0);
 
-  const remove = (s: StencilDef) => {
+  const remove = async (s: StencilDef) => {
     const uses = usesOf(new Set([s.id]));
     const warn = uses ? `\n\nIt is used by ${plural(uses, 'device')} in your diagrams; they will show as "missing stencil" until you import it again.` : '';
-    if (confirm(`Delete the stencil "${s.name}"?${warn}`)) deleteCustomStencil(s.id);
+    if (await ask(`Delete the stencil "${s.name}"?${warn}`)) deleteCustomStencil(s.id);
   };
 
-  const removeLibrary = (l: StencilLibrary) => {
+  const removeLibrary = async (l: StencilLibrary) => {
     const uses = usesOf(new Set(l.stencils.map((s) => s.id)));
     const warn = uses ? `\n\nIts stencils are used by ${plural(uses, 'device')} in your diagrams; they will show as "missing stencil" until you import the library again.` : '';
-    if (confirm(`Delete the library "${l.name}" and its ${plural(l.stencils.length, 'stencil')}?${warn}`)) {
+    if (await ask(`Delete the library "${l.name}" and its ${plural(l.stencils.length, 'stencil')}?${warn}`)) {
       deleteLibrary(l.name);
       if (isCollapsed(l.name)) updateCollapsed(collapsed.filter((n) => !sameLibrary(n, l.name)));
     }
@@ -216,7 +217,7 @@ export function Palette() {
     const to = (await askText('Rename library', l.name))?.trim().replace(/\s+/g, ' ');
     if (!to || to === l.name) return;
     const other = libraries.find((x) => !sameLibrary(x.name, l.name) && sameLibrary(x.name, to));
-    if (other && !confirm(`There is already a library named "${other.name}". Move the ${plural(l.stencils.length, 'stencil')} from "${l.name}" into it?`)) return;
+    if (other && !await ask(`There is already a library named "${other.name}". Move the ${plural(l.stencils.length, 'stencil')} from "${l.name}" into it?`, { ok: 'Move' })) return;
     renameLibrary(l.name, to);
     if (isCollapsed(l.name)) updateCollapsed([...collapsed.filter((n) => !sameLibrary(n, l.name)), other?.name ?? to]);
   };

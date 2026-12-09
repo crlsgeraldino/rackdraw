@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { strToU8, zipSync } from 'fflate';
 import { useEffect, useMemo, useState } from 'react';
 import { SWITCH_CONFIG_EVENT } from '@/lib/events';
@@ -40,7 +41,7 @@ function SwitchConfigDialog({ nodeId, onClose }: { nodeId?: string; onClose: () 
   }, [onClose]);
 
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setMsg('Copied.'); } catch { alert('The clipboard is blocked here. Use Save instead.'); }
+    try { await navigator.clipboard.writeText(text); setMsg('Copied.'); } catch { notify('The clipboard is blocked here. Use Save instead.'); }
   };
   const saveOne = () => sw && downloadBlob(configFileName(sw, style), new Blob([text], { type: 'text/plain;charset=utf-8' }));
   const saveAll = () => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { linkSpeed, parseSpeed, SPEEDS } from '@/lib/redundancy';
 import { currentRevision, newRevision, nextRevision } from '@/lib/docSet';
 import type { Revision } from '@/lib/types';
@@ -1088,7 +1089,7 @@ function PageProps() {
         setBackdrop(img.dataUrl, img.width, img.height);
       }
     } catch (e) {
-      alert((e as Error).message);
+      notify((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -1276,7 +1277,7 @@ function TitleBlockProps() {
                 const f = e.target.files?.[0];
                 e.target.value = '';
                 if (!f) return;
-                if (f.size > 1_500_000) { alert('Please pick a logo under 1.5 MB.'); return; }
+                if (f.size > 1_500_000) { notify('Please pick a logo under 1.5 MB.'); return; }
                 const r = new FileReader();
                 r.onload = () => update({ logo: String(r.result) });
                 r.readAsDataURL(f);

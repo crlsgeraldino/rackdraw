@@ -1,5 +1,6 @@
 'use client';
 
+import { ask } from '@/components/MessageHost';
 import { useEffect, useRef, useState } from 'react';
 import type { PageKind } from '@/lib/types';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -110,10 +111,10 @@ export function PageTabs() {
                 <button
                   className="block w-full px-3 py-1 text-left text-red-600 hover:bg-red-50 disabled:opacity-40"
                   disabled={project.pages.length <= 1}
-                  onClick={() => {
+                  onClick={async () => {
                     setMenu(null);
                     const n = p.nodes.filter((x) => x.type === 'device').length;
-                    if (confirm(`Delete page "${p.name}"${n ? ` and its ${n} device${n === 1 ? '' : 's'} (also removed from racks)` : ''}? You can undo this.`)) deletePage(p.id);
+                    if (await ask(`Delete page "${p.name}"${n ? ` and its ${n} device${n === 1 ? '' : 's'} (also removed from racks)` : ''}? You can undo this.`)) deletePage(p.id);
                   }}
                 >
                   Delete page

@@ -1,4 +1,5 @@
 /** Pictures on the page (Insert → Picture, Ctrl+V of a screenshot, or a picture file dropped on the canvas). */
+import { notify } from '@/components/MessageHost';
 import { useDiagram } from '@/store/useDiagramStore';
 import { loadImageFile } from './imageImport';
 
@@ -19,6 +20,6 @@ export async function insertPictureFile(file: File, at?: { x: number; y: number 
     const img = await loadImageFile(file);
     useDiagram.getState().addPicture(at ?? viewCenter(), img.dataUrl, img.width, img.height);
   } catch (err) {
-    alert((err as Error).message);
+    notify((err as Error).message);
   }
 }

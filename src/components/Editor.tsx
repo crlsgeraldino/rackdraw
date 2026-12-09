@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { drawingCables } from '@/lib/rackOnly';
 import {
   ConnectionMode,
@@ -363,7 +364,7 @@ function Canvas() {
     if (answer === null) return;
     const d = parseLength(answer, page.scale?.unit ?? 'ft');
     const scale = d && scaleFrom(px, d);
-    if (!scale) return alert('Could not read that distance. Try something like 30 ft or 9.5 m.');
+    if (!scale) return notify('Could not read that distance. Try something like 30 ft or 9.5 m.');
     useDiagram.getState().setPageScale(scale);
   };
   const { selectItem } = useDiagram.getState();

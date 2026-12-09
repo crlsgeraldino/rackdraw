@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect } from 'react';
+import { MessageHost } from '@/components/MessageHost';
 
 // The editor relies on browser-only APIs (localStorage, canvas measuring), so it never renders on the server.
 const Editor = dynamic(() => import('@/components/Editor'), {
@@ -17,5 +18,11 @@ export default function Home() {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
   }, []);
-  return <Editor />;
+  // Messages and questions work on every screen, the recovery screen included.
+  return (
+    <>
+      <Editor />
+      <MessageHost />
+    </>
+  );
 }

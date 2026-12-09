@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { groupLibraries, libraryNameFromFile, resolveLibrary } from '@/lib/libraries';
 import { STENCIL_CATEGORIES, type StencilCategory, type StencilDef } from '@/lib/types';
@@ -126,7 +127,7 @@ export function VisioImportDialog({ file, onClose }: { file: File; onClose: () =
       }
     }
     setProgress(null);
-    alert(
+    notify(
       `Imported ${done} stencil${done === 1 ? '' : 's'} into the library "${target}".` +
       (failed ? `\n${failed} could not be converted.` : '') +
       (warnings.size ? `\n\nNotes:\n• ${[...warnings].join('\n• ')}` : '') +

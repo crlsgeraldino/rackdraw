@@ -1,5 +1,6 @@
 'use client';
 
+import { ask } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
 import { pageLegend, type LegendItem } from '@/lib/pageLegend';
 import { DEFAULT_DISPLAY } from '@/lib/display';
@@ -147,7 +148,7 @@ export function ViewMenu({ label = 'View' }: { label?: string } = {}) {
                 >
                   + selection
                 </button>
-                <button className="invisible rounded px-1 text-xs text-gray-400 hover:text-red-600 group-hover:visible" onClick={() => { if (confirm(`Delete layer "${l.name}"? Its devices and cables stay, with no layer.`)) deleteLayer(l.id); }} aria-label={`Delete ${l.name}`}>✕</button>
+                <button className="invisible rounded px-1 text-xs text-gray-400 hover:text-red-600 group-hover:visible" onClick={async () => { if (await ask(`Delete layer "${l.name}"? Its devices and cables stay, with no layer.`)) deleteLayer(l.id); }} aria-label={`Delete ${l.name}`}>✕</button>
               </li>
             ))}
           </ul>

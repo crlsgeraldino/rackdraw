@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { useRef, useState } from 'react';
 import { readTable, type Table } from '@/lib/dataImport';
@@ -30,7 +31,7 @@ export function DataMenu() {
     try {
       setDialog({ fileName: file.name, table: await readTable(file), refresh });
     } catch (e) {
-      alert((e as Error).message);
+      notify((e as Error).message);
     }
   };
 
@@ -61,7 +62,7 @@ export function DataMenu() {
         // file moved or permission refused: fall back to asking
       }
     }
-    alert(`Pick "${project.dataLink?.fileName}" again (the browser can't reopen it on its own).`);
+    notify(`Pick "${project.dataLink?.fileName}" again (the browser can't reopen it on its own).`);
     pick(true);
   };
 

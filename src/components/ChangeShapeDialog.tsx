@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { STENCILS, StencilThumb } from '@/lib/stencils';
 import type { StencilDef } from '@/lib/types';
@@ -34,7 +35,7 @@ export function ChangeShapeDialog() {
   const pick = (s: StencilDef) => {
     const dropped = useDiagram.getState().changeShape(s.id);
     setOpen(false);
-    if (dropped) alert(`${dropped} cable${dropped === 1 ? '' : 's'} had no matching port on "${s.name}" and ${dropped === 1 ? 'was' : 'were'} removed. Undo (Ctrl+Z) to go back.`);
+    if (dropped) notify(`${dropped} cable${dropped === 1 ? '' : 's'} had no matching port on "${s.name}" and ${dropped === 1 ? 'was' : 'were'} removed. Undo (Ctrl+Z) to go back.`);
   };
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>

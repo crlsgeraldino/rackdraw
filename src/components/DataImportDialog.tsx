@@ -1,5 +1,6 @@
 'use client';
 
+import { notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
 import { FIELDS, MATCH_KEYS, autoMap, mappingFromNames, mappingToNames, planImport, type FieldKey, type Mapping, type Table } from '@/lib/dataImport';
 import { STENCILS } from '@/lib/stencils';
@@ -26,7 +27,7 @@ export function DataImportDialog({ fileName, table, link, onClose }: { fileName:
     const res = useDiagram.getState().applyImport(plan, stencilId, {
       fileName, columns: mappingToNames(mapping, table.headers), matchKey, createMissing, lastApplied: Date.now(),
     });
-    alert(`Updated ${res.updated} device${res.updated === 1 ? '' : 's'}${res.created ? `, added ${res.created}` : ''}.${plan.skipped.length ? `\n${plan.skipped.length} row${plan.skipped.length === 1 ? '' : 's'} skipped.` : ''}\n\nUse Data → Refresh after you edit the sheet. Undo reverts this import.`);
+    notify(`Updated ${res.updated} device${res.updated === 1 ? '' : 's'}${res.created ? `, added ${res.created}` : ''}.${plan.skipped.length ? `\n${plan.skipped.length} row${plan.skipped.length === 1 ? '' : 's'} skipped.` : ''}\n\nUse Data → Refresh after you edit the sheet. Undo reverts this import.`);
     onClose();
   };
 
