@@ -3,6 +3,8 @@
 import { ask, notify } from '@/components/MessageHost';
 import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
 import { CommandSearch } from './CommandSearch';
+import { setFocus, useFocus } from '../FocusLayer';
+import { focusOptions } from '@/lib/vlanFocus';
 import { controlsIn, findControl, type Command } from './commands';
 import { useReactFlow } from '@xyflow/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -2391,6 +2393,7 @@ function ViewTab() {
           <Check label="Quick info" checked={quick} onChange={(v) => setPref('quickInfo', v)} />
         </Column>
       </Group>
+      <FocusPicker />
       <InterfaceSize />
       <Group label="Task Panes">
         <Column>
@@ -2400,6 +2403,25 @@ function ViewTab() {
         </Column>
       </Group>
     </>
+  );
+}
+
+/** View → Focus: fade everything not on one VLAN or subnet (like a VLAN view). */
+function FocusPicker() {
+  const project = useCurrentProject();
+  const key = useFocus((s) => s.key);
+  const view = useDiagram((s) => s.view);
+  const options = focusOptions(project);
+  return (
+    <Group label="Focus">
+      <label className="flex flex-col items-start gap-1 px-1 text-[11px]" title="Fade everything that isn't on one VLAN or subnet, to explain or check a network. Esc shows everything again.">
+        Network
+        <select aria-label="Focus on a network" className="max-w-40 rounded border border-gray-300 bg-white px-1 py-0.5 text-[11px]" value={key ?? ''} disabled={view !== 'diagram' || !options.length} onChange={(e) => setFocus(e.target.value || null)}>
+          <option value="">{options.length ? 'Everything' : 'No VLANs yet'}</option>
+          {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+        </select>
+      </label>
+    </Group>
   );
 }
 

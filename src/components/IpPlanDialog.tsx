@@ -1,5 +1,6 @@
 'use client';
 
+import { setFocus } from './FocusLayer';
 import { ask, notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
@@ -108,12 +109,12 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
               {vlans.length ? (
                 <table className="w-full table-fixed text-sm">
                   <colgroup>
-                    <col className="w-16" /><col className="w-[13%]" /><col className="w-[10%]" /><col className="w-[13%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col /><col className="w-[10%]" /><col className="w-7" />
+                    <col className="w-16" /><col className="w-[13%]" /><col className="w-[10%]" /><col className="w-[13%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col /><col className="w-[10%]" /><col className="w-12" /><col className="w-7" />
                   </colgroup>
                   <thead>
                     <tr className="border-b border-gray-300 text-left text-xs text-gray-500">
                       <th className="py-1 font-medium">VLAN</th><th className="py-1 font-medium">Name</th><th className="py-1 font-medium" title="Security zone on the Logical network page (Insert → Logical Network)">Zone</th><th className="py-1 font-medium">Subnet</th><th className="py-1 font-medium">Gateway</th>
-                      <th className="py-1 font-medium">DHCP start</th><th className="py-1 font-medium">DHCP end</th><th className="py-1 font-medium">Use</th><th className="py-1 font-medium">Next free</th><th className="w-6" />
+                      <th className="py-1 font-medium">DHCP start</th><th className="py-1 font-medium">DHCP end</th><th className="py-1 font-medium">Use</th><th className="py-1 font-medium">Next free</th><th className="w-10" /><th className="w-6" />
                     </tr>
                   </thead>
                   <tbody>
@@ -154,6 +155,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
                             ) : '—'}
                           </td>
                           <td className="py-1 pr-1 font-mono text-xs text-gray-700">{u.next ?? ''}</td>
+                          <td className="py-1"><button className="rounded px-1 text-xs text-blue-700 hover:bg-blue-50 disabled:opacity-30" disabled={!v.vlan.trim() && !v.subnet} onClick={() => { setFocus(v.vlan.trim() ? `vlan:${v.vlan.trim()}` : `net:${v.id}`); useDiagram.getState().setView('diagram'); onClose(); }} title="Show this network on the diagram, everything else faded">Focus</button></td>
                           <td className="py-1"><button className="rounded px-1 text-gray-400 hover:bg-red-50 hover:text-red-600" onClick={() => remove(v)} aria-label={`Remove VLAN ${v.vlan}`} title="Remove from the plan">✕</button></td>
                         </tr>
                       );
