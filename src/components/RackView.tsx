@@ -17,6 +17,7 @@ import { STENCILS } from '@/lib/stencils';
 import { PORT_STATUSES, type AppNode, type CableData, type Rack, type RackDepth, type RackItem, type StencilDef } from '@/lib/types';
 import { findStencil, getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { rackFromDiagram } from './rackFromDiagram';
+import { PhotoStrip } from './PhotoStrip';
 import { cordTargets, INNER_W, RackElevation, rackSize, routeAt, uAtPoint, type CordHandle, type RackPreview } from './RackElevation';
 
 /** What is being dragged from the side list. Kept outside React: dragover can't read dataTransfer contents. */
@@ -752,6 +753,9 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
       {err && <p className="mb-2 text-xs text-red-600">{err}</p>}
       <Field label="Location"><input className={inputCls} value={rack.location ?? ''} placeholder="e.g. 2nd floor IDF" onFocus={snapshot} onChange={(e) => updateRack(rack.id, { location: e.target.value })} /></Field>
       <Field label="Notes"><textarea className={inputCls} rows={3} value={rack.notes ?? ''} onFocus={snapshot} onChange={(e) => updateRack(rack.id, { notes: e.target.value })} /></Field>
+      <Field label={`Photos${rack.photos?.length ? ` (${rack.photos.length})` : ''}`}>
+        <PhotoStrip photos={rack.photos ?? []} subject={`rack ${rack.name}`} onChange={(photos) => { snapshot(); updateRack(rack.id, { photos: photos.length ? photos : undefined }); }} />
+      </Field>
 
       <dl className="mt-3 grid grid-cols-2 gap-x-2 gap-y-1 rounded border border-gray-200 p-2 text-xs">
         <dt className="text-gray-500">Used</dt><dd>{used}U of {rack.units}U</dd>

@@ -168,8 +168,17 @@ function Card({ id, data, stencil, card }: { id: string; data: DeviceData; stenc
           </div>
         );
       })()}
+      {!!data.photos?.length && (
+        <div className="mt-2 flex gap-1 border-t border-gray-100 pt-2" aria-label="Photos">
+          {data.photos.slice(0, 4).map((ph) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={ph.id} src={ph.src} alt={ph.caption || 'Photo'} title={ph.caption} className="h-12 w-16 rounded border border-gray-200 object-cover" draggable={false} />
+          ))}
+          {data.photos.length > 4 && <span className="self-center text-gray-400">+{data.photos.length - 4}</span>}
+        </div>
+      )}
       {data.notes && <p className="mt-2 line-clamp-3 whitespace-pre-wrap border-t border-gray-100 pt-2 text-gray-600">{data.notes}</p>}
-      {!data.model && !data.ip && !data.serial && !data.location && !data.notes && (
+      {!data.model && !data.ip && !data.serial && !data.location && !data.notes && !data.photos?.length && (
         <p className="mt-1 text-gray-400">No details yet. Select the device to fill them in.</p>
       )}
     </div>

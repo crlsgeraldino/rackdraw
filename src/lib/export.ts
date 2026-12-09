@@ -32,6 +32,7 @@ import { FRAME_COLOR, isDocumented, portLink, type AppNode, type CableData, type
 import { safeColor } from './safe';
 import { borderHasTitle, borderLayout, borderText, type BorderPart } from './borders';
 import { csvOf } from './csv';
+import { photoForReport, photoSubjects } from './photos';
 
 /* ---------- helpers ---------- */
 
@@ -559,6 +560,28 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     for (const v of views) {
       const t = viewed(['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), no, v);
       picture(t.title, await renderRack(p, rack, v ?? p.display?.scenario), t.no);
+    }
+  }
+
+  // Site photos of devices and racks (lib/photos.ts): four to a sheet, each with its caption.
+  for (const s of photoSubjects(p)) {
+    for (let i = 0; i < s.photos.length; i += 4) {
+      newPage();
+      header(`Photos: ${s.title}${i ? ' (cont.)' : ''}`);
+      const gap = 14, capH = 12;
+      const cw = (R - L - gap) / 2, ch = (bottom - pictureTop - gap) / 2 - capH;
+      for (const [j, ph] of s.photos.slice(i, i + 4).entries()) {
+        const x = L + (j % 2) * (cw + gap), y = pictureTop + Math.floor(j / 2) * (ch + capH + gap);
+        try {
+          const img = await photoForReport(ph.src);
+          const k = Math.min(cw / img.width, ch / img.height);
+          doc.addImage(img.url, 'JPEG', x + (cw - img.width * k) / 2, y, img.width * k, img.height * k, undefined, 'FAST');
+        } catch { /* an unreadable photo leaves its cell empty */ }
+        doc.setFontSize(8);
+        doc.setTextColor(80);
+        doc.text(pdfText(String(doc.splitTextToSize(ph.caption || `Photo ${i + j + 1}`, cw)[0] ?? '')), x, y + ch + 9);
+        doc.setTextColor(0);
+      }
     }
   }
 

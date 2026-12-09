@@ -3,6 +3,7 @@
  * not crash the app (and keep crashing it on every start, since the open client is saved).
  */
 import { cleanChangeLog } from './changeLog';
+import { cleanPhotos } from './photos';
 import { migrateProject } from './project';
 import { cleanDeep, num } from './safe';
 import type { VlanDef } from './ipam';
@@ -82,6 +83,7 @@ function cleanDevice(d: Record<string, unknown>) {
   if (isObj(out.circuit) && out.circuit.monthlyCost !== undefined && !finite(out.circuit.monthlyCost)) out.circuit = { ...out.circuit, monthlyCost: undefined };
   if (out.showOn !== undefined && out.showOn !== 'rack') delete out.showOn;
   if (out.view !== undefined && out.view !== 'back') delete out.view;
+  if (out.photos !== undefined) { const ph = cleanPhotos(out.photos); if (ph) out.photos = ph; else delete out.photos; }
   if (out.psus !== undefined && !(finite(out.psus) && (out.psus as number) >= 1 && (out.psus as number) <= 2)) delete out.psus;
   return out;
 }
@@ -128,6 +130,7 @@ export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'):
     feedVolts: finite(r.feedVolts) ? r.feedVolts : undefined,
     feedAmps: finite(r.feedAmps) ? r.feedAmps : undefined,
     units: finite(r.units) && r.units > 0 ? Math.min(60, Math.round(r.units)) : 42,
+    photos: cleanPhotos(r.photos),
     items: (Array.isArray(r.items) ? r.items : [])
       .filter((it) => isObj(it) && finite(it.u) && finite(it.height) && (!it.nodeId || ids.has(it.nodeId)))
       .map((it) => (it.shelf !== undefined && !(isObj(it.shelf) && typeof it.shelf.id === 'string' && finite(it.shelf.x)) ? { ...it, shelf: undefined } : it))

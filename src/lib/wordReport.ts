@@ -1,5 +1,6 @@
 'use client';
 
+import { photoForReport, photoSubjects } from './photos';
 import { writeDocx, type DocBlock } from './docx';
 import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackPowerRows, rackRows, recentChangeRows, renderRack, siteRowsForReport, type PageRenderer } from './export';
 import { pageAlt, rackAlt } from './altText';
@@ -11,7 +12,7 @@ import type { Project } from './types';
  */
 
 // Picture area in inches on a Letter page with margins and a heading: landscape for pages, portrait for racks.
-const LAND = { w: 9.6, h: 6.2 }, PORT = { w: 7.1, h: 8.7 };
+const LAND = { w: 9.6, h: 6.2 }, PORT = { w: 7.1, h: 8.7 }, PHOTO = { w: 6.5, h: 4.2 };
 
 function dataUrlBytes(url: string): Uint8Array {
   const b64 = url.slice(url.indexOf(',') + 1);
@@ -56,6 +57,19 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
     const img = await renderRack(p, rack);
     blocks.push(i === 0 ? { kind: 'section', landscape: false } : { kind: 'pageBreak' }, { kind: 'h1', text: `Rack: ${[rack.name, rack.location].filter(Boolean).join(' – ')}` });
     add(img.url, img.width, img.height, PORT, rackAlt(p, rack));
+  }
+  // Site photos of devices and racks, each with its caption (as JPEG: Word can't show WebP).
+  for (const s of photoSubjects(p)) {
+    blocks.push({ kind: 'pageBreak' }, { kind: 'h1', text: `Photos: ${s.title}` });
+    for (const [i, ph] of s.photos.entries()) {
+      try {
+        const img = await photoForReport(ph.src, 1200);
+        const name = `photo${Object.keys(media).length + 1}.jpg`;
+        media[name] = dataUrlBytes(img.url);
+        blocks.push({ kind: 'image', media: name, ...fit(img.width, img.height, PHOTO), alt: ph.caption || `Photo ${i + 1} of ${s.title}` });
+      } catch { continue; }
+      blocks.push({ kind: 'para', text: ph.caption || `Photo ${i + 1}`, color: '555555', sizePt: 9 });
+    }
   }
   let portrait = racks.length > 0;
 
