@@ -11,6 +11,16 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.23.0',
+    title: 'Backgrounds and more themes',
+    items: [
+      'Design → Backgrounds: 10 page designs behind the diagram (gradient, header wash, side stripe, wave, corners, graph paper, dot grid, blueprint, pinstripe, network mesh).',
+      'Backgrounds take the theme’s colour, so applying a theme recolours them, or pick a colour of your own.',
+      'They print, and appear on the PDF report’s diagram and rack sheets, under your border and title block.',
+      'Three new themes: Navy & Gold, Berry and Sand.',
+    ],
+  },
+  {
     version: '1.22.1',
     title: 'Polish',
     items: [
