@@ -11,6 +11,18 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.22.1',
+    title: 'Polish',
+    items: [
+      'Photo viewer: the arrow keys and Delete act on the photos only, never on the device behind them.',
+      'Photos are made smaller when added, so clients with many photos stay quick to save.',
+      'Focus never fades an export, PDF or printout, and Esc first closes an open dialog.',
+      'Racks Overview counts free ports like Sites and the Port Map, and blanking panels count as free space.',
+      'Rack from Diagram puts a device with no location (an ISP modem, say) in the rack of what it is cabled to, instead of a rack of its own.',
+      'Esc closes Reports, Print and the import windows. On laptops the IP Plan columns no longer overlap, and long circuit names stay inside their Sites card.',
+    ],
+  },
+  {
     version: '1.22.0',
     title: 'Focus, photos and a racks overview',
     items: [
