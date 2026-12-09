@@ -105,12 +105,13 @@ export async function printProject(p: Project, renderPage: PageRenderer, o: Prin
   const pictures: { title: string; url: string }[] = [];
   for (const pg of p.pages) {
     if (!o.pageIds.includes(pg.id)) continue;
-    const img = await renderPage(pg, { transparent: bgDesign });
+    // As SVG: the printer (or Save as PDF) gets lines and text rather than a picture, so they stay sharp.
+    const img = await renderPage(pg, { transparent: bgDesign, svg: true });
     if (img) pictures.push({ title: p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : 'Diagram'}: ${pg.name}` : 'Network diagram', url: img.url });
   }
   if (o.racks) {
     for (const rack of p.racks ?? []) {
-      const img = await renderRack(p, rack);
+      const img = await renderRack(p, rack, undefined, { svg: true });
       pictures.push({ title: ['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), url: img.url });
     }
   }

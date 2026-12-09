@@ -153,7 +153,8 @@ function useDocument() {
     if (!pg.nodes.length || pg.background) return null;
     useDiagram.getState().setActivePage(pg.id);
     await new Promise((r) => setTimeout(r, 700));
-    return renderCanvasPng(contentBounds(withBackground(pg)), o?.transparent);
+    const bounds = contentBounds(withBackground(pg));
+    return o?.svg ? renderCanvasSvg(bounds, o.transparent) : renderCanvasPng(bounds, o?.transparent);
   };
 
   const run = async (fn: () => Promise<void> | void, needsCanvas = true) => {

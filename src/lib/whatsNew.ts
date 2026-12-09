@@ -18,7 +18,8 @@ export const RELEASES: ReleaseNotes[] = [
       'Backgrounds take the theme’s colour, so applying a theme recolours them, or pick a colour of your own.',
       'They print, and appear on the PDF report’s diagram and rack sheets, under your border and title block.',
       'Three new themes: Navy & Gold, Berry and Sand.',
-      'Sharper PDFs and printouts: diagrams and racks are drawn at print resolution, so lines and port labels stay crisp.',
+      'Sharp printouts: Print (and Save as PDF from the print dialog) now sends diagrams and racks as real lines and text, crisp at any zoom.',
+      'The PDF report draws diagrams and racks at print resolution, so lines and port labels are much sharper.',
     ],
   },
   {

@@ -292,7 +292,7 @@ export function cablePathRows(p: Project) {
 /* ---------- rack elevations ---------- */
 
 /** Renders a rack's front and rear elevations side by side into a PNG, using the same component as the screen. */
-export async function renderRack(p: Project, stored: Rack, scenario = p.display?.scenario) {
+export async function renderRack(p: Project, stored: Rack, scenario = p.display?.scenario, o: { svg?: boolean } = {}) {
   const devices = new Map(allDevices(p).map((n) => [n.id, n]));
   // The rack as the scenario shows it (Review → Scenario), as on screen.
   const scn = rackInScenario(stored, devices as Map<string, AppNode>, scenario);
@@ -316,6 +316,21 @@ export async function renderRack(p: Project, stored: Rack, scenario = p.display?
     );
     const size = rackSize(rack);
     const gap = 40;
+    if (o.svg) {
+      // Both faces side by side in one SVG: printed as lines and text, so it stays sharp at any size.
+      const faces = [...(host.firstElementChild?.children ?? [])] as SVGSVGElement[];
+      const width = size.width * 2 + gap;
+      const inner = faces.map((svg, i) => {
+        const c = svg.cloneNode(true) as SVGSVGElement;
+        c.setAttribute('x', String(i * (size.width + gap)));
+        c.setAttribute('y', '0');
+        c.setAttribute('width', String(size.width));
+        c.setAttribute('height', String(size.height));
+        return new XMLSerializer().serializeToString(c);
+      }).join('');
+      const markup = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${size.height}" viewBox="0 0 ${width} ${size.height}"><rect width="100%" height="100%" fill="#fff"/>${inner}</svg>`;
+      return { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`, width, height: size.height };
+    }
     const k = printScale(size.width * 2 + gap, size.height); // print resolution
     const canvas = document.createElement('canvas');
     canvas.width = Math.round((size.width * 2 + gap) * k);
@@ -410,7 +425,8 @@ export function titleBlockCells(p: Project, sheetTitle: string, sheet?: string):
 /* ---------- PDF ---------- */
 
 /** Captures the canvas for one page (the editor switches to it first), or null if the page is empty. */
-export type PageRenderer = (page: Page, o?: { transparent?: boolean }) => Promise<{ url: string; width: number; height: number } | null>;
+/** `svg`: capture as SVG (drawn as lines and text when printed, so it stays sharp) rather than a PNG. */
+export type PageRenderer = (page: Page, o?: { transparent?: boolean; svg?: boolean }) => Promise<{ url: string; width: number; height: number } | null>;
 
 /** Captures the live canvas showing `bounds`. */
 export const renderCanvasPng = (bounds: Rect, transparent = false) => {
@@ -419,7 +435,7 @@ export const renderCanvasPng = (bounds: Rect, transparent = false) => {
 };
 
 /** Captures the live canvas as SVG, with the transform used (to place things on the picture). */
-export const renderCanvasSvg = (bounds: Rect) => renderViewport('svg', bounds);
+export const renderCanvasSvg = (bounds: Rect, transparent = false) => renderViewport('svg', bounds, undefined, transparent);
 
 /**
  * Options for the PDF report. `proposal`: every diagram page and rack twice, as the network is today and after the job,
