@@ -11,6 +11,15 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.20.0',
+    title: 'Visio containers for zones and HA groups',
+    items: [
+      'Save as Visio: zones and HA pairs / stacks are Visio containers with their devices as members. Move the zone in Visio and its devices go with it; it grows if a device is moved past its edge.',
+      'LAG ovals and their labels stay on their cables when devices move in Visio; zone headings move with their zone.',
+      'Opening a Visio drawing RackDraw saved no longer turns HA outlines and LAG ovals into plain shapes: RackDraw draws them again from the cables.',
+    ],
+  },
+  {
     version: '1.19.0',
     title: 'Visio cables stay connected',
     items: [

@@ -114,7 +114,8 @@ and keyboard shortcuts. After each update a **What's new** window lists what cha
   server rack and a floor plan; save your own clients as templates.
 - **Export**: PDF report, Word report, PowerPoint, Visio `.vsdx`, web page, PNG / SVG, CSV and Excel. Print with a
   title block, header and footer. In the Visio drawing each cable is a connector glued to its ports, so moving a
-  device in Visio brings its cables (re-routed at right angles), label and info box with it.
+  device in Visio brings its cables (re-routed at right angles), label and info box with it; zones and HA pairs /
+  stacks are Visio containers holding their devices.
 - **Safe by default**: saved on this computer (never uploaded), Version History, File → Back up everything / Restore,
   recovery if saved data is damaged.
 
