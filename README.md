@@ -126,8 +126,8 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
 - **Templates** (File → New): small, medium and large networks with racks and IP plans, a PAN-to-WAN reference, a
   server rack and a floor plan; save your own clients as templates.
 - **Export**: PDF report, Word report, PowerPoint, Visio `.vsdx`, web page, PNG / SVG, CSV and Excel. Print with a
-  title block, header and footer. Print (and Save as PDF / Microsoft Print to PDF from the print dialog) sends diagrams
-  and racks as real lines and text, sharp at any zoom; the PDF report, Word and PowerPoint place them at print
+  title block, header and footer. The PDF report and Print (including Save as PDF from the print dialog) carry
+  diagrams and racks as real lines and text, sharp at any zoom; Word and PowerPoint place them as pictures at print
   resolution (about 5000 px across). In the Visio drawing each cable is a connector glued to its ports, so moving a
   device in Visio brings its cables (re-routed at right angles), label and info box with it; zones and HA pairs /
   stacks are Visio containers holding their devices.

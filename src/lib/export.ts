@@ -446,6 +446,11 @@ export interface PdfOptions { proposal?: { show: (s: Scenario | undefined) => Pr
 const VIEW_NAME: Record<Scenario, string> = { current: 'current', proposed: 'proposed', changes: 'changes' };
 const VIEW_NO: Record<Scenario, string> = { current: 'C', proposed: 'P', changes: 'X' };
 
+/** The desktop app turns an SVG picture into a one-page PDF of lines and text (electron/main.cjs); not in a browser. */
+type SvgToPdf = (svg: string, width: number, height: number) => Promise<Uint8Array>;
+const desktopSvgToPdf = (): SvgToPdf | undefined =>
+  typeof window === 'undefined' ? undefined : (window as unknown as { rackdrawDesktop?: { svgToPdf?: SvgToPdf } }).rackdrawDesktop?.svgToPdf;
+
 export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfOptions = {}) {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
@@ -505,12 +510,30 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     doc.setTextColor(0);
   };
 
-  const picture = (title: string, img: { url: string; width: number; height: number }, no = '') => {
+  /**
+   * Diagram and rack pictures: in the desktop app as lines and text (a one-page PDF from Chromium, placed on the sheet
+   * once the report is finished), else, or if that fails, as a picture at print resolution.
+   */
+  const toVector = desktopSvgToPdf();
+  const vectors: { page: number; x: number; y: number; w: number; h: number; pdf: Uint8Array }[] = [];
+  type Art = { url: string; width: number; height: number };
+  const sharp = async (svg: () => Promise<Art | null>, png: () => Promise<Art | null>): Promise<(Art & { pdf?: Uint8Array }) | null> => {
+    if (toVector) {
+      try {
+        const art = await svg();
+        if (!art) return null;
+        return { ...art, pdf: await toVector(art.url, art.width, art.height) };
+      } catch { /* the picture instead */ }
+    }
+    return png();
+  };
+  const picture = (title: string, img: Art & { pdf?: Uint8Array }, no = '') => {
     newPage();
     header(title, no, true);
     const top = pictureTop;
     const ratio = Math.min((R - L) / img.width, (bottom - top) / img.height);
-    doc.addImage(img.url, 'PNG', L, top, img.width * ratio, img.height * ratio, undefined, 'FAST');
+    if (img.pdf) vectors.push({ page: doc.getCurrentPageInfo().pageNumber, x: L, y: top, w: img.width * ratio, h: img.height * ratio, pdf: img.pdf });
+    else doc.addImage(img.url, 'PNG', L, top, img.width * ratio, img.height * ratio, undefined, 'FAST');
   };
 
   // Legend of each diagram page (lib/pageLegend.ts: the line styles and colours used on it), in its top-right corner.
@@ -561,7 +584,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
       // The logical page shows networks, not equipment: once is enough.
       for (const v of pg.kind === 'logical' ? [undefined] : views) {
         if (opts.proposal) await opts.proposal.show(v);
-        const img = await renderPage(pg, { transparent: bgDesign });
+        const img = await sharp(() => renderPage(pg, { transparent: bgDesign, svg: true }), () => renderPage(pg, { transparent: bgDesign }));
         if (!img) continue;
         const t = viewed(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}` : 'Network diagram', pageSheetNumber(p, pg), v);
         picture(t.title, img, t.no);
@@ -576,7 +599,9 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     const no = sheetNo(SHEET_PREFIX.rack, ++rackN);
     for (const v of views) {
       const t = viewed(['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), no, v);
-      picture(t.title, await renderRack(p, rack, v ?? p.display?.scenario), t.no);
+      const scn = v ?? p.display?.scenario;
+      const img = await sharp(() => renderRack(p, rack, scn, { svg: true }), () => renderRack(p, rack, scn));
+      if (img) picture(t.title, img, t.no);
     }
   }
 
@@ -701,6 +726,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     sheetTitles.splice(1, 0, ...Array<string>(n).fill('Sheet index'));
     sheetNos.splice(1, 0, ...Array<string>(n).fill(''));
     for (const x of sheets) x.page += n;
+    for (const v of vectors) v.page += n;
     let pg = 2;
     doc.setPage(pg);
     header('Sheet index');
@@ -774,7 +800,18 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     }
   }
 
-  doc.save(`${safeName(p.name)}.pdf`);
+  const name = `${safeName(p.name)}.pdf`;
+  if (!vectors.length) { doc.save(name); return; }
+  // The sharp pictures go on their sheets (pdf-lib measures from the bottom of the page, jsPDF from the top).
+  const { PDFDocument } = await import('pdf-lib');
+  const out = await PDFDocument.load(doc.output('arraybuffer'));
+  for (const v of vectors) {
+    const [art] = await out.embedPdf(v.pdf, [0]);
+    const page = out.getPage(v.page - 1);
+    page.drawPage(art, { x: v.x, y: page.getHeight() - v.y - v.h, width: v.w, height: v.h });
+  }
+  // Plain objects (no object streams), as jsPDF writes them: readable by older PDF viewers and print tools too.
+  downloadBlob(name, new Blob([(await out.save({ useObjectStreams: false })) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }));
 }
 
 type Pdf = InstanceType<typeof import('jspdf').jsPDF>;

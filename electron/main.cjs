@@ -187,6 +187,51 @@ ipcMain.handle('rd:save', async (e, args) => {
   return { path: target, name: path.basename(target) };
 });
 
+/*
+ * PDF report: a diagram or rack picture (SVG) turned into a one-page PDF by Chromium's printer, which keeps its lines
+ * and text as lines and text, so the report stays sharp at any zoom (the page then places it on the sheet). The picture
+ * is shown in a hidden window that runs no script and may load nothing but the picture itself.
+ */
+const MAX_SVG = 200 * 1024 * 1024;
+let vectorQueue = Promise.resolve();
+ipcMain.handle('rd:svg-to-pdf', (e, args) => {
+  if (!isOwn(e.senderFrame?.url ?? '')) throw new Error('Not allowed');
+  const { svg, width, height } = args ?? {};
+  if (typeof svg !== 'string' || !svg.startsWith('data:image/svg+xml') || svg.length > MAX_SVG) throw new Error('Not a picture');
+  const ok = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 50000;
+  if (!ok(width) || !ok(height)) throw new Error('Bad size');
+  // One at a time.
+  const run = vectorQueue.then(() => svgToPdf(svg, width, height));
+  vectorQueue = run.catch(() => {});
+  return run;
+});
+
+async function svgToPdf(svg, width, height) {
+  const file = path.join(app.getPath('temp'), `rackdraw-picture-${crypto.randomUUID()}.html`);
+  const own = pathToFileURL(file).toString();
+  const html = '<!doctype html><html><head><meta charset="utf-8">'
+    + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`
+    + `<style>@page{size:${width}px ${height}px;margin:0}html,body{margin:0;padding:0;width:${width}px;height:${height}px;overflow:hidden;background:transparent}img{display:block;width:${width}px;height:${height}px}</style>`
+    + `</head><body><img alt="" src="${svg.replace(/"/g, '%22')}"></body></html>`;
+  await fsp.writeFile(file, html, 'utf8');
+  const ses = session.fromPartition('rd-picture-pdf', { cache: false });
+  ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url === own || d.url.startsWith('data:')) }));
+  const win = new BrowserWindow({
+    show: false, width: 800, height: 600,
+    webPreferences: { session: ses, javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, images: true, webgl: false, spellcheck: false },
+  });
+  win.webContents.on('will-navigate', (ev) => ev.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  try {
+    await win.loadURL(own);
+    const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } });
+    return new Uint8Array(pdf);
+  } finally {
+    win.destroy();
+    fsp.rm(file, { force: true }).catch(() => {});
+  }
+}
+
 // File → Recent: open a client file again (only client files: .rackdraw, .rackdraw.json, .netcraft.json).
 ipcMain.handle('rd:open-path', async (e, p) => {
   if (!isOwn(e.senderFrame?.url ?? '') || !mayTouch(p)) return false;
