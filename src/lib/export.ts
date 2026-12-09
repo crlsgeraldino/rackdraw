@@ -1,4 +1,5 @@
 import { expandHF, hasHeaderFooter } from './headerFooter';
+import { printScale } from './printScale';
 import { patchRows, rackCables, rackPortStates } from './rackPatching';
 import { allPaths, pathLength, type TraceHop } from './trace';
 import { bomRows, quotedBom } from './bom';
@@ -315,10 +316,10 @@ export async function renderRack(p: Project, stored: Rack, scenario = p.display?
     );
     const size = rackSize(rack);
     const gap = 40;
-    const k = 2; // print resolution
+    const k = printScale(size.width * 2 + gap, size.height); // print resolution
     const canvas = document.createElement('canvas');
-    canvas.width = (size.width * 2 + gap) * k;
-    canvas.height = size.height * k;
+    canvas.width = Math.round((size.width * 2 + gap) * k);
+    canvas.height = Math.round(size.height * k);
     const ctx = canvas.getContext('2d')!;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -342,10 +343,13 @@ export async function renderRack(p: Project, stored: Rack, scenario = p.display?
 /** What a "selection only" picture keeps: these items, and the cables between them. */
 export interface Only { nodes: Set<string>; edges: Set<string> }
 
-async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only, transparent = false) {
-  const pad = 60;
-  const width = Math.max(800, Math.ceil(bounds.width + pad * 2));
-  const height = Math.max(500, Math.ceil(bounds.height + pad * 2));
+/** Size (CSS px) of the picture taken of `bounds`, with a margin around the drawing. */
+const PAD = 60;
+const pictureSize = (bounds: Rect) => ({ width: Math.max(800, Math.ceil(bounds.width + PAD * 2)), height: Math.max(500, Math.ceil(bounds.height + PAD * 2)) });
+
+async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only, transparent = false, pixelRatio = 2) {
+  const pad = PAD;
+  const { width, height } = pictureSize(bounds);
   const vp = getViewportForBounds(bounds, width, height, 0.2, 2, `${pad}px`);
   const el = document.querySelector<HTMLElement>('.react-flow__viewport');
   if (!el) throw new Error('Canvas not found');
@@ -356,7 +360,7 @@ async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only, tr
     backgroundColor: transparent ? undefined : sheetBg,
     width,
     height,
-    pixelRatio: 2,
+    pixelRatio,
     style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
     // Leave out resize handles and connection dots (shown on selected items).
     // Non-printing layers (Layer Properties → Print) are tagged nc-noprint; their cables are SVG elements.
@@ -409,7 +413,10 @@ export function titleBlockCells(p: Project, sheetTitle: string, sheet?: string):
 export type PageRenderer = (page: Page, o?: { transparent?: boolean }) => Promise<{ url: string; width: number; height: number } | null>;
 
 /** Captures the live canvas showing `bounds`. */
-export const renderCanvasPng = (bounds: Rect, transparent = false) => renderViewport('png', bounds, undefined, transparent);
+export const renderCanvasPng = (bounds: Rect, transparent = false) => {
+  const { width, height } = pictureSize(bounds);
+  return renderViewport('png', bounds, undefined, transparent, printScale(width, height));
+};
 
 /** Captures the live canvas as SVG, with the transform used (to place things on the picture). */
 export const renderCanvasSvg = (bounds: Rect) => renderViewport('svg', bounds);
