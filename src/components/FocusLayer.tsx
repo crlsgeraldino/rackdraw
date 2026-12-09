@@ -21,11 +21,15 @@ export function FocusLayer() {
 
   // Another client: its networks are different.
   useEffect(() => useDiagram.subscribe((s, prev) => { if (s.currentId !== prev.currentId) setFocus(null); }), []);
+  // The network is gone (its VLAN deleted, its last cable removed): nothing to focus on.
+  useEffect(() => { if (key && !opt) setFocus(null); }, [key, opt]);
   useEffect(() => {
     if (!key) return;
     const esc = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (e.key === 'Escape' && !t?.closest('input, textarea, select, [role=dialog], [role=alertdialog]')) setFocus(null);
+      // Esc first closes whatever dialog is open (photo viewer, Racks Overview…); only then the focus.
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[aria-modal="true"], [role=alertdialog]')) return;
+      if (!t?.closest('input, textarea, select')) setFocus(null);
     };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);

@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
 import { FIELDS, MATCH_KEYS, autoMap, mappingFromNames, mappingToNames, planImport, type FieldKey, type Mapping, type Table } from '@/lib/dataImport';
@@ -10,6 +11,7 @@ import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 const LABEL: Record<string, string> = Object.fromEntries(FIELDS.map((f) => [f.key, f.label]));
 
 export function DataImportDialog({ fileName, table, link, onClose }: { fileName: string; table: Table; link?: DataLink; onClose: () => void }) {
+  useEscape(onClose);
   const project = useCurrentProject();
   const custom = useDiagram((s) => s.customStencils);
   const [mapping, setMapping] = useState<Mapping>(() => (link ? mappingFromNames(link.columns, table.headers) : autoMap(table.headers)));

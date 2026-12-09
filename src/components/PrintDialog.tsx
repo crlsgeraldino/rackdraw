@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { HeaderFooterEditor } from './HeaderFooterEditor';
 
 import { useState } from 'react';
@@ -19,6 +20,7 @@ function loadPrefs(): Pick<PrintOptions, 'paper' | 'landscape'> {
 }
 
 export function PrintDialog({ onPrint, onClose }: { onPrint: (o: PrintOptions) => void; onClose: () => void }) {
+  useEscape(onClose);
   const p = useCurrentProject();
   const [prefs, setPrefs] = useState(loadPrefs);
   const [pageIds, setPageIds] = useState(() => p.pages.filter((pg) => pg.nodes.length && !pg.background).map((pg) => pg.id));

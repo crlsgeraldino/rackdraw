@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { loadImageFile } from '@/lib/imageImport';
-import { MAX_PHOTOS, type Photo } from '@/lib/photos';
+import { compactPhoto, MAX_PHOTOS, type Photo } from '@/lib/photos';
 import { ask, notify } from './MessageHost';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -29,7 +30,7 @@ export function PhotoStrip({ photos, onChange, subject }: { photos: Photo[]; onC
       try {
         const img = await loadImageFile(f);
         if (img.dataUrl.startsWith('data:image/svg')) { failed.push(`${f.name} (use a photo: PNG, JPG or WebP)`); continue; }
-        added.push({ id: `ph-${uid()}`, src: img.dataUrl, caption: f.name.replace(/\.[a-z0-9]+$/i, ''), at: Date.now() });
+        added.push({ id: `ph-${uid()}`, src: await compactPhoto(img.dataUrl), caption: f.name.replace(/\.[a-z0-9]+$/i, ''), at: Date.now() });
       } catch (e) {
         failed.push(`${f.name}: ${(e as Error).message}`);
       }
@@ -89,20 +90,29 @@ function PhotoViewer({ photos, index, subject, onIndex, onClose, onCaption, onDe
   const ph = photos[index];
   const [caption, setCaption] = useState(ph.caption ?? '');
   useEffect(() => setCaption(ph.caption ?? ''), [ph.id, ph.caption]);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.focus(); }, []);
   useEffect(() => {
+    // Captured before the canvas and the Racks view see the key: arrows go to the next photo, not the selected
+    // device, and Delete never deletes the device behind the viewer.
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement | null)?.tagName === 'INPUT') { if (e.key === 'Escape') onClose(); return; }
-      if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowRight' && index < photos.length - 1) onIndex(index + 1);
-      else if (e.key === 'ArrowLeft' && index > 0) onIndex(index - 1);
+      if (document.querySelector('[role=alertdialog]')) return; // the delete question answers its own keys
+      const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
+      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      else if (typing) return;
+      else if (e.key === 'ArrowRight') { if (index < photos.length - 1) onIndex(index + 1); }
+      else if (e.key === 'ArrowLeft') { if (index > 0) onIndex(index - 1); }
+      else if (e.key !== 'Delete' && e.key !== 'Backspace' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.stopImmediatePropagation();
+      if (e.key !== 'Escape') e.preventDefault();
     };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
   }, [index, photos.length, onClose, onIndex]);
   const save = () => { if (caption !== (ph.caption ?? '')) onCaption(caption.trim()); };
   const nav = 'absolute top-1/2 -translate-y-1/2 rounded-full bg-black/50 px-3 py-2 text-xl text-white hover:bg-black/70 disabled:opacity-0';
-  return (
-    <div className="fixed inset-0 z-[1900] flex items-center justify-center bg-black/70 p-6" role="dialog" aria-modal="true" aria-label={`Photos of ${subject}`} onMouseDown={(e) => { if (e.target === e.currentTarget) { save(); onClose(); } }}>
+  return createPortal(
+    <div ref={box} tabIndex={-1} className="fixed inset-0 z-[1900] flex items-center justify-center bg-black/70 p-6 outline-none" role="dialog" aria-modal="true" aria-label={`Photos of ${subject}`} onMouseDown={(e) => { if (e.target === e.currentTarget) { save(); onClose(); } }}>
       <div className="flex max-h-full w-[min(1100px,96vw)] flex-col overflow-hidden rounded-lg bg-white shadow-2xl">
         <div className="flex items-center gap-2 border-b border-gray-200 px-4 py-2 text-sm">
           <span className="font-semibold text-gray-900">{subject}</span>
@@ -122,6 +132,7 @@ function PhotoViewer({ photos, index, subject, onIndex, onClose, onCaption, onDe
             onChange={(e) => setCaption(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} placeholder="What it shows, e.g. Label on the back" />
         </label>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

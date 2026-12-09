@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEscape } from '@/lib/useEscape';
+import { useMemo, useState } from 'react';
 import { rackOverview, type Level, type RackOverviewRow } from '@/lib/rackOverview';
 import { fmtRuntime } from '@/lib/rackPower';
 import { findStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -29,11 +30,7 @@ export function RacksOverviewDialog({ onClose }: { onClose: () => void }) {
   const custom = useDiagram((s) => s.customStencils);
   const rows = useMemo(() => rackOverview(project, (id) => findStencil(id, custom)), [project, custom]);
   const [sort, setSort] = useState<Sort>('check');
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  useEscape(onClose);
 
   const rank: Record<Level, number> = { bad: 0, warn: 1, ok: 2 };
   const sorted = [...rows].sort((a, b) =>

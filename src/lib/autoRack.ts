@@ -278,9 +278,22 @@ export function planRackSplit(name: string, devices: DeviceNode[], stencil: (id:
 
 export function planRacks(fallbackName: string, devices: DeviceNode[], stencil: (id: string) => StencilDef | undefined, cables: { a: string; b: string }[], options: { spare?: number } = {}): { racks: Rack[]; mounted: number } {
   const groups = new Map<string, DeviceNode[]>();
+  const located = new Map(devices.map((d) => [d.id, (d.data.location ?? '').trim()]));
+  // A device with no location (an ISP modem, say) goes in the rack of what it is cabled to, not a rack of its own.
+  const placeOf = (d: DeviceNode) => {
+    const own = located.get(d.id);
+    if (own) return own;
+    const near = new Map<string, number>();
+    for (const c of cables) {
+      const other = c.a === d.id ? c.b : c.b === d.id ? c.a : undefined;
+      const where = other ? located.get(other) : undefined;
+      if (where) near.set(where, (near.get(where) ?? 0) + 1);
+    }
+    return [...near].sort((x, y) => y[1] - x[1])[0]?.[0] ?? '';
+  };
   for (const d of devices) {
     if (!rackable(stencil(d.data.stencilId))) continue;
-    const where = (d.data.location ?? '').trim();
+    const where = placeOf(d);
     groups.set(where, [...(groups.get(where) ?? []), d]);
   }
   const racks: Rack[] = [];

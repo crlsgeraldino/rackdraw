@@ -9,7 +9,8 @@ import { getStencil } from '../src/store/useDiagramStore';
 const rack = (over: Partial<Rack>): Rack => ({ id: 'r', name: 'R1', units: 12, items: [], ...over });
 const base = (racks: Rack[], nodes: unknown[] = [], edges: unknown[] = []) =>
   ({ id: 'p', name: 'P', createdAt: 1, pages: [{ id: 'pg', name: 'N', nodes, edges }], racks }) as unknown as Project;
-const blank = (u: number, h: number, id = `b${u}`) => ({ id, kind: 'blank' as const, u, height: h, depth: 'front' as const, label: 'Blank' });
+/** Equipment (or, with kind 'blank', a blanking panel) taking `h` units from U`u`. */
+const blank = (u: number, h: number, id = `b${u}`, kind: 'other' | 'blank' = 'other') => ({ id, kind, u, height: h, depth: 'front' as const, label: kind });
 
 describe('racks overview', () => {
   it('space: used, largest free block, nearly full and full', () => {
@@ -23,6 +24,12 @@ describe('racks overview', () => {
     const [full] = rackOverview(base([rack({ units: 4, items: [blank(1, 4)] })]), getStencil);
     assert.equal(full.level, 'bad');
     assert.equal(full.checks[0].text, 'Full');
+  });
+  it('blanking panels are free space, not used', () => {
+    const [r] = rackOverview(base([rack({ units: 4, items: [blank(1, 4, 'b', 'blank')] })]), getStencil);
+    assert.equal(r.usedU, 0);
+    assert.equal(r.largestFreeU, 4);
+    assert.equal(r.level, 'ok');
   });
   it('a circuit above 80% needs attention; over 100% is a problem', () => {
     const srv = (id: string, w: number) => ({ id, type: 'device', position: { x: 0, y: 0 }, data: { stencilId: 'server', name: id, powerW: w } });
@@ -47,5 +54,16 @@ describe('racks overview', () => {
     const rows = rackTableRows(rackOverview(p, getStencil));
     assert.equal(rows.length, p.racks!.length);
     for (const r of rows) assert.equal(r.length, RACK_TABLE.length);
+  });
+});
+
+describe('Rack from Diagram', () => {
+  it('a device with no location goes in the rack of what it is cabled to', async () => {
+    const { BUILT_IN_TEMPLATES: T } = await import('../src/lib/templates');
+    const med = T.find((t) => t.id === 'tpl-net-medium')!.project;
+    assert.ok(!med.racks!.some((r) => r.name === 'Rack A'), med.racks!.map((r) => r.name).join());
+    const names = new Map(med.pages.flatMap((pg) => pg.nodes).map((n) => [n.id, (n.data as { name?: string }).name]));
+    const mdf = med.racks!.find((r) => r.name === 'MDF rack')!;
+    assert.ok(mdf.items.some((it) => names.get(it.nodeId ?? '') === 'Cable modem'));
   });
 });

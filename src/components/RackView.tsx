@@ -753,9 +753,11 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
       {err && <p className="mb-2 text-xs text-red-600">{err}</p>}
       <Field label="Location"><input className={inputCls} value={rack.location ?? ''} placeholder="e.g. 2nd floor IDF" onFocus={snapshot} onChange={(e) => updateRack(rack.id, { location: e.target.value })} /></Field>
       <Field label="Notes"><textarea className={inputCls} rows={3} value={rack.notes ?? ''} onFocus={snapshot} onChange={(e) => updateRack(rack.id, { notes: e.target.value })} /></Field>
-      <Field label={`Photos${rack.photos?.length ? ` (${rack.photos.length})` : ''}`}>
+      {/* Not a <label> (Field): a click on the strip would go to its first thumbnail. */}
+      <div className="mb-2">
+        <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Photos{rack.photos?.length ? ` (${rack.photos.length})` : ''}</span>
         <PhotoStrip photos={rack.photos ?? []} subject={`rack ${rack.name}`} onChange={(photos) => { snapshot(); updateRack(rack.id, { photos: photos.length ? photos : undefined }); }} />
-      </Field>
+      </div>
 
       <dl className="mt-3 grid grid-cols-2 gap-x-2 gap-y-1 rounded border border-gray-200 p-2 text-xs">
         <dt className="text-gray-500">Used</dt><dd>{used}U of {rack.units}U</dd>
