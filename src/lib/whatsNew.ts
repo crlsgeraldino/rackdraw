@@ -11,6 +11,15 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.18.0',
+    title: 'Before-and-after proposals',
+    items: [
+      'File → Proposal PDF (before and after): every diagram page and rack as the network is today, after the job, and the changes, then the tables. Sheets are numbered NW-01C / NW-01P / NW-01X.',
+      'The rack view follows Review → Scenario: Current leaves planned equipment out, Proposed leaves retired equipment out, and Changes outlines what is new (green, NEW) and going (red, REMOVE).',
+      'Rack pictures and PDF rack sheets show the chosen scenario too, with patch and power cords to hidden equipment left out.',
+    ],
+  },
+  {
     version: '1.17.0',
     title: 'Compliance scope and data flows',
     items: [
