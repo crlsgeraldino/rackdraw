@@ -180,6 +180,8 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
     const ibox = (b: { x: number; y: number; w: number; h: number }) => ({ x: X(b.x), y: Y(b.y), w: inch(b.w), h: inch(b.h) });
 
     const back: VShape[] = [], zones: VShape[] = [], cables: VShape[] = [], front: VShape[] = [], texts: VShape[] = [];
+    // Each device's connection points by port id, so cables glue to them (and follow the device in Visio).
+    const portIndex = new Map<string, string[]>();
     const ordered = [...pg.nodes].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
     for (const n of ordered) {
       const b = box(n.id);
@@ -386,9 +388,10 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
           }
           const k = ub.w / (s.width * (s.style === 'icon' ? 1 : s.scale));
           const kk = (s.style === 'icon' ? 1 : s.scale) * k;
-          const ports = s.ports.map((p) => ({ x: inch((p.x + p.w / 2) * kk), y: inch((p.y + p.h / 2) * kk), name: d.ports?.[p.id]?.label || p.label }));
+          const ports = s.ports.map((p) => ({ x: inch((p.x + p.w / 2) * kk), y: inch((p.y + p.h / 2) * kk), name: d.ports?.[p.id]?.label || p.label, side: p.side }));
+          portIndex.set(n.id, s.ports.map((p) => p.id));
           front.push({
-            kind: 'image', name: d.name, box: ibox(ub), media: name, ports, data: data.filter(([, v]) => v !== ''), angle: rot ? (-rot * Math.PI) / 180 : undefined,
+            kind: 'image', name: d.name, key: n.id, box: ibox(ub), media: name, ports, data: data.filter(([, v]) => v !== ''), angle: rot ? (-rot * Math.PI) / 180 : undefined,
             border: d.border ? { color: d.border.color, weightPt: (d.border.width ?? 1.5) * 0.75, pattern: d.border.pattern } : undefined,
           });
           // Label and info box as drawn.
@@ -424,6 +427,8 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       // Everything drawn for an item on a layer (picture, label, info box) goes on that Visio layer.
       const li = layerIdx(layer);
       if (li) [...front.slice(f0), ...texts.slice(t0)].forEach((v) => { v.layers = li; });
+      // A device's label, info box and tags move with it in Visio.
+      if (n.type === 'device') [...front.slice(f0), ...texts.slice(t0)].forEach((v) => { if (v.key !== n.id) v.follow = n.id; });
     }
 
     // Logical page: zone bands, network boxes (header + device list), the ISP side and routers, and their links.
@@ -527,8 +532,16 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       const role = edgeRole(pg.nodes, { ...e, data: d }, ctx.stencilOf);
       const arrows = d.arrows ?? 'none';
       const ends = [pg.nodes.find((x) => x.id === e.source), pg.nodes.find((x) => x.id === e.target)].map((x) => (x?.type === 'device' ? x.data.name : x?.type === 'shape' ? x.data.text : ''));
+      // Glued at both ends: to the port's connection point, else to the device itself.
+      const glueTo = (id: string, handle?: string | null) => {
+        const ids = portIndex.get(id);
+        if (!ids) return undefined;
+        const k = handle ? ids.indexOf(handle) : -1;
+        return { key: id, ...(k >= 0 ? { port: k } : {}) };
+      };
       cables.push({
-        kind: 'line', name: `${d.cable} ${ends.join(' – ')}`, points: pts, layers: layerIdx(d.layer), line: st.color, lineWeightPt: pt(st.width), dashed: !!st.dash,
+        kind: 'line', name: `${d.cable} ${ends.join(' – ')}`, key: `cable:${e.id}`, points: pts, layers: layerIdx(d.layer), line: st.color, lineWeightPt: pt(st.width), dashed: !!st.dash,
+        glue: { begin: glueTo(e.source, e.sourceHandle), end: glueTo(e.target, e.targetHandle) },
         arrowStart: arrows === 'start' || arrows === 'both', arrowEnd: arrows === 'end' || arrows === 'both',
         data: [['Cable', d.cable], ['Function', roleLabel(role) ?? ''], ['From', ends[0] ?? ''], ['To', ends[1] ?? ''], ['VLAN', d.vlan ?? ''], ['Length', d.length ?? ''], ['Label', d.label ?? '']].filter(([, v]) => v !== '') as [string, string][],
       });
@@ -545,7 +558,7 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
           const len = name.length * 4.9 + 4;
           const q = probe(Math.min(total / 2.2, vertical ? 5 + len / 2 : Math.min(22, total / 4)));
           const w = Math.max(0.16, name.length * 0.052 + 0.08), h2 = 0.12;
-          texts.push({ kind: 'rect', name: `${name} port`, box: { x: X(q.x) - w / 2, y: Y(q.y) - h2 / 2, w, h: h2 }, angle: vertical ? Math.PI / 2 : undefined,
+          texts.push({ kind: 'rect', name: `${name} port`, follow: { key: `cable:${e.id}`, at: fromStart ? 'begin' : 'end' }, box: { x: X(q.x) - w / 2, y: Y(q.y) - h2 / 2, w, h: h2 }, angle: vertical ? Math.PI / 2 : undefined,
             fill: '#FFFFFF', line: st.color, lineWeightPt: 0.4, text: { text: name, sizePt: 5.5, color: '#374151', margin: 0.01 } });
         }
       }
@@ -553,7 +566,7 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       if (text) {
         const mid = path.getPointAtLength(total * (d.labelAt ?? 0.5));
         const w = Math.max(0.4, text.length * 0.062 + 0.12); // room for Visio's text margins and wider font
-        texts.push({ kind: 'rect', box: { x: X(mid.x) - w / 2, y: Y(mid.y) - 0.08, w, h: 0.16 }, fill: '#FFFFFF', line: st.color, lineWeightPt: 0.5, text: { text, color: st.color, ...vLook(d, 6.5) } });
+        texts.push({ kind: 'rect', follow: { key: `cable:${e.id}`, at: 'mid' }, box: { x: X(mid.x) - w / 2, y: Y(mid.y) - 0.08, w, h: 0.16 }, fill: '#FFFFFF', line: st.color, lineWeightPt: 0.5, text: { text, color: st.color, ...vLook(d, 6.5) } });
       }
     }
 
