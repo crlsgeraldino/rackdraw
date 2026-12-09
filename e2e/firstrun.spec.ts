@@ -32,7 +32,10 @@ test('a new template client opens with the whole drawing in view, at most 100%',
       const nodes = [...document.querySelectorAll('.react-flow__node')].map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0);
       const zoom = Number(/scale\(([\d.]+)\)/.exec((document.querySelector('.react-flow__viewport') as HTMLElement).style.transform)?.[1]);
       const inside = nodes.every((r) => r.left >= pane.left - 1 && r.right <= pane.right + 1 && r.top >= pane.top - 1 && r.bottom <= pane.bottom + 1);
-      return nodes.length > 5 && zoom <= 1 && inside;
+      // Nothing drawn under the legend.
+      const lg = document.querySelector('.nc-legend')?.getBoundingClientRect();
+      const clear = !lg || nodes.every((r) => r.right <= lg.left || r.left >= lg.right || r.bottom <= lg.top || r.top >= lg.bottom);
+      return nodes.length > 5 && zoom <= 1 && inside && clear;
     }), { timeout: 5000 }).toBe(true);
     expect(a.errors).toEqual([]);
   } finally {

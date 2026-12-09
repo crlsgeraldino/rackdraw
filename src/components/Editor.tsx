@@ -313,7 +313,13 @@ function Canvas() {
   const fittedPage = useRef<string | null>(null);
   useEffect(() => {
     if (fittedPage.current === page.id) return;
-    const fitDrawing = () => { fittedPage.current = page.id; void safeFitView(rf, { padding: 0.08, maxZoom: 1 }); };
+    const fitDrawing = () => {
+      fittedPage.current = page.id;
+      // The legend sits over the bottom-left corner of the canvas: keep the drawing clear of it.
+      const legend = document.querySelector('.nc-legend')?.getBoundingClientRect();
+      const left: `${number}px` | '4%' = legend && legend.width > 0 ? `${Math.round(legend.width + 24)}px` : '4%';
+      void safeFitView(rf, { padding: { top: '4%', right: '4%', bottom: '4%', left }, maxZoom: 1 });
+    };
     if (initialized) { fitDrawing(); return; }
     const t = setTimeout(() => {
       if (rf.getNodes().length) return; // still measuring: fitted once they are

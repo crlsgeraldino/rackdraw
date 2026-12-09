@@ -717,9 +717,9 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [onClose]);
-  const item = (icon: string, label: string, run: () => void, danger = false) => (
-    <button key={label} className={`flex w-full items-center gap-3 px-5 py-2 text-left text-sm hover:bg-white/15 ${danger ? 'text-red-200' : ''}`} onClick={run}>
-      <Icon name={icon} size={18} /> {label}
+  const item = (icon: string, label: string, run: () => void, danger = false, title?: string) => (
+    <button key={label} title={title} className={`flex w-full items-center gap-3 px-5 py-2 text-left text-sm hover:bg-white/15 ${danger ? 'text-red-200' : ''}`} onClick={run}>
+      <Icon name={icon} size={18} className="shrink-0" /> {label}
     </button>
   );
   const exp = (icon: string, title: string, sub: string, kind: 'pdf' | 'png' | 'svg' | 'csv' | 'vsdx' | 'docx' | 'pptx' | 'selPng' | 'selSvg' | 'web' | 'proposal') => (
@@ -733,7 +733,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
       <nav className="flex w-56 shrink-0 flex-col bg-[#3955a3] py-3 text-white">
         <button className="mb-3 flex items-center gap-2 px-5 py-1 text-sm hover:bg-white/15" onClick={onClose}><Icon name="goBack" size={22} /> Back</button>
         {item('new', 'New client…', onNew)}
-        {item('open', 'Open… (RackDraw, Visio .vsdx or template .vstx)', onOpen)}
+        {item('open', 'Open…', onOpen, false, 'A RackDraw file, a Visio drawing (.vsdx) or a Visio template (.vstx)')}
         {item('save', 'Save', onSave)}
         {item('save', 'Save As…', () => { onClose(); void saveClient(true); })}
         {item('lock', isProtected(project.id) ? 'Password (protected)…' : 'Protect with password…', () => { onClose(); void setClientPassword(); })}
