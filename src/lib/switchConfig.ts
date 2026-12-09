@@ -135,8 +135,15 @@ function management(p: Project, d: DeviceNode) {
   if (!ip) return null;
   const v = vlanOfIp(ip, p.vlans ?? []);
   const net = parseCidr(v?.subnet);
-  return { ip, vlan: v?.vlan ? Number(v.vlan) || undefined : undefined, prefix: net?.prefix, gateway: v?.gateway };
+  // Only a real VLAN number and a plain IPv4 gateway go into the commands (text from the IP plan could hold anything).
+  const vlan = v?.vlan ? Number(v.vlan) : NaN;
+  const gw = (v?.gateway ?? '').trim();
+  const gateway = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(gw) && gw.split('.').every((o) => Number(o) <= 255) ? gw : undefined;
+  return { ip, vlan: Number.isInteger(vlan) && vlan >= 1 && vlan <= 4094 ? vlan : undefined, prefix: net?.prefix, gateway };
 }
+
+/** Text for a comment line: on one line, whatever the names hold, so it can't start a command of its own. */
+const oneLine = (s: string) => s.replace(/[\x00-\x1f\x7f\u2028\u2029]+/g, ' ');
 
 // A shift by 32 is a shift by 0 in JavaScript, so /0 is spelled out.
 const maskOf = (prefix: number) => (prefix <= 0 ? '0.0.0.0' : [24, 16, 8, 0].map((s) => ((0xffffffff << (32 - prefix)) >>> s) & 255).join('.'));
@@ -150,12 +157,12 @@ export function switchConfig(p: Project, d: DeviceNode, stencil: Stencils, o: Co
   const vlanName = (n: number) => describe((p.vlans ?? []).find((v: VlanDef) => Number(v.vlan) === n)?.name ?? '').replace(/\s+/g, '_');
   const date = o.date ?? new Date().toISOString().slice(0, 10);
   const head = [
-    `RackDraw configuration starter for ${d.data.name}${d.data.model ? ` (${d.data.model})` : st ? ` (${st.name})` : ''}, ${p.name}, ${date}.`,
+    oneLine(`RackDraw configuration starter for ${d.data.name}${d.data.model ? ` (${d.data.model})` : st ? ` (${st.name})` : ''}, ${p.name}, ${date}.`),
     'Covers what the documentation says: VLANs, port descriptions, access / trunk ports, PoE, ports turned off and the',
     'management address. Review it, add the rest (passwords, SNMP, NTP, logging, spanning tree) and test before applying.',
   ];
   const unknown = plans.filter((x) => x.mode === 'unknown').map((x) => x.label);
-  if (unknown.length) head.push(`No VLAN documented for port${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')}: left as ${unknown.length === 1 ? 'it is' : 'they are'}.`);
+  if (unknown.length) head.push(oneLine(`No VLAN documented for port${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')}: left as ${unknown.length === 1 ? 'it is' : 'they are'}.`));
 
   if (o.style === 'table') {
     const lines = ['Port\tDescription\tMode\tVLAN(s)\tPoE\tEnabled'];

@@ -2,6 +2,8 @@
 
 import { notify } from '@/components/MessageHost';
 import { drawingCables } from '@/lib/rackOnly';
+import { sanitizeClip } from '@/lib/sanitize';
+import { modalOpen, useModalOpen } from '@/lib/modal';
 import {
   ConnectionMode,
   MarkerType,
@@ -115,10 +117,10 @@ function useClipboardEvents() {
       if (!inField(e.target) && !window.getSelection()?.toString() && useDiagram.getState().view === 'diagram') put(e, copySelected());
     };
     const onCut = (e: ClipboardEvent) => {
-      if (!inField(e.target) && !window.getSelection()?.toString() && useDiagram.getState().view === 'diagram') put(e, cutSelected());
+      if (!modalOpen() && !inField(e.target) && !window.getSelection()?.toString() && useDiagram.getState().view === 'diagram') put(e, cutSelected());
     };
     const onPaste = (e: ClipboardEvent) => {
-      if (inField(e.target) || useDiagram.getState().view !== 'diagram') return;
+      if (modalOpen() || inField(e.target) || useDiagram.getState().view !== 'diagram') return;
       const raw = e.clipboardData?.getData(CLIP_MIME);
       // A screenshot or copied picture: put it on the page (Visio pastes pictures as shapes too).
       const file = !raw ? [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/')) : undefined;
@@ -129,10 +131,13 @@ function useClipboardEvents() {
       }
       if (!raw) return;
       try {
-        const clip = JSON.parse(raw) as Clipboard;
-        if (clip?.format !== 'netcraft-clip' || !Array.isArray(clip.nodes)) return;
+        const parsed = JSON.parse(raw) as Clipboard;
+        if (parsed?.format !== 'netcraft-clip') return;
+        // Checked like a file: anything can be put on the clipboard.
+        const clean = sanitizeClip(parsed);
+        if (!clean) return;
         e.preventDefault();
-        paste(clip);
+        paste({ format: 'netcraft-clip', ...clean });
       } catch {
         // Not ours.
       }
@@ -159,6 +164,8 @@ function paintOnto(kind: 'node' | 'edge', id: string) {
 
 function Canvas() {
   const rf = useReactFlow<AppNode>();
+  // Delete / Backspace never reach the drawing while a dialog is open over it.
+  const dialogOpen = useModalOpen();
   const project = useCurrentProject();
   const page = useCurrentPage();
   const display = useDisplay();
@@ -416,6 +423,8 @@ function Canvas() {
   // Keyboard shortcuts (outside of text fields).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Not while a dialog is open over the drawing.
+      if (modalOpen()) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       // Find works from anywhere, even while typing in a field.
@@ -542,7 +551,7 @@ function Canvas() {
         snapToGrid={snap}
         snapGrid={[gridSize / 2, gridSize / 2]}
         disableKeyboardA11y
-        deleteKeyCode={['Delete', 'Backspace']}
+        deleteKeyCode={dialogOpen ? null : ['Delete', 'Backspace']}
         multiSelectionKeyCode={['Shift', 'Control', 'Meta']}
         minZoom={0.1}
         maxZoom={4}
@@ -618,7 +627,7 @@ export default function Editor() {
   // Undo/redo work in both views (outside of text fields, which have their own undo).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (inField(e.target)) return;
+      if (inField(e.target) || modalOpen()) return;
       const mod = e.ctrlKey || e.metaKey;
       const { undo, redo } = useDiagram.getState();
       // Full Screen (F5): arrows / Page Up / Page Down change page, Esc ends.

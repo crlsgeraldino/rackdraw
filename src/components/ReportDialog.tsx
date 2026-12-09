@@ -91,7 +91,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
   const sel = 'rounded border border-gray-300 px-1.5 py-1 text-sm';
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="flex max-h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-label="Reports">
+      <div className="flex max-h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Reports">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Reports</h2>
           <span className="ml-3 text-xs text-gray-500">Pick the devices and fields, then export to Excel, Word or CSV. Reports are saved with this client.</span>

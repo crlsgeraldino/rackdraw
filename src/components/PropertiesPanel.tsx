@@ -35,16 +35,18 @@ import { realLength, SET_SCALE_EVENT } from '@/lib/units';
 import type { LengthUnit } from '@/lib/types';
 import { insertPdfBackdrop } from '@/lib/insertPdf';
 
+/** A field's undo step, made only if typing in it changes something. */
+const armSnapshot = () => useDiagram.getState().armSnapshot();
+
 function Field({ label, value, onChange, mono, area, list, after, type }: { label: string; value?: string; onChange: (v: string) => void; mono?: boolean; area?: boolean; list?: string; after?: React.ReactNode; type?: string }) {
-  const snapshot = useDiagram((s) => s.snapshot);
   const cls = `w-full rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500 ${mono ? 'font-mono' : ''}`;
   return (
     <label className="mb-2 block">
       <span className="mb-0.5 flex items-center text-[11px] font-medium text-gray-500">{label}{after && <span className="ml-auto">{after}</span>}</span>
       {area ? (
-        <textarea className={cls} rows={3} value={value ?? ''} onFocus={snapshot} onChange={(e) => onChange(e.target.value)} />
+        <textarea className={cls} rows={3} value={value ?? ''} onFocus={armSnapshot} onChange={(e) => onChange(e.target.value)} />
       ) : (
-        <input className={cls} type={type} value={value ?? ''} list={list} onFocus={snapshot} onChange={(e) => onChange(e.target.value)} />
+        <input className={cls} type={type} value={value ?? ''} list={list} onFocus={armSnapshot} onChange={(e) => onChange(e.target.value)} />
       )}
     </label>
   );
@@ -142,7 +144,6 @@ function NextFreeIp({ onPick }: { onPick: (ip: string) => void }) {
  * turning each keystroke into a number made decimals and thousands impossible to type.
  */
 function NumField({ label, value, onChange, price }: { label: string; value?: number; onChange: (v: number | undefined) => void; price?: boolean }) {
-  const snapshot = useDiagram((s) => s.snapshot);
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
@@ -158,7 +159,7 @@ function NumField({ label, value, onChange, price }: { label: string; value?: nu
         className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-sm outline-none focus:border-blue-500"
         inputMode="decimal"
         value={draft ?? (value === undefined ? '' : String(value))}
-        onFocus={snapshot}
+        onFocus={armSnapshot}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setDraft(null); }}
@@ -379,7 +380,7 @@ function DeviceProps({ node }: { node: DeviceNode }) {
           <div className="flex items-center gap-1">
             <input
               type="number" min={0} max={359} className="w-20 rounded border border-gray-300 px-1.5 py-1 text-sm" value={Math.round(d.rotation ?? 0)}
-              onFocus={() => useDiagram.getState().snapshot()}
+              onFocus={armSnapshot}
               onChange={(e) => useDiagram.getState().setDeviceRotation(node.id, Number(e.target.value) || 0)}
             />
             <span className="text-sm text-gray-500">°</span>
@@ -479,20 +480,20 @@ function PortList({ node, ports, peer }: { node: DeviceNode; ports: PortDef[]; p
                 <div className="space-y-1.5 bg-blue-50/40 px-2 pb-2 pt-1">
                   <label className="block">
                     <span className="text-[10px] text-gray-500">Port name on this device</span>
-                    <input className={`${input} font-mono`} value={pd.label ?? ''} placeholder={p.label} onFocus={snapshot} onChange={(e) => set({ label: e.target.value || undefined })} />
+                    <input className={`${input} font-mono`} value={pd.label ?? ''} placeholder={p.label} onFocus={armSnapshot} onChange={(e) => set({ label: e.target.value || undefined })} />
                   </label>
                   <label className="block">
                     <span className="text-[10px] text-gray-500">Connected to</span>
-                    <input className={input} value={pd.description ?? ''} placeholder={cable || 'e.g. Front desk printer, Core switch port 48'} onFocus={snapshot} onChange={(e) => set({ description: e.target.value })} />
+                    <input className={input} value={pd.description ?? ''} placeholder={cable || 'e.g. Front desk printer, Core switch port 48'} onFocus={armSnapshot} onChange={(e) => set({ description: e.target.value })} />
                   </label>
                   <div className="flex gap-1.5">
                     <label className="block flex-[2]">
                       <span className="text-[10px] text-gray-500">IP</span>
-                      <input className={`${input} font-mono`} value={pd.ip ?? ''} placeholder="10.0.0.50" onFocus={snapshot} onChange={(e) => set({ ip: e.target.value })} />
+                      <input className={`${input} font-mono`} value={pd.ip ?? ''} placeholder="10.0.0.50" onFocus={armSnapshot} onChange={(e) => set({ ip: e.target.value })} />
                     </label>
                     <label className="block flex-1">
                       <span className="text-[10px] text-gray-500">VLAN</span>
-                      <input className={`${input} font-mono`} value={pd.vlan ?? ''} list={VLAN_LIST} onFocus={snapshot} onChange={(e) => set({ vlan: e.target.value })} />
+                      <input className={`${input} font-mono`} value={pd.vlan ?? ''} list={VLAN_LIST} onFocus={armSnapshot} onChange={(e) => set({ vlan: e.target.value })} />
                       <VlanOptions />
                     </label>
                   </div>
@@ -525,7 +526,7 @@ function PortList({ node, ports, peer }: { node: DeviceNode; ports: PortDef[]; p
                   </label>
                   <label className="block">
                     <span className="text-[10px] text-gray-500">Notes</span>
-                    <textarea className={input} rows={2} value={pd.notes ?? ''} placeholder="Patch panel B-12, PoE camera, LACP member…" onFocus={snapshot} onChange={(e) => set({ notes: e.target.value })} />
+                    <textarea className={input} rows={2} value={pd.notes ?? ''} placeholder="Patch panel B-12, PoE camera, LACP member…" onFocus={armSnapshot} onChange={(e) => set({ notes: e.target.value })} />
                   </label>
                   {cable && <p className="text-[10px] text-green-700">Cable on the diagram: {cable}</p>}
                   {cable && <PortPath nodeId={node.id} port={p.id} />}
@@ -604,18 +605,18 @@ function ExtraFieldsEditor({ node }: { node: DeviceNode }) {
               <label key={d.id} className="flex items-center gap-1">
                 <span className={`w-24 shrink-0 truncate text-xs ${missing ? 'text-amber-700' : 'text-gray-600'}`} title={d.required ? `${d.label} (required)` : d.label}>{d.label}{d.required ? ' *' : ''}</span>
                 {d.type === 'list' ? (
-                  <select className={`${input} flex-1 text-xs`} value={v} onFocus={snapshot} onChange={(e) => setValue(d.label, e.target.value)}>
+                  <select className={`${input} flex-1 text-xs`} value={v} onFocus={armSnapshot} onChange={(e) => setValue(d.label, e.target.value)}>
                     <option value="">—</option>
                     {[...new Set([...(d.options ?? []), ...(v && !(d.options ?? []).includes(v) ? [v] : [])])].map((o) => <option key={o} value={o}>{o}</option>)}
                   </select>
                 ) : d.type === 'yesno' ? (
-                  <select className={`${input} flex-1 text-xs`} value={v} onFocus={snapshot} onChange={(e) => setValue(d.label, e.target.value)}>
+                  <select className={`${input} flex-1 text-xs`} value={v} onFocus={armSnapshot} onChange={(e) => setValue(d.label, e.target.value)}>
                     <option value="">—</option><option value="Yes">Yes</option><option value="No">No</option>
                   </select>
                 ) : (
                   <input
                     className={`${input} flex-1 text-xs ${d.type === 'text' ? 'font-mono' : ''}`} type={d.type === 'number' ? 'number' : d.type === 'date' ? 'date' : 'text'}
-                    value={v} onFocus={snapshot} onChange={(e) => setValue(d.label, e.target.value)} aria-label={d.label}
+                    value={v} onFocus={armSnapshot} onChange={(e) => setValue(d.label, e.target.value)} aria-label={d.label}
                   />
                 )}
               </label>
@@ -628,9 +629,9 @@ function ExtraFieldsEditor({ node }: { node: DeviceNode }) {
       <div className="space-y-1">
         {list.map((f, i) => defined.has(key(f.label)) ? null : (
           <div key={i} className="flex gap-1">
-            <input className={`${input} w-24 shrink-0 text-xs`} list="nc-extra-field-names" placeholder="Name" value={f.label} onFocus={snapshot}
+            <input className={`${input} w-24 shrink-0 text-xs`} list="nc-extra-field-names" placeholder="Name" value={f.label} onFocus={armSnapshot}
               onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} aria-label="Field name" />
-            <input className={`${input} flex-1 font-mono text-xs`} placeholder="Value" value={f.value} onFocus={snapshot}
+            <input className={`${input} flex-1 font-mono text-xs`} placeholder="Value" value={f.value} onFocus={armSnapshot}
               onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} aria-label={`${f.label || 'Field'} value`} />
             <button className="shrink-0 px-1 text-gray-400 hover:text-red-600" onClick={() => { snapshot(); set(list.filter((_, j) => j !== i)); }} aria-label={`Remove ${f.label || 'field'}`}>✕</button>
           </div>
@@ -807,7 +808,7 @@ function LinkField({ nodeId, value }: { nodeId: string; value?: string }) {
             className={`min-w-0 flex-1 rounded border px-2 py-1 text-sm outline-none ${invalid ? 'border-red-400' : 'border-gray-300 focus:border-blue-500'}`}
             value={value ?? ''}
             placeholder="https://… or 192.168.1.1"
-            onFocus={snapshot}
+            onFocus={armSnapshot}
             onChange={(e) => set(e.target.value)}
             aria-label="Link address"
           />
@@ -830,10 +831,10 @@ function MoreLinks({ nodeId, links }: { nodeId: string; links?: ExtraLink[] }) {
     <div className="mb-2">
       {list.map((l, i) => (
         <div key={i} className="mb-1 flex gap-1">
-          <input className="w-24 shrink-0 rounded border border-gray-300 px-1.5 py-1 text-xs outline-none focus:border-blue-500" placeholder="Name" value={l.label ?? ''} onFocus={snapshot}
+          <input className="w-24 shrink-0 rounded border border-gray-300 px-1.5 py-1 text-xs outline-none focus:border-blue-500" placeholder="Name" value={l.label ?? ''} onFocus={armSnapshot}
             onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, label: e.target.value || undefined } : x)))} aria-label="Link name" />
           <input className={`min-w-0 flex-1 rounded border px-1.5 py-1 text-xs outline-none ${l.address.trim() && !resolveLink(l.address) ? 'border-red-400' : 'border-gray-300 focus:border-blue-500'}`} placeholder="https://… or 192.168.1.1"
-            value={l.address} onFocus={snapshot} onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, address: e.target.value } : x)))} aria-label="Link address" />
+            value={l.address} onFocus={armSnapshot} onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, address: e.target.value } : x)))} aria-label="Link address" />
           {resolveLink(l.address) && <button className="shrink-0 rounded border border-gray-300 px-1.5 text-[11px] text-blue-700 hover:bg-blue-50" onClick={() => follow(l.address)}>Open</button>}
           <button className="shrink-0 px-1 text-gray-400 hover:text-red-600" aria-label="Remove link" onClick={() => { snapshot(); set(list.filter((_, j) => j !== i)); }}>✕</button>
         </div>
@@ -860,7 +861,7 @@ function CableLength({ id, data }: { id: string; data: CableData }) {
       <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Length</span>
       <div className="flex gap-1">
         <input className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500" value={data.length ?? ''} placeholder={drawn || 'e.g. 42 ft'}
-          onFocus={snapshot} onChange={(e) => update(id, { length: e.target.value || undefined })} />
+          onFocus={armSnapshot} onChange={(e) => update(id, { length: e.target.value || undefined })} />
         {drawn && (
           <button className="shrink-0 rounded border border-gray-300 px-2 text-xs hover:bg-gray-50" onClick={() => { snapshot(); update(id, { length: drawn }); }} title="Use the length measured on the scaled drawing">
             Use {drawn}
@@ -988,7 +989,7 @@ function ShapeProps({ node }: { node: ShapeNode }) {
       ) : (
       <label className="mb-2 block">
         <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Text (or double-click the shape)</span>
-        <textarea className="w-full rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500" rows={3} value={d.text} onFocus={snapshot} onChange={(e) => update(node.id, { text: e.target.value })} />
+        <textarea className="w-full rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500" rows={3} value={d.text} onFocus={armSnapshot} onChange={(e) => update(node.id, { text: e.target.value })} />
       </label>
       )}
       <label className="mb-2 block">
@@ -1055,7 +1056,7 @@ function ShapeProps({ node }: { node: ShapeNode }) {
           <div className="flex items-center gap-1">
             <input
               type="number" min={0} max={359} className="w-20 rounded border border-gray-300 px-1.5 py-1 text-sm" value={Math.round(d.rotation ?? 0)}
-              onFocus={() => useDiagram.getState().snapshot()}
+              onFocus={armSnapshot}
               onChange={(e) => set({ rotation: ((Number(e.target.value) % 360) + 360) % 360 })}
             />
             <span className="text-sm text-gray-500">°</span>
@@ -1301,14 +1302,16 @@ function TitleBlockProps() {
 function MultiField({ label, values, onSet, mono, type }: { label: string; values: string[]; onSet: (v: string) => void; mono?: boolean; type?: string }) {
   const common = values.every((v) => v === values[0]) ? values[0] : null;
   const [draft, setDraft] = useState<string | null>(null);
-  const apply = () => { if (draft !== null && draft !== common) onSet(draft); setDraft(null); };
+  // Esc leaves the box without applying (blur runs before the cleared draft is seen, so it is told).
+  const cancelled = useRef(false);
+  const apply = () => { if (!cancelled.current && draft !== null && draft !== common) onSet(draft); cancelled.current = false; setDraft(null); };
   return (
     <label className="mb-1.5 flex items-center gap-1">
       <span className="w-24 shrink-0 truncate text-xs text-gray-600" title={label}>{label}</span>
       <input className={`min-w-0 flex-1 rounded border border-gray-300 px-1.5 py-1 text-xs outline-none focus:border-blue-500 ${mono ? 'font-mono' : ''}`} type={type ?? 'text'}
         value={draft ?? common ?? ''} placeholder={common === null ? '(several values)' : ''}
         onChange={(e) => setDraft(e.target.value)} onBlur={apply}
-        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setDraft(null); (e.target as HTMLInputElement).blur(); } }} aria-label={label} />
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.preventDefault(); cancelled.current = true; setDraft(null); (e.target as HTMLInputElement).blur(); } }} aria-label={label} />
     </label>
   );
 }

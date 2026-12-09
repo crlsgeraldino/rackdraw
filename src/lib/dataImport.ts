@@ -48,6 +48,8 @@ export function parseCsv(text: string): string[][] {
 }
 
 /** Reads the first worksheet of an .xlsx file into rows of text. */
+const MAX_CELLS = 5_000_000;
+
 export function readXlsx(bytes: Uint8Array): string[][] {
   const files = unzipLimited(bytes, XLSX_LIMITS, (n) => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || n.startsWith('xl/worksheets/sheet'));
   const dec = (n: string) => (files[n] ? new TextDecoder().decode(files[n]) : '');
@@ -78,6 +80,9 @@ export function readXlsx(bytes: Uint8Array): string[][] {
     return n - 1 < MAX_COLS ? n - 1 : -1;
   };
   const out: string[][] = [];
+  // Rows are filled out to their last value: a sheet with a stray value far to the right on every row would take
+  // billions of cells, so there is a limit on the whole table.
+  let total = 0;
   for (const r of Array.from(xml(sheet).getElementsByTagName('row'))) {
     if (out.length >= MAX_ROWS) throw new Error('The sheet has more rows than Excel allows; it may be damaged.');
     const cells: string[] = [];
@@ -90,9 +95,11 @@ export function readXlsx(bytes: Uint8Array): string[][] {
       const ref = c.getAttribute('r');
       const i = ref ? col(ref) : next;
       if (i < 0 || i >= MAX_COLS) continue;
-      cells[i] = val;
+      if (val !== '') cells[i] = val;
       next = i + 1;
     }
+    total += cells.length;
+    if (total > MAX_CELLS) throw new Error('The sheet is too large to import (more than 5 million cells). Copy just the rows you need into a new workbook.');
     out.push(Array.from(cells, (x) => x ?? ''));
   }
   return out;

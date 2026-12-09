@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEscape } from '@/lib/useEscape';
+import { useMemo, useRef, useState } from 'react';
 import { notInScan, parseScan, planScan, type ScanParse, type ScanRow } from '@/lib/scanImport';
 import { STENCILS } from '@/lib/stencils';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -21,11 +22,8 @@ export function ScanImportDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const file = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const stencils = useMemo(
     () => [...STENCILS, ...Object.values(custom)].sort((a, b) => a.name.localeCompare(b.name)),

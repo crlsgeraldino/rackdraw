@@ -1,5 +1,6 @@
 'use client';
 
+import { modalOpen } from '@/lib/modal';
 import { ask } from '@/components/MessageHost';
 import { rackInScenario } from '@/lib/scenario';
 import { fmtRuntime, rackPower, upsRating } from '@/lib/rackPower';
@@ -19,6 +20,9 @@ import { findStencil, getStencil, useCurrentProject, useDiagram } from '@/store/
 import { rackFromDiagram } from './rackFromDiagram';
 import { PhotoStrip } from './PhotoStrip';
 import { cordTargets, INNER_W, RackElevation, rackSize, routeAt, uAtPoint, type CordHandle, type RackPreview } from './RackElevation';
+
+/** A field's undo step, made only if typing in it changes something. */
+const armSnapshot = () => useDiagram.getState().armSnapshot();
 
 /** What is being dragged from the side list. Kept outside React: dragover can't read dataTransfer contents. */
 type Payload =
@@ -370,9 +374,9 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
           <input type="checkbox" checked={showCables} onChange={(e) => setShowCables(e.target.checked)} /> Patch cables
         </label>
         <div className="ml-2 flex items-center gap-1">
-          <button className="rounded border border-gray-200 px-2 py-0.5 hover:bg-gray-50" onClick={() => setWidth((w) => Math.max(160, w - 40))}>−</button>
+          <button className="rounded border border-gray-200 px-2 py-0.5 hover:bg-gray-50" onClick={() => setWidth((w) => Math.max(160, w - 40))} aria-label="Zoom out" title="Zoom out">−</button>
           <span className="w-12 text-center">{Math.round((width / INNER_W) * 100)}%</span>
-          <button className="rounded border border-gray-200 px-2 py-0.5 hover:bg-gray-50" onClick={() => setWidth((w) => Math.min(900, w + 40))}>+</button>
+          <button className="rounded border border-gray-200 px-2 py-0.5 hover:bg-gray-50" onClick={() => setWidth((w) => Math.min(900, w + 40))} aria-label="Zoom in" title="Zoom in">+</button>
         </div>
       </div>
       {error && <div className="border-b border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">{error}</div>}
@@ -466,6 +470,27 @@ function PortCard({ hover }: { hover: { nodeId: string; port: string; x: number;
   );
 }
 
+/**
+ * A number that is applied when the user is done (Enter, or leaving the box), not on every keystroke: typing "12"
+ * into Bottom U must not first move the item to U1. Esc puts the old value back.
+ */
+function DraftNumber({ value, min, max, label, onCommit }: { value: number; min: number; max: number; label: string; onCommit: (n: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const done = () => {
+    const n = Number(draft);
+    if (draft !== null && draft.trim() !== '' && Number.isFinite(n) && n !== value) onCommit(n);
+    setDraft(null);
+  };
+  return (
+    <input type="number" min={min} max={max} className={inputCls} aria-label={label} value={draft ?? value}
+      onChange={(e) => setDraft(e.target.value)} onBlur={done}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') { e.preventDefault(); setDraft(null); }
+      }} />
+  );
+}
+
 function ItemProps({ rack, item, onHot }: { rack: Rack; item: RackItem; onHot: (id: string | null) => void }) {
   const devices = useDevices();
   const { updateRackItem, removeRackItem, updateNodeData, snapshot, setView, selectOnlyNode } = useDiagram.getState();
@@ -481,17 +506,17 @@ function ItemProps({ rack, item, onHot }: { rack: Rack; item: RackItem; onHot: (
       <div className="mb-3 text-[11px] uppercase tracking-wide text-gray-500">{item.kind === 'device' ? 'Mounted device' : 'Accessory'} · {rackLabel(item)}</div>
       {device && d ? (
         <>
-          <Field label="Name / hostname"><input className={inputCls} value={d.name} onFocus={snapshot} onChange={setD('name')} /></Field>
-          <Field label="Model"><input className={inputCls} value={d.model ?? ''} onFocus={snapshot} onChange={setD('model')} /></Field>
-          <Field label="Management IP"><input className={`${inputCls} font-mono`} value={d.ip ?? ''} onFocus={snapshot} onChange={setD('ip')} /></Field>
-          <Field label="Serial number"><input className={`${inputCls} font-mono`} value={d.serial ?? ''} onFocus={snapshot} onChange={setD('serial')} /></Field>
+          <Field label="Name / hostname"><input className={inputCls} value={d.name} onFocus={armSnapshot} onChange={setD('name')} /></Field>
+          <Field label="Model"><input className={inputCls} value={d.model ?? ''} onFocus={armSnapshot} onChange={setD('model')} /></Field>
+          <Field label="Management IP"><input className={`${inputCls} font-mono`} value={d.ip ?? ''} onFocus={armSnapshot} onChange={setD('ip')} /></Field>
+          <Field label="Serial number"><input className={`${inputCls} font-mono`} value={d.serial ?? ''} onFocus={armSnapshot} onChange={setD('serial')} /></Field>
           <div className="flex gap-2">
-            <Field label="Asset tag"><input className={inputCls} value={d.assetTag ?? ''} onFocus={snapshot} onChange={setD('assetTag')} /></Field>
+            <Field label="Asset tag"><input className={inputCls} value={d.assetTag ?? ''} onFocus={armSnapshot} onChange={setD('assetTag')} /></Field>
             <Field label="Power (W)">
-              <input type="number" min={0} className={inputCls} value={d.powerW ?? ''} onFocus={snapshot} onChange={(e) => updateNodeData(device.id, { powerW: e.target.value === '' ? undefined : Number(e.target.value) })} />
+              <input type="number" min={0} className={inputCls} value={d.powerW ?? ''} onFocus={armSnapshot} onChange={(e) => updateNodeData(device.id, { powerW: e.target.value === '' ? undefined : Number(e.target.value) })} />
             </Field>
             <Field label="Weight (lb)">
-              <input type="number" min={0} className={inputCls} value={d.weightLb ?? ''} onFocus={snapshot} onChange={(e) => updateNodeData(device.id, { weightLb: e.target.value === '' ? undefined : Number(e.target.value) })} />
+              <input type="number" min={0} className={inputCls} value={d.weightLb ?? ''} onFocus={armSnapshot} onChange={(e) => updateNodeData(device.id, { weightLb: e.target.value === '' ? undefined : Number(e.target.value) })} />
             </Field>
           </div>
           {isSmallGear(getStencil(d.stencilId)) && (
@@ -511,10 +536,10 @@ function ItemProps({ rack, item, onHot }: { rack: Rack; item: RackItem; onHot: (
           {d.stencilId === 'ups' && (
             <div className="flex gap-2">
               <Field label="UPS output (W)">
-                <input type="number" min={0} className={inputCls} value={d.ups?.capacityW ?? ''} placeholder={String(upsRating(device).capacityW)} onFocus={snapshot} onChange={(e) => updateNodeData(device.id, { ups: { ...d.ups, capacityW: e.target.value === '' ? undefined : Number(e.target.value) } })} />
+                <input type="number" min={0} className={inputCls} value={d.ups?.capacityW ?? ''} placeholder={String(upsRating(device).capacityW)} onFocus={armSnapshot} onChange={(e) => updateNodeData(device.id, { ups: { ...d.ups, capacityW: e.target.value === '' ? undefined : Number(e.target.value) } })} />
               </Field>
               <Field label="Runtime at half load (min)">
-                <input type="number" min={0} className={inputCls} value={d.ups?.runtimeHalfMin ?? ''} placeholder="15" onFocus={snapshot} onChange={(e) => updateNodeData(device.id, { ups: { ...d.ups, runtimeHalfMin: e.target.value === '' ? undefined : Number(e.target.value) } })} />
+                <input type="number" min={0} className={inputCls} value={d.ups?.runtimeHalfMin ?? ''} placeholder="15" onFocus={armSnapshot} onChange={(e) => updateNodeData(device.id, { ups: { ...d.ups, runtimeHalfMin: e.target.value === '' ? undefined : Number(e.target.value) } })} />
               </Field>
             </div>
           )}
@@ -527,10 +552,10 @@ function ItemProps({ rack, item, onHot }: { rack: Rack; item: RackItem; onHot: (
 
       <div className="flex gap-2">
         <Field label="Bottom U">
-          <input type="number" min={1} max={rack.units} className={inputCls} value={item.u} onChange={(e) => move({ u: Number(e.target.value) })} />
+          <DraftNumber min={1} max={rack.units} value={item.u} label="Bottom U" onCommit={(u) => move({ u: Math.round(u) })} />
         </Field>
         <Field label="Height (U)">
-          <input type="number" min={1} max={rack.units} className={inputCls} value={item.height} onChange={(e) => move({ height: Math.max(1, Math.round(Number(e.target.value)) || 1) })} />
+          <DraftNumber min={1} max={rack.units} value={item.height} label="Height (U)" onCommit={(h) => move({ height: Math.max(1, Math.round(h) || 1) })} />
         </Field>
       </div>
       <Field label="Mounting depth">
@@ -633,7 +658,13 @@ function ItemPower({ rack, item }: { rack: Rack; item: RackItem }) {
   const inlets = inletsOf(item, d, st);
   const source = sourceOf(item, d, st);
   const cords = validCords(rack, devices, stencil);
-  const sources = powerSources(rack, devices, stencil).filter((s) => s.itemId !== item.id);
+  // Not itself, nor a PDU it feeds (directly or further down): that would plug the power into a loop.
+  const fed = new Set([item.id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const c of cords) if (fed.has(c.to) && !fed.has(c.from)) { fed.add(c.from); grew = true; }
+  }
+  const sources = powerSources(rack, devices, stencil).filter((s) => !fed.has(s.itemId));
   const nameOf = (itemId: string) => {
     const it = rack.items.find((x) => x.id === itemId);
     return it?.kind === 'device' ? devices.get(it.nodeId ?? '')?.data.name ?? 'Device' : `${it?.label || it?.kind || 'Item'} (U${it?.u})`;
@@ -674,7 +705,7 @@ function ItemPower({ rack, item }: { rack: Rack; item: RackItem }) {
       {source && (
         <>
           <Field label="Outlets">
-            <input type="number" min={1} max={48} className={inputCls} value={source.outlets} aria-label="Outlets" onFocus={snapshot}
+            <input type="number" min={1} max={48} className={inputCls} value={source.outlets} aria-label="Outlets" onFocus={armSnapshot}
               onChange={(e) => { const n = Math.max(1, Math.min(48, Math.round(Number(e.target.value)) || 1)); updateRackItem(rack.id, item.id, { outlets: n }); }} />
           </Field>
           <ul className="text-[11px] text-gray-600">
@@ -740,7 +771,7 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
   return (
     <>
       <div className="mb-3 text-[11px] uppercase tracking-wide text-gray-500">Rack</div>
-      <Field label="Name"><input className={inputCls} value={rack.name} onFocus={snapshot} onChange={(e) => updateRack(rack.id, { name: e.target.value })} /></Field>
+      <Field label="Name"><input className={inputCls} value={rack.name} onFocus={armSnapshot} onChange={(e) => updateRack(rack.id, { name: e.target.value })} /></Field>
       <Field label="Size">
         <select
           className={inputCls}
@@ -751,8 +782,8 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
         </select>
       </Field>
       {err && <p className="mb-2 text-xs text-red-600">{err}</p>}
-      <Field label="Location"><input className={inputCls} value={rack.location ?? ''} placeholder="e.g. 2nd floor IDF" onFocus={snapshot} onChange={(e) => updateRack(rack.id, { location: e.target.value })} /></Field>
-      <Field label="Notes"><textarea className={inputCls} rows={3} value={rack.notes ?? ''} onFocus={snapshot} onChange={(e) => updateRack(rack.id, { notes: e.target.value })} /></Field>
+      <Field label="Location"><input className={inputCls} value={rack.location ?? ''} placeholder="e.g. 2nd floor IDF" onFocus={armSnapshot} onChange={(e) => updateRack(rack.id, { location: e.target.value })} /></Field>
+      <Field label="Notes"><textarea className={inputCls} rows={3} value={rack.notes ?? ''} onFocus={armSnapshot} onChange={(e) => updateRack(rack.id, { notes: e.target.value })} /></Field>
       {/* Not a <label> (Field): a click on the strip would go to its first thumbnail. */}
       <div className="mb-2">
         <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Photos{rack.photos?.length ? ` (${rack.photos.length})` : ''}</span>
@@ -850,7 +881,8 @@ export function RackView() {
   // Delete removes the selected rack item (not the device itself).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.closest('input, textarea, select')) return;
+      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (modalOpen()) return; // not behind a dialog
       if ((e.key === 'Delete' || e.key === 'Backspace') && rack && item) removeRackItem(rack.id, item.id);
     };
     window.addEventListener('keydown', onKey);

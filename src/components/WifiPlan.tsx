@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { Panel, ViewportPortal } from '@xyflow/react';
 import { useEffect, useMemo, useState } from 'react';
 import { isWall } from '@/lib/floorplan';
@@ -110,11 +111,8 @@ export function WifiDialog({ onClose }: { onClose: () => void }) {
   const [people, setPeople] = useState(page.wifi?.people ? String(page.wifi.people) : '');
   const [placed, setPlaced] = useState('');
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const m = useMemo(() => wifiModel(page, getStencil), [page]);
   const stats = useMemo(() => (m && m.aps.length ? coverageStats(coverageGrid(m, 90)!) : null), [m]);

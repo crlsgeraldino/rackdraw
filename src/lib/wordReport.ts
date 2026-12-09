@@ -4,7 +4,7 @@ import { getStencil } from '@/store/useDiagramStore';
 import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 import { photoForReport, photoSubjects } from './photos';
 import { writeDocx, type DocBlock } from './docx';
-import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, renderRack, siteRowsForReport, type PageRenderer } from './export';
+import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, pageSheetTitle, renderRack, siteRowsForReport, type PageRenderer } from './export';
 import { pageAlt, rackAlt } from './altText';
 import type { Project } from './types';
 
@@ -50,7 +50,7 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
   for (const pg of p.pages) {
     const img = await renderPage(pg);
     if (!img) continue;
-    blocks.push({ kind: 'pageBreak' }, { kind: 'h1', text: `${pg.kind === 'floorplan' ? 'Floor plan' : 'Diagram'}: ${pg.name}` });
+    blocks.push({ kind: 'pageBreak' }, { kind: 'h1', text: pageSheetTitle(p, pg) });
     add(img.url, img.width, img.height, LAND, pageAlt(p, pg));
   }
   // Racks are tall: they go on portrait pages, like a Visio rack diagram; the tables go back to landscape.

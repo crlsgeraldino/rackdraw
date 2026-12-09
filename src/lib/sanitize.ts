@@ -88,6 +88,16 @@ function cleanDevice(d: Record<string, unknown>) {
   return out;
 }
 
+/** Drawing shapes, zones, notes…: lists and points of the right kind (a freeform's points, a table's cells). */
+function cleanShapeData(d: Record<string, unknown>) {
+  const out = { ...d };
+  if (out.points !== undefined && !(Array.isArray(out.points) && out.points.every((q) => Array.isArray(q) && q.length >= 2 && finite(q[0]) && finite(q[1])))) delete out.points;
+  if (out.cells !== undefined && !(Array.isArray(out.cells) && out.cells.every((r) => Array.isArray(r)))) delete out.cells;
+  if (out.text !== undefined && typeof out.text !== 'string') out.text = finite(out.text) ? String(out.text) : '';
+  if (out.rotation !== undefined && !finite(out.rotation)) delete out.rotation;
+  return out;
+}
+
 /** Returns a safe copy of `raw` as a Project, or throws with a readable reason. */
 export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'): { project: Project; report: SanitizeReport } {
   if (!isObj(raw)) throw new Error('Not a RackDraw diagram file.');
@@ -99,6 +109,9 @@ export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'):
   if (Array.isArray(cleaned.pages)) cleaned.pages = cleaned.pages.filter(isObj);
   const p = migrateProject({ name: fallbackName, createdAt: Date.now(), ...cleaned } as unknown as Project);
 
+  // Ids must be unique across the whole client (pages, and items on every page).
+  const seen = new Set<string>();
+  const pageIds = new Set<string>();
   const pages: Page[] = (p.pages as unknown[]).filter(isObj).map((pg) => {
     const nodes = (Array.isArray(pg.nodes) ? pg.nodes : []).filter((n: unknown): n is AppNode => {
       const ok = isObj(n) && typeof n.id === 'string' && !!n.id && typeof n.type === 'string'
@@ -107,40 +120,82 @@ export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'):
       return ok;
     });
     // Duplicate ids would confuse the canvas: keep the first.
-    const seen = new Set<string>();
     const unique = nodes.filter((n) => (seen.has(n.id) ? (report.droppedNodes++, false) : (seen.add(n.id), true)));
+    const here = new Set(unique.map((n) => n.id));
     const edges = (Array.isArray(pg.edges) ? pg.edges : []).filter((e: unknown): e is CableEdge => {
-      const ok = isObj(e) && typeof e.id === 'string' && typeof e.source === 'string' && typeof e.target === 'string' && seen.has(e.source) && seen.has(e.target);
+      const ok = isObj(e) && typeof e.id === 'string' && typeof e.source === 'string' && typeof e.target === 'string' && here.has(e.source) && here.has(e.target);
       if (!ok) report.droppedEdges++;
       return ok;
     });
+    let id = typeof pg.id === 'string' && pg.id ? pg.id : `p-${uid()}`;
+    if (pageIds.has(id)) id = `p-${uid()}`;
+    pageIds.add(id);
+    const page = { ...(pg as unknown as Page) };
+    // Page settings of the wrong kind are dropped (a page still opens without them).
+    if (page.scale !== undefined && !(isObj(page.scale) && finite(page.scale.perPx) && page.scale.perPx > 0)) delete page.scale;
+    if (page.setup !== undefined && !isObj(page.setup)) delete page.setup;
+    if (page.wifi !== undefined && !isObj(page.wifi)) delete page.wifi;
+    if (page.lvLayout !== undefined && !isObj(page.lvLayout)) delete page.lvLayout;
+    if (page.redundancy !== undefined) page.redundancy = Array.isArray(page.redundancy) ? page.redundancy.filter(isObj) as Page['redundancy'] : undefined;
+    if (typeof page.kind !== 'string') delete (page as Partial<Page>).kind;
+    if (page.backgroundId !== undefined && typeof page.backgroundId !== 'string') delete page.backgroundId;
     return {
-      ...(pg as unknown as Page),
-      id: typeof pg.id === 'string' && pg.id ? pg.id : `p-${uid()}`,
+      ...page,
+      id,
       name: typeof pg.name === 'string' ? pg.name : 'Page',
-      nodes: unique.map((n) => ({ ...n, selected: false, ...(n.type === 'device' ? { data: cleanDevice(n.data as unknown as Record<string, unknown>) } : {}) }) as AppNode),
+      nodes: unique.map((n) => ({ ...n, selected: false, data: n.type === 'device' ? cleanDevice(n.data as unknown as Record<string, unknown>) : cleanShapeData(n.data as unknown as Record<string, unknown>) }) as AppNode),
       edges: edges.map((e) => ({ ...e, data: cleanCable(e.data), selected: false })) as CableEdge[],
     };
   });
   if (!pages.length) throw new Error('This file has no pages.');
 
   const ids = new Set(pages.flatMap((pg) => pg.nodes.map((n) => n.id)));
-  const racks = (Array.isArray(p.racks) ? p.racks : []).filter(isObj).map((r) => ({
+  const rackIds = new Set<string>();
+  const racks = (Array.isArray(p.racks) ? p.racks : []).filter(isObj).map((r) => {
+    let id = typeof r.id === 'string' && r.id ? r.id : `r-${uid()}`;
+    if (rackIds.has(id)) id = `r-${uid()}`;
+    rackIds.add(id);
+    // A device is mounted once; a slot whose device is gone is dropped, and so are cords to dropped slots.
+    const mounted = new Set<string>();
+    const items = (Array.isArray(r.items) ? r.items : [])
+      .filter((it) => isObj(it) && finite(it.u) && finite(it.height) && (!it.nodeId || ids.has(it.nodeId)))
+      .filter((it) => !it.nodeId || (mounted.has(it.nodeId) ? false : (mounted.add(it.nodeId), true)))
+      .map((it) => (it.shelf !== undefined && !(isObj(it.shelf) && typeof it.shelf.id === 'string' && finite(it.shelf.x)) ? { ...it, shelf: undefined } : it))
+      .map((it) => (it.outlets !== undefined && !(finite(it.outlets) && it.outlets >= 1 && it.outlets <= 48) ? { ...it, outlets: undefined } : it));
+    const itemIds = new Set(items.map((it) => it.id));
+    return {
     ...r,
+    id,
+    name: typeof r.name === 'string' ? r.name : finite(r.name) ? String(r.name) : 'Rack',
     feedVolts: finite(r.feedVolts) ? r.feedVolts : undefined,
     feedAmps: finite(r.feedAmps) ? r.feedAmps : undefined,
     units: finite(r.units) && r.units > 0 ? Math.min(60, Math.round(r.units)) : 42,
     photos: cleanPhotos(r.photos),
-    items: (Array.isArray(r.items) ? r.items : [])
-      .filter((it) => isObj(it) && finite(it.u) && finite(it.height) && (!it.nodeId || ids.has(it.nodeId)))
-      .map((it) => (it.shelf !== undefined && !(isObj(it.shelf) && typeof it.shelf.id === 'string' && finite(it.shelf.x)) ? { ...it, shelf: undefined } : it))
-      .map((it) => (it.outlets !== undefined && !(finite(it.outlets) && it.outlets >= 1 && it.outlets <= 48) ? { ...it, outlets: undefined } : it)),
+    items,
     power: Array.isArray(r.power)
-      ? r.power.filter((c: unknown) => isObj(c) && typeof c.id === 'string' && typeof c.from === 'string' && typeof c.inlet === 'string' && typeof c.to === 'string' && finite(c.outlet))
+      ? r.power.filter((c: unknown) => isObj(c) && typeof c.id === 'string' && typeof c.from === 'string' && typeof c.inlet === 'string' && typeof c.to === 'string' && finite(c.outlet)
+        && itemIds.has(c.from) && itemIds.has(c.to))
       : undefined,
-  }));
+    };
+  });
+  // Client-wide settings of the wrong kind (a list where settings belong, text where a list belongs) are dropped:
+  // the screens read them on every render.
+  const list = <T,>(v: unknown) => (Array.isArray(v) ? (v.filter(isObj) as unknown as T[]) : undefined);
+  const obj = <T,>(v: unknown) => (isObj(v) ? (v as T) : undefined);
+  const headerFooter = obj<Project['headerFooter']>(p.headerFooter);
+  const strings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+  const titleBlock = obj<NonNullable<Project['titleBlock']>>(p.titleBlock);
   const project: Project = {
-    ...p,
+    ...(texts({ ...p } as unknown as Record<string, unknown>, ['site', 'address', 'contact', 'notes', 'theme']) as unknown as Project),
+    layers: list(p.layers),
+    fieldDefs: list(p.fieldDefs),
+    reports: list(p.reports),
+    display: obj(p.display),
+    dataLink: obj(p.dataLink),
+    quote: obj(p.quote),
+    compliance: obj(p.compliance),
+    headerFooter: headerFooter && strings(headerFooter.header) && strings(headerFooter.footer) ? headerFooter : undefined,
+    titleBlock: titleBlock ? { ...titleBlock, revisions: list(titleBlock.revisions) } : undefined,
     name: typeof p.name === 'string' && p.name.trim() ? p.name : fallbackName,
     pages,
     racks,
@@ -154,6 +209,21 @@ export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'):
     updatedAt: finite(p.updatedAt) ? p.updatedAt : Date.now(),
   };
   return { project, report };
+}
+
+/**
+ * Items pasted from the clipboard, checked like a file (another window or page can put anything there): only
+ * well-formed items, and cables between them. null = nothing usable.
+ */
+export function sanitizeClip(raw: unknown): { nodes: AppNode[]; edges: CableEdge[] } | null {
+  if (!isObj(raw) || !Array.isArray(raw.nodes)) return null;
+  try {
+    const { project } = sanitizeProject({ name: 'Clip', pages: [{ id: 'clip', name: 'Clip', nodes: raw.nodes, edges: Array.isArray(raw.edges) ? raw.edges : [] }] });
+    const [pg] = project.pages;
+    return pg.nodes.length ? { nodes: pg.nodes, edges: pg.edges } : null;
+  } catch {
+    return null;
+  }
 }
 
 const STENCIL_CATEGORIES = new Set(['Firewalls', 'Switching', 'Wireless', 'Servers', 'Endpoints', 'WAN', 'Layout', 'Custom', 'Personal', 'Carrier', 'Cabling', 'Infrastructure', 'Security']);

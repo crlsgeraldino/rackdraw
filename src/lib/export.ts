@@ -405,6 +405,12 @@ export async function exportImage(kind: 'png' | 'svg', p: Project, bounds: Rect,
   download(`${safeName(p.name)}${suffix}.${kind}`, url);
 }
 
+/** Title of a page's sheet in every report (PDF, print, Word, slides): per page when the drawing has several. */
+export function pageSheetTitle(p: Project, pg: Page) {
+  if (p.pages.filter((x) => !x.background).length <= 1) return 'Network diagram';
+  return `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}`;
+}
+
 /* ---------- title block ---------- */
 
 /** Cells of the drawing title block (Visio-style border/title), left to right. "Page" is filled in per sheet. */
@@ -515,7 +521,9 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
    * once the report is finished), else, or if that fails, as a picture at print resolution.
    */
   const toVector = desktopSvgToPdf();
-  const vectors: { page: number; x: number; y: number; w: number; h: number; pdf: Uint8Array }[] = [];
+  /** `over`: drawn over the picture (the page legend), on a spare sheet placed on top and then removed. */
+  type Vector = { page: number; x: number; y: number; w: number; h: number; pdf: Uint8Array; over?: () => void };
+  const vectors: Vector[] = [];
   type Art = { url: string; width: number; height: number };
   const sharp = async (svg: () => Promise<Art | null>, png: () => Promise<Art | null>): Promise<(Art & { pdf?: Uint8Array }) | null> => {
     if (toVector) {
@@ -527,13 +535,17 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     }
     return png();
   };
-  const picture = (title: string, img: Art & { pdf?: Uint8Array }, no = '') => {
+  const picture = (title: string, img: Art & { pdf?: Uint8Array }, no = ''): Vector | undefined => {
     newPage();
     header(title, no, true);
     const top = pictureTop;
     const ratio = Math.min((R - L) / img.width, (bottom - top) / img.height);
-    if (img.pdf) vectors.push({ page: doc.getCurrentPageInfo().pageNumber, x: L, y: top, w: img.width * ratio, h: img.height * ratio, pdf: img.pdf });
-    else doc.addImage(img.url, 'PNG', L, top, img.width * ratio, img.height * ratio, undefined, 'FAST');
+    if (img.pdf) {
+      const v: Vector = { page: doc.getCurrentPageInfo().pageNumber, x: L, y: top, w: img.width * ratio, h: img.height * ratio, pdf: img.pdf };
+      vectors.push(v);
+      return v;
+    }
+    doc.addImage(img.url, 'PNG', L, top, img.width * ratio, img.height * ratio, undefined, 'FAST');
   };
 
   // Legend of each diagram page (lib/pageLegend.ts: the line styles and colours used on it), in its top-right corner.
@@ -586,9 +598,11 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
         if (opts.proposal) await opts.proposal.show(v);
         const img = await sharp(() => renderPage(pg, { transparent: bgDesign, svg: true }), () => renderPage(pg, { transparent: bgDesign }));
         if (!img) continue;
-        const t = viewed(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}` : 'Network diagram', pageSheetNumber(p, pg), v);
-        picture(t.title, img, t.no);
-        legend(pg, v);
+        const t = viewed(pageSheetTitle(p, pg), pageSheetNumber(p, pg), v);
+        const vec = picture(t.title, img, t.no);
+        // Over the picture: drawn now, or over the sharp picture once it is placed (see the end).
+        if (vec) vec.over = () => legend(pg, v);
+        else legend(pg, v);
       }
     }
   } finally {
@@ -784,7 +798,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
       const ctx = { page: i, pages: total, sheet: sheetTitles[i - 1] ?? '' };
       ([[hf!.header, 20], [hf!.footer, H - 14]] as const).forEach(([parts, y]) => {
         parts.forEach((t, k) => {
-          const s = expandHF(t, p, ctx);
+          const s = pdfText(expandHF(t, p, ctx));
           if (s) doc.text(s, k === 0 ? m : k === 1 ? W / 2 : W - m, y, { align: k === 0 ? 'left' : k === 1 ? 'center' : 'right' });
         });
       });
@@ -803,13 +817,24 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
   const name = `${safeName(p.name)}.pdf`;
   if (!vectors.length) { doc.save(name); return; }
   // The sharp pictures go on their sheets (pdf-lib measures from the bottom of the page, jsPDF from the top).
+  // What goes over a sharp picture (its legend) is drawn on a spare sheet at the end, laid over it, then removed.
+  const spares = new Map<Vector, number>();
+  for (const v of vectors) {
+    if (!v.over) continue;
+    doc.addPage();
+    v.over();
+    spares.set(v, doc.getNumberOfPages());
+  }
   const { PDFDocument } = await import('pdf-lib');
   const out = await PDFDocument.load(doc.output('arraybuffer'));
   for (const v of vectors) {
     const [art] = await out.embedPdf(v.pdf, [0]);
     const page = out.getPage(v.page - 1);
     page.drawPage(art, { x: v.x, y: page.getHeight() - v.y - v.h, width: v.w, height: v.h });
+    const spare = spares.get(v);
+    if (spare) page.drawPage(await out.embedPage(out.getPage(spare - 1)));
   }
+  for (const n of [...spares.values()].sort((a, b) => b - a)) out.removePage(n - 1);
   // Plain objects (no object streams), as jsPDF writes them: readable by older PDF viewers and print tools too.
   downloadBlob(name, new Blob([(await out.save({ useObjectStreams: false })) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }));
 }
@@ -888,7 +913,7 @@ function drawBorderPdf(doc: Pdf, parts: BorderPart[]) {
       doc.setFont('helvetica', p.bold ? 'bold' : 'normal');
       doc.setFontSize(p.size);
       doc.setTextColor(p.color);
-      doc.text(p.text, p.x, p.y, p.up ? { angle: 90 } : { align: p.anchor === 'middle' ? 'center' : p.anchor === 'end' ? 'right' : 'left' });
+      doc.text(pdfText(p.text), p.x, p.y, p.up ? { angle: 90 } : { align: p.anchor === 'middle' ? 'center' : p.anchor === 'end' ? 'right' : 'left' });
     }
   }
   doc.setTextColor(0);
@@ -915,7 +940,7 @@ function drawTitleBlock(doc: Pdf, cells: { label: string; value: string; weight:
     doc.setFont('helvetica', i === 0 ? 'bold' : 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(20);
-    doc.text(doc.splitTextToSize(c.value, cw - 8)[0] ?? '', cx + 4, y + h - 8);
+    doc.text(doc.splitTextToSize(pdfText(c.value), cw - 8)[0] ?? '', cx + 4, y + h - 8);
     cx += cw;
   });
   doc.setTextColor(0);

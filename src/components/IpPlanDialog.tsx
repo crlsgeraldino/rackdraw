@@ -1,14 +1,18 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { setFocus } from './FocusLayer';
 import { ask, notify } from '@/components/MessageHost';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
 import { deviceIps, ipPlanProblems, subnetUsage, undefinedVlans, vlanOfIp, vlansInUse, type VlanDef } from '@/lib/ipam';
 import { writeXlsx } from '@/lib/xlsx';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { csvOf } from '@/lib/csv';
 import { guessZone, ZONES, type ZoneKind } from '@/lib/logicalView';
+
+/** A field's undo step, made only if typing in it changes something. */
+const armSnapshot = () => useDiagram.getState().armSnapshot();
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -31,11 +35,8 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<'plan' | 'ips'>('plan');
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) onClose(); };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const save = (list: VlanDef[]) => updateProject({ vlans: list });
   const change = (id: string, patch: Partial<VlanDef>) => save(vlans.map((v) => (v.id === id ? { ...v, ...patch } : v)));
@@ -79,7 +80,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
       value={(v[key] as string) ?? ''}
       placeholder={placeholder}
       aria-label={`${placeholder} for VLAN ${v.vlan}`}
-      onFocus={snapshot}
+      onFocus={armSnapshot}
       onChange={(e) => change(v.id, { [key]: e.target.value })}
     />
   );

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEscape } from '@/lib/useEscape';
+import { useMemo, useState } from 'react';
 import { assetLabels, cableLabels, LABEL_CSS, LABEL_SHEETS, labelledCables, labelSheetsHtml, panelStrips, stripsHtml } from '@/lib/labels';
 import { activePage } from '@/lib/project';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -45,11 +46,8 @@ export function LabelsDialog({ onClose }: { onClose: () => void }) {
   const sheet = LABEL_SHEETS.find((s) => s.id === sheetId)!;
   const pageId = thisPage ? activePage(project).id : undefined;
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const unnumbered = useMemo(() => labelledCables(project, pageId).filter((c) => !c.e.data?.label?.trim()).length, [project, pageId]);
   const { html, count, sheets } = useMemo(() => {

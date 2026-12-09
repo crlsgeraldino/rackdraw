@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEscape } from '@/lib/useEscape';
+import { useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
 import { circuitRows, LIFE_STATES, lifecycleRows, SOON_DAYS, whenText, type LifeState } from '@/lib/lifecycle';
 import { FORECAST_HEADER, forecastRows, replacementForecast, type Forecast } from '@/lib/forecast';
@@ -27,11 +28,8 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
   const [filter, setFilter] = useState<Filter>(() => (rows.some((r) => r.state === 'expired' || r.state === 'soon') ? 'attention' : 'all'));
   const currency = project.quote?.currency ?? QUOTE_DEFAULTS.currency;
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const rank: Record<LifeState, number> = { expired: 0, soon: 1, ok: 2, unknown: 3 };
   const shown = rows
@@ -158,7 +156,7 @@ function PriceCell({ value, currency, onSave }: { value?: number; currency: stri
       className="w-24 rounded border border-gray-300 px-1.5 py-0.5 text-right text-xs tabular-nums outline-none focus:border-blue-500"
       value={draft ?? (value !== undefined ? String(value) : '')} placeholder="price" aria-label="Unit price" inputMode="decimal"
       title={value !== undefined ? money(value, currency) : 'Unit price: the same price book as the Bill of Materials'}
-      onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setDraft(null); }}
+      onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.preventDefault(); setDraft(null); } }}
     />
   );
 }

@@ -19,6 +19,8 @@ export const RELEASES: ReleaseNotes[] = [
       'They print, and appear on the PDF report’s diagram and rack sheets, under your border and title block.',
       'Three new themes: Navy & Gold, Berry and Sand.',
       'Sharp PDFs and printouts: the PDF report and Print now carry diagrams and racks as real lines and text, crisp at any zoom (and the PDF is smaller).',
+      'Safer editing: shortcuts no longer reach the drawing behind an open dialog, Esc closes only the top dialog and cancels table edits, and clicking into a field no longer clears Redo.',
+      'More accurate numbers: free ports in the Bill of Materials match the Port Map, retired equipment is left out of the BOM, chained PDUs add up correctly, and IPs written on ports count in Check Diagram and Next free IP.',
     ],
   },
   {

@@ -5,7 +5,8 @@
  * connected to it, out of scope), and how the regulated data flows. The Logical network page draws it, Check Diagram
  * flags the gaps, and the PDF report lists it (lib/compliance.ts).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEscape } from '@/lib/useEscape';
+import { useMemo, useState } from 'react';
 import { FRAMEWORKS, SCOPE_STYLE, type Compliance, type DataFlow, type Framework, type Scope } from '@/lib/compliance';
 import type { VlanDef } from '@/lib/ipam';
 import { allDevices } from '@/lib/project';
@@ -22,11 +23,8 @@ export function ComplianceDialog({ onClose }: { onClose: () => void }) {
   const vlans = useMemo(() => project.vlans ?? [], [project.vlans]);
   const flows = c?.flows ?? [];
   const [, force] = useState(0);
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) onClose(); };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const setC = (patch: Partial<Compliance> | null) => { snapshot(); updateProject({ compliance: patch === null ? undefined : { framework: 'pci', ...c, ...patch } }); };
   const setScope = (v: VlanDef, scope: Scope | undefined) => { snapshot(); updateProject({ vlans: vlans.map((x) => (x.id === v.id ? { ...x, scope } : x)) }); };

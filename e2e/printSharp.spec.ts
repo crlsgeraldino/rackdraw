@@ -20,7 +20,7 @@ test('printed diagrams and racks, and those in the PDF report, are lines and tex
     await page.getByRole('dialog', { name: 'Print' }).getByRole('button', { name: 'Print…' }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __printed: number }).__printed), { timeout: 60_000 }).toBe(1);
     // What the printer would get (the print-only copy is still in the page until "afterprint").
-    const pdf = await app.evaluate(async ({ BrowserWindow }) => Buffer.from(await BrowserWindow.getAllWindows()[0].webContents.printToPDF({})).toString('base64'));
+    const pdf = await app.evaluate(async ({ BrowserWindow }) => Buffer.from(await BrowserWindow.getAllWindows().find((w) => w.isVisible())!.webContents.printToPDF({})).toString('base64'));
     const bytes = Buffer.from(pdf, 'base64');
     fs.writeFileSync(path.join(a.files, 'print.pdf'), bytes);
 

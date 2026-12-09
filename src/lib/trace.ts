@@ -50,7 +50,16 @@ export interface Trace {
 
 type Stencils = (id: string) => StencilDef | undefined;
 
+/** The index of a client, made once per version of it (a client is never changed in place): Port Maps, Sites and
+ * Racks Overview trace every port, and rebuilding it for each one made big clients slow. */
+const indexes = new WeakMap<Project, ReturnType<typeof buildIndex>>();
 function index(p: Project) {
+  let ix = indexes.get(p);
+  if (!ix) { ix = buildIndex(p); indexes.set(p, ix); }
+  return ix;
+}
+
+function buildIndex(p: Project) {
   const devices = new Map<string, DeviceNode>();
   const byPort = new Map<string, { e: CableEdge; pageId: string }[]>();
   for (const pg of p.pages) {
@@ -79,10 +88,9 @@ function hop(ix: ReturnType<typeof index>, stencil: Stencils, nodeId: string, po
 }
 
 /** One direction: from a port, out along `first` (or its only cable), through patch panels, to the end. */
-function walk(ix: ReturnType<typeof index>, stencil: Stencils, nodeId: string, port: string | undefined, skip?: string) {
+function walk(ix: ReturnType<typeof index>, stencil: Stencils, nodeId: string, port: string | undefined, skip?: string, seen = new Set<string>()) {
   const hops: TraceHop[] = [];
   const links: TraceLink[] = [];
-  const seen = new Set<string>();
   let at = { nodeId, port };
   let from = skip;
   for (let guard = 0; guard < 64; guard++) {
@@ -111,7 +119,8 @@ export function tracePath(p: Project, nodeId: string, port: string | undefined, 
   if (!cables.length) return { hops: [start], links: [] };
   const a = walk(ix, stencil, nodeId, port, start.passThrough ? cables[1]?.e.id : undefined);
   if (!start.passThrough || cables.length < 2) return { hops: [start, ...a.hops], links: a.links };
-  const b = walk(ix, stencil, nodeId, port, cables[0].e.id);
+  // The other way, never back over a cable already walked (a loop of patch panels would list it twice).
+  const b = walk(ix, stencil, nodeId, port, cables[0].e.id, new Set(a.links.map((l) => l.edgeId)));
   return { hops: [...b.hops.reverse(), start, ...a.hops], links: [...b.links.reverse(), ...a.links] };
 }
 

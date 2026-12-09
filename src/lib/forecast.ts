@@ -63,8 +63,13 @@ export interface Forecast {
 }
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const validDate = (s?: string) => {
-  const m = s?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+const validDate = (raw?: string) => {
+  // Dates as Lifecycle reads them (lifecycle.ts daysUntil): ISO, or another written date ("12/31/2025") as ISO.
+  const t = raw?.trim();
+  if (!t) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) { const at = Date.parse(t); return Number.isFinite(at) ? iso(new Date(at)) : undefined; }
+  const s = t;
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return undefined;
   // The day must exist ("2026-02-30" does not).
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));

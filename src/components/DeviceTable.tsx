@@ -142,7 +142,9 @@ function toItemEdits(list: { row: Row; patch: Record<string, unknown> }[]): Item
 /** One editable cell: Enter / leaving saves; pasting several cells (from Excel) fills down and across. */
 function Cell({ value, mono, onSave, onPasteGrid }: { value: string; mono?: boolean; onSave: (v: string) => void; onPasteGrid: (grid: string[][]) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const save = () => { if (draft !== null && draft !== value) onSave(draft); setDraft(null); };
+  // Esc leaves the cell without saving (blur runs before the cleared draft is seen, so it is told).
+  const cancelled = useRef(false);
+  const save = () => { if (!cancelled.current && draft !== null && draft !== value) onSave(draft); cancelled.current = false; setDraft(null); };
   return (
     <input
       className={`h-full w-full bg-transparent px-1.5 text-xs outline-none focus:bg-white focus:ring-1 focus:ring-blue-400 ${mono ? 'font-mono' : ''}`}
@@ -154,7 +156,7 @@ function Cell({ value, mono, onSave, onPasteGrid }: { value: string; mono?: bool
         setDraft(null);
         onPasteGrid(t.replace(/\r?\n$/, '').split(/\r?\n/).map((line) => line.split('\t')));
       }}
-      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setDraft(null); (e.target as HTMLInputElement).blur(); } }}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.preventDefault(); cancelled.current = true; setDraft(null); (e.target as HTMLInputElement).blur(); } }}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, renderRack, siteRowsForReport, titleBlockCells, type PageRenderer } from './export';
+import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, pageSheetTitle, renderRack, siteRowsForReport, titleBlockCells, type PageRenderer } from './export';
 import { getStencil } from '@/store/useDiagramStore';
 import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 import { FRAME_COLOR, type Project } from './types';
@@ -107,7 +107,7 @@ export async function printProject(p: Project, renderPage: PageRenderer, o: Prin
     if (!o.pageIds.includes(pg.id)) continue;
     // As SVG: the printer (or Save as PDF) gets lines and text rather than a picture, so they stay sharp.
     const img = await renderPage(pg, { transparent: bgDesign, svg: true });
-    if (img) pictures.push({ title: p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : 'Diagram'}: ${pg.name}` : 'Network diagram', url: img.url });
+    if (img) pictures.push({ title: pageSheetTitle(p, pg), url: img.url });
   }
   if (o.racks) {
     for (const rack of p.racks ?? []) {

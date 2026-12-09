@@ -8,6 +8,7 @@ import { validCords } from './powerCords';
 import { circuitName } from './lifecycle';
 import { lengthFt } from './length';
 import { allDevices } from './project';
+import { portMap, type PortMapRow } from './portMap';
 import { isPassThrough } from './trace';
 import type { CableData, CableEdge, DeviceNode, PortDef, Project, StencilDef } from './types';
 
@@ -100,7 +101,8 @@ export interface WorkCounts {
   cords: number;
 }
 
-export function billOfMaterials(p: Project, stencil: Stencils): { sections: BomSection[]; capacity: CapacityRow[]; work: WorkCounts } {
+export function billOfMaterials(all: Project, stencil: Stencils): { sections: BomSection[]; capacity: CapacityRow[]; work: WorkCounts } {
+  const p = withoutRemoved(all);
   const devices = allDevices(p);
   const byId = new Map(devices.map((d) => [d.id, d] as const));
   const edges: CableEdge[] = p.pages.flatMap((pg) => pg.edges).filter((e) => byId.has(e.source) && byId.has(e.target));
@@ -277,9 +279,8 @@ export function billOfMaterials(p: Project, stencil: Stencils): { sections: BomS
     },
   ].filter((s) => s.rows.length);
 
-  /* Port capacity of switches, firewalls and panels. */
-  const used = new Map<string, Set<string>>();
-  for (const e of edges) for (const [nid, h] of [[e.source, e.sourceHandle], [e.target, e.targetHandle]] as const) if (h) used.set(nid, (used.get(nid) ?? new Set()).add(h));
+  /* Port capacity of switches, firewalls and panels: ports in use as the Port Map counts them (cabled, noted as
+     connected or up; disabled ports aren't free), so the BOM, Port Maps, Sites and Racks Overview agree. */
   const capacity: CapacityRow[] = devices
     .filter((d) => {
       const s = st(d);
@@ -288,9 +289,12 @@ export function billOfMaterials(p: Project, stencil: Stencils): { sections: BomS
     })
     .map((d) => {
       const s = st(d)!;
-      const ports = s.ports.filter((x) => x.kind === 'rj45' || x.kind === 'sfp');
-      const u = used.get(d.id) ?? new Set();
-      const n = ports.filter((x) => u.has(x.id)).length;
+      const pm = portMap(p, d.id, stencil);
+      const rows = (pm?.rows ?? []).filter((r) => r.kind === 'rj45' || r.kind === 'sfp');
+      const inUse = (r: PortMapRow) => (r.cabled || !!r.note || r.status === 'up') && r.status !== 'disabled';
+      const u = new Set(rows.filter(inUse).map((r) => r.id));
+      const ports = rows;
+      const n = pm?.used ?? 0;
       const poe = Object.entries(d.data.ports ?? {}).filter(([id, pd]) => pd.poe && u.has(id));
       const poeW = Math.round(poe.reduce((w, [, pd]) => w + (POE_WATTS[pd.poe!] ?? 15.4), 0));
       const budget = POE_BUDGET[s.id] ?? 0;
@@ -298,7 +302,7 @@ export function billOfMaterials(p: Project, stencil: Stencils): { sections: BomS
         n / Math.max(1, ports.length) >= 0.8 ? `${Math.round((n / ports.length) * 100)}% of ports used` : '',
         budget && poeW > budget ? `PoE over budget (${poeW} of ${budget} W)` : budget && poeW > budget * 0.8 ? 'PoE above 80% of budget' : '',
       ].filter(Boolean).join('; ');
-      return { device: d.data.name, model: d.data.model ?? s.defaults?.model ?? s.name, ports: ports.length, used: n, free: ports.length - n, poePorts: poe.length, poeW, poeBudgetW: budget, warning: warn };
+      return { device: d.data.name, model: d.data.model ?? s.defaults?.model ?? s.name, ports: pm?.total ?? ports.length, used: n, free: pm?.free ?? ports.length - n, poePorts: poe.length, poeW, poeBudgetW: budget, warning: warn };
     })
     .sort((a, b) => a.device.localeCompare(b.device));
   return { sections, capacity, work };
@@ -341,6 +345,21 @@ export function scopeBom(sections: BomSection[], work: WorkCounts, on?: OnSite):
     }),
   })).filter((s) => s.rows.length);
   return { sections: supplied, onSite, work: left };
+}
+
+/**
+ * The client after the job: equipment being retired, and cables marked Remove or on retired equipment, are never
+ * ordered or quoted (Review → Scenario; same rules as scenario.ts's cableChange).
+ */
+function withoutRemoved(p: Project): Project {
+  const retired = new Set(p.pages.flatMap((pg) => pg.nodes).filter((n) => n.type === 'device' && n.data.status === 'retired').map((n) => n.id));
+  const cut = (e: CableEdge) => e.data?.change === 'remove' || (e.data?.change !== 'new' && (retired.has(e.source) || retired.has(e.target)));
+  if (!retired.size && !p.pages.some((pg) => pg.edges.some(cut))) return p;
+  return {
+    ...p,
+    pages: p.pages.map((pg) => ({ ...pg, nodes: pg.nodes.filter((n) => !retired.has(n.id)), edges: pg.edges.filter((e) => !cut(e)) })),
+    racks: (p.racks ?? []).map((r) => ({ ...r, items: r.items.filter((it) => !it.nodeId || !retired.has(it.nodeId)) })),
+  };
 }
 
 /** The client's bill as it is quoted: what is supplied, then what is already on site. For reports and exports. */

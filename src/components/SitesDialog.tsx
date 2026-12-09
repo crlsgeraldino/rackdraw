@@ -1,7 +1,8 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { notify } from '@/components/MessageHost';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
 import { GROUP_LABEL, NO_SITE, SITE_TABLE, siteSummaries, siteTableRows, type EquipmentGroup } from '@/lib/sites';
 import { getStencil, useCurrentProject } from '@/store/useDiagramStore';
@@ -14,11 +15,8 @@ export function SitesDialog({ onClose }: { onClose: () => void }) {
   const { sites, links } = useMemo(() => siteSummaries(project, getStencil), [project]);
   const [msg, setMsg] = useState('');
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const totals = useMemo(() => ({
     devices: sites.reduce((n, s) => n + s.devices, 0),

@@ -31,10 +31,11 @@ export function PromptHost() {
   };
   const lines = ask.message.split('\n');
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) done(null); }}>
+    <div className="fixed inset-0 z-[2950] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) done(null); }}>
       <form
         className="w-[min(420px,92vw)] rounded-lg bg-white p-4 shadow-xl"
         role="dialog"
+        aria-modal="true"
         aria-label={lines[0]}
         onSubmit={(e) => { e.preventDefault(); done(field.current?.value ?? ''); }}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } }}

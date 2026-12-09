@@ -10,7 +10,8 @@ export const SET_SCALE_EVENT = 'netcraft:set-scale';
 
 /** Parses a typed distance into a value and unit; plain numbers use `fallback`. Returns null if unreadable. */
 export function parseLength(text: string, fallback: LengthUnit = 'ft'): { value: number; unit: LengthUnit } | null {
-  const t = text.trim().toLowerCase().replace(/,/g, '.');
+  // Commas as cable lengths read them (length.ts): "1,200 ft" is twelve hundred, "1,5 m" is one and a half.
+  const t = text.trim().toLowerCase().replace(/(\d),(\d{3})(?!\d)/g, '$1$2').replace(/,/g, '.');
   if (!t) return null;
   // Feet and inches: 12' 6", 12ft 6in, 12' , 6"
   const fi = t.match(/^(?:(\d+(?:\.\d+)?)\s*(?:'|ft|feet|foot))?\s*(?:(\d+(?:\.\d+)?)\s*(?:"|in|inch|inches))?$/);

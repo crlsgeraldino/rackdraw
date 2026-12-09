@@ -222,11 +222,16 @@ async function svgToPdf(svg, width, height) {
   });
   win.webContents.on('will-navigate', (ev) => ev.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Never longer than a minute: the report then uses the picture instead, and later pictures aren't held up.
+  let timer;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Timed out')), 60_000); });
   try {
-    await win.loadURL(own);
-    const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } });
-    return new Uint8Array(pdf);
+    return await Promise.race([limit, (async () => {
+      await win.loadURL(own);
+      return new Uint8Array(await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } }));
+    })()]);
   } finally {
+    clearTimeout(timer);
     win.destroy();
     fsp.rm(file, { force: true }).catch(() => {});
   }
@@ -370,7 +375,8 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   // RackDraw already running: a double-clicked file opens in the open window.
   app.on('second-instance', (_e, argv) => {
-    const [win] = BrowserWindow.getAllWindows();
+    // The main window (not a hidden one making a PDF picture).
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();

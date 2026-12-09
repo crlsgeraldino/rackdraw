@@ -148,9 +148,11 @@ export function powerLoads(rack: Rack, devices: Map<string, DeviceNode>, stencil
   const warnings: string[] = [];
   const unplugged: string[] = [];
   // The feed (top source) an item's cord leads to: a PDU plugged into a UPS leads to the UPS.
-  const feedOf = (itemId: string): string => {
+  // (A loop of PDUs plugged into each other stops where it started.)
+  const feedOf = (itemId: string, seen = new Set<string>()): string => {
+    seen.add(itemId);
     const up = cords.find((c) => c.from === itemId);
-    return up ? feedOf(up.to) : itemId;
+    return up && !seen.has(up.to) ? feedOf(up.to, seen) : itemId;
   };
   for (const x of parts) {
     if (x.source || !x.inlets.length || !x.d) continue;
@@ -164,11 +166,24 @@ export function powerLoads(rack: Rack, devices: Map<string, DeviceNode>, stencil
       else if (new Set(mine.map((c) => feedOf(c.to))).size === 1) warnings.push(`${x.d.data.name}: both power supplies end up on ${byItem.get(feedOf(mine[0].to))?.source?.label}, so it has no redundancy`);
     }
   }
-  // A PDU's load reaches the UPS it is plugged into.
-  for (const c of cords) {
-    if (!byItem.get(c.from)?.source) continue;
-    add(load, c.to, load.get(c.from) ?? 0);
-    add(fail, c.to, fail.get(c.from) ?? 0);
+  // A PDU's load reaches every source upstream of it (a PDU on a PDU on a UPS: both), each once, whatever order the
+  // cords were made in; a loop of PDUs doesn't count a load twice.
+  const direct = new Map(load), directFail = new Map(fail);
+  for (const s of sources) {
+    const w = direct.get(s.itemId) ?? 0, f = directFail.get(s.itemId) ?? 0;
+    if (!w && !f) continue;
+    const seen = new Set([s.itemId]);
+    const queue = [s.itemId];
+    while (queue.length) {
+      const at = queue.shift()!;
+      for (const c of cords) {
+        if (c.from !== at || seen.has(c.to) || !byItem.get(c.to)?.source) continue;
+        seen.add(c.to);
+        add(load, c.to, w);
+        add(fail, c.to, f);
+        queue.push(c.to);
+      }
+    }
   }
   const out = sources.map((s): SourceLoad => {
     const x = byItem.get(s.itemId)!;

@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { useEffect, useState, type ReactNode } from 'react';
 import { HELP_EVENT, openHelp, SHORTCUTS_EVENT, startNewClient, startOpenFile } from '@/lib/events';
 import { getPref, setPref } from '@/lib/prefs';
@@ -199,11 +200,8 @@ export function HelpHost() {
 }
 
 function HelpDialog({ section, onSection, onClose }: { section: HelpSection; onSection: (s: HelpSection) => void; onClose: () => void }) {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
   const cur = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -269,11 +267,8 @@ export function WhatsNewHost() {
 /** The first start on a computer: three ways to begin. */
 function Welcome({ onClose }: { onClose: () => void }) {
   const go = (fn: () => void) => () => { onClose(); setTimeout(fn, 0); };
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
   const choice = (title: string, sub: string, run: () => void, primary = false) => (
     <button
       className={`w-full rounded-lg border p-4 text-left hover:border-blue-400 hover:bg-blue-50 ${primary ? 'border-blue-300 bg-blue-50/50' : 'border-gray-200'}`}

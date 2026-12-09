@@ -43,6 +43,8 @@ interface Snapshot {
   activePageId: string;
   /** The client's layers (deleting a layer is undone with its items' layer ids). */
   layers?: Layer[];
+  /** The client's theme and page look, for steps that change them (applying a theme). */
+  look?: { theme?: string; display?: DisplaySettings };
 }
 
 /** What a change may touch: the active page's nodes/edges, or project-level pages/racks. */
@@ -91,6 +93,8 @@ interface DiagramState {
   /** Drag a cable's end to another port (Visio: move a connector's glued end). Refused onto a port already cabled. */
   reconnectEdge: (id: string, c: Connection) => void;
   snapshot: () => void;
+  /** For a field gaining focus: an undo step is made only if the field then changes something (see pendingStep). */
+  armSnapshot: () => void;
   undo: () => void;
   redo: () => void;
 
@@ -416,7 +420,22 @@ function pruneRacks(racks: Rack[] | undefined, nodes: AppNode[]): Rack[] {
   const ids = new Set(nodes.map((n) => n.id));
   return (racks ?? []).map((r) => {
     const items = r.items.filter((it) => it.kind !== 'device' || (it.nodeId && ids.has(it.nodeId)));
-    return items.length === r.items.length ? r : { ...r, items };
+    if (items.length === r.items.length) return r;
+    // Power cords to slots that are gone go too (a cord to nothing would count the rack as cabled).
+    const left = new Set(items.map((it) => it.id));
+    return { ...r, items, ...(r.power ? { power: r.power.filter((c) => left.has(c.from) && left.has(c.to)) } : {}) };
+  });
+}
+
+/**
+ * Devices shown only in racks (Rack view → "rack only") that are in no rack any more come back onto the diagram:
+ * otherwise they'd be drawn nowhere, yet still counted in reports.
+ */
+function unghost(pages: Page[], racks: Rack[]): Page[] {
+  const mounted = new Set(racks.flatMap((r) => r.items.map((it) => it.nodeId).filter(Boolean)));
+  return pages.map((pg) => {
+    if (!pg.nodes.some((n) => (n.data as { showOn?: string }).showOn === 'rack' && !mounted.has(n.id))) return pg;
+    return { ...pg, nodes: pg.nodes.map((n) => ((n.data as { showOn?: string }).showOn === 'rack' && !mounted.has(n.id) ? { ...n, data: { ...n.data, showOn: undefined } } as AppNode : n)) };
   });
 }
 
@@ -462,6 +481,12 @@ const extras = (n: AppNode) => n.data as { group?: string; locked?: boolean; lin
 const lockFlags = (locked: boolean) => ({ draggable: !locked, deletable: !locked });
 
 const HISTORY_LIMIT = 100;
+
+/**
+ * The undo step a focused field will make when it first changes something. Taking it on focus made an empty step
+ * for every field merely clicked into, and wiped Redo; it is pushed only once the client really changes.
+ */
+let pendingStep: { id: string; snap: Snapshot } | null = null;
 const first = blankProject('New client');
 
 /** Size of a node on the canvas: as measured by React Flow, else its set size. */
@@ -607,9 +632,14 @@ export const useDiagram = create<DiagramState>()(
           },
         });
       };
-      const snap = (): Snapshot => {
+      const snap = (look = false): Snapshot => {
         const p = cur();
-        return { pages: p.pages, racks: p.racks ?? [], activePageId: p.activePageId, layers: p.layers ?? [] };
+        return { pages: p.pages, racks: p.racks ?? [], activePageId: p.activePageId, layers: p.layers ?? [], ...(look ? { look: { theme: p.theme, display: p.display } } : {}) };
+      };
+      /** Undo / redo one step, with the theme and page look when the step changed them. */
+      const restore = (s: Snapshot) => {
+        commit(s);
+        if (s.look) { const p = cur(); set({ projects: { ...get().projects, [p.id]: { ...p, theme: s.look.theme, display: s.look.display } } }); }
       };
       /**
        * Items the user can act on: not on a hidden or locked layer. Select All, Delete, nudging and the Arrange
@@ -710,14 +740,20 @@ export const useDiagram = create<DiagramState>()(
           const p = cur();
           const v = (get().versions[p.id] ?? []).find((x) => x.id === versionId);
           if (!v) return;
+          // Checked like a file: a version from a backup may be damaged, and the restored client opens on every start.
+          let back: Project;
+          try { back = sanitizeProject(unpack(v.project, versionPool), p.name).project; } catch { return; }
           get().saveVersion(`Before restoring "${v.name}"`, true);
-          const restored: Project = { ...unpack(v.project, versionPool), id: p.id, updatedAt: Date.now() };
+          // The change log keeps everything that happened, including what came after this version.
+          const restored: Project = { ...back, id: p.id, changeLog: p.changeLog, updatedAt: Date.now() };
           set({ projects: { ...get().projects, [p.id]: restored }, past: [], future: [], activeRackId: restored.racks?.[0]?.id ?? null, selectedRackItemId: null });
         },
         versionAsCopy: (versionId) => {
           const v = (get().versions[cur().id] ?? []).find((x) => x.id === versionId);
           if (!v) return;
-          const copy: Project = { ...unpack(v.project, versionPool), id: uid(), name: `${v.project.name} (${v.name})`, createdAt: Date.now(), updatedAt: Date.now() };
+          let back: Project;
+          try { back = sanitizeProject(unpack(v.project, versionPool)).project; } catch { return; }
+          const copy: Project = { ...back, id: uid(), name: `${back.name} (${v.name})`, createdAt: Date.now(), updatedAt: Date.now() };
           set({ projects: { ...get().projects, [copy.id]: copy }, currentId: copy.id, past: [], future: [] });
         },
         loadVersions: async () => {
@@ -767,21 +803,27 @@ export const useDiagram = create<DiagramState>()(
         future: [],
 
         snapshot: () => {
+          pendingStep = null; // this step covers it
           set({ past: [...get().past.slice(-HISTORY_LIMIT + 1), snap()], future: [] });
         },
+        armSnapshot: () => {
+          pendingStep = { id: get().currentId, snap: snap() };
+        },
         undo: () => {
+          pendingStep = null;
           const { past, future } = get();
           if (!past.length) return;
           const prev = past[past.length - 1];
-          set({ past: past.slice(0, -1), future: [snap(), ...future] });
-          commit(prev);
+          set({ past: past.slice(0, -1), future: [snap(!!prev.look), ...future] });
+          restore(prev);
         },
         redo: () => {
+          pendingStep = null;
           const { past, future } = get();
           if (!future.length) return;
           const next = future[0];
-          set({ past: [...past, snap()], future: future.slice(1) });
-          commit(next);
+          set({ past: [...past, snap(!!next.look)], future: future.slice(1) });
+          restore(next);
         },
 
         onNodesChange: (changes) => {
@@ -2073,7 +2115,8 @@ export const useDiagram = create<DiagramState>()(
         applyTheme: (themeId, allPages) => {
           const t = themeById(themeId);
           if (!t) return;
-          get().snapshot();
+          // Undo brings back the theme and a background colour picked by hand, as well as the colours.
+          set({ past: [...get().past.slice(-HISTORY_LIMIT + 1), snap(true)], future: [] });
           const active = cur().activePageId;
           const recolor = (nodes: AppNode[]) => {
             let z = 0;
@@ -2129,12 +2172,21 @@ export const useDiagram = create<DiagramState>()(
           const src = cur().pages.find((p) => p.id === id);
           if (!src) return;
           get().snapshot();
-          // New ids for everything, so the copy's devices are independent (and not mounted in racks).
-          const map = new Map(src.nodes.map((n) => [n.id, reId(n.id)]));
+          // New ids for everything, so the copy's devices are independent (and not mounted in racks). Devices shown
+          // only in racks stay out: unmounted, the copy would show them nowhere.
+          const kept = src.nodes.filter((n) => !(n.type === 'device' && (n.data as { showOn?: string }).showOn === 'rack'));
+          const map = new Map(kept.map((n) => [n.id, reId(n.id)]));
+          const fresh = newPage(`${src.name} (copy)`, src.kind);
           const pg: Page = {
-            ...newPage(`${src.name} (copy)`, src.kind),
-            nodes: src.nodes.map((n) => ({ ...n, id: map.get(n.id)!, selected: false, data: retarget({ ...n.data }, map) }) as AppNode),
-            edges: src.edges.map((e) => ({ ...e, id: `e-${uid()}`, source: map.get(e.source) ?? e.source, target: map.get(e.target) ?? e.target, selected: false })),
+            // The page's settings come too (drawing scale, paper, Wi-Fi, background page, layout, redundancy).
+            ...src,
+            id: fresh.id,
+            name: fresh.name,
+            nodes: kept.map((n) => ({ ...n, id: map.get(n.id)!, selected: false, data: retarget({ ...n.data }, map) }) as AppNode),
+            edges: src.edges.filter((e) => map.has(e.source) && map.has(e.target))
+              .map((e) => ({ ...e, id: `e-${uid()}`, source: map.get(e.source)!, target: map.get(e.target)!, selected: false })),
+            lvLayout: src.lvLayout ? Object.fromEntries(Object.entries(src.lvLayout).map(([k, v]) => [map.get(k) ?? k, v])) : undefined,
+            redundancy: src.redundancy?.map((g) => ({ ...g, id: `rg-${uid()}`, members: g.members.map((m) => map.get(m) ?? m).filter((m) => kept.some((n) => map.get(n.id) === m)) })),
           };
           const pages = [...cur().pages];
           pages.splice(pages.findIndex((p) => p.id === id) + 1, 0, pg);
@@ -2246,20 +2298,27 @@ export const useDiagram = create<DiagramState>()(
           }
           // Only well-formed stencils and templates come in: a damaged one would break the palette on every start.
           const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object';
-          const goodStencils = Object.fromEntries(Object.entries(b.customStencils ?? {}).filter(([, s]) => isObj(s) && typeof s.id === 'string' && Array.isArray(s.ports) && typeof s.width === 'number' && typeof s.height === 'number'));
-          const goodTemplates = Object.fromEntries(Object.entries(b.templates ?? {}).filter(([, t]) => isObj(t) && isObj(t.project) && Array.isArray((t.project as { pages?: unknown }).pages)));
+          const goodStencils = Object.fromEntries(Object.entries(b.customStencils ?? {}).map(([k, s]) => [k, sanitizeStencil(s)] as const).filter(([, s]) => !!s));
+          const goodTemplates = Object.fromEntries(Object.entries(b.templates ?? {}).flatMap(([k, t]) => {
+            if (!isObj(t)) return [];
+            try {
+              return [[k, { ...t, name: typeof t.name === 'string' ? t.name : 'Template', project: sanitizeProject(t.project).project }]];
+            } catch { return []; }
+          }));
           const newStencils = Object.keys(goodStencils).filter((k) => !(k in get().customStencils)).length;
           const newTemplates = Object.keys(goodTemplates).filter((k) => !(k in get().templates)).length;
           const customStencils = { ...goodStencils, ...get().customStencils } as Record<string, StencilDef>;
           const templates = { ...goodTemplates, ...get().templates } as Record<string, Template>;
           const versions = { ...get().versions };
           if (b.versions?.format === 2) {
-            versionPool = { ...b.versions.pool, ...versionPool };
+            if (isObj(b.versions.pool)) versionPool = { ...b.versions.pool, ...versionPool };
             for (const [oldId, list] of Object.entries(b.versions.versions ?? {})) {
               const id = ids.get(oldId);
               if (!id || !Array.isArray(list)) continue;
               const have = new Set((versions[id] ?? []).map((v) => v.id));
-              versions[id] = [...(versions[id] ?? []), ...list.filter((v) => !have.has(v.id))].sort((a, c) => c.at - a.at);
+              // Each version is checked again when restored; here only its outline.
+              const fine = list.filter((v) => isObj(v) && typeof v.id === 'string' && typeof v.name === 'string' && typeof v.at === 'number' && Number.isFinite(v.at) && isObj(v.project) && !have.has(v.id));
+              versions[id] = [...(versions[id] ?? []), ...fine].sort((a, c) => c.at - a.at);
             }
           }
           set({ projects, customStencils, templates, versions });
@@ -2378,7 +2437,7 @@ export const useDiagram = create<DiagramState>()(
         deleteRack: (id) => {
           get().snapshot();
           const racks = (cur().racks ?? []).filter((r) => r.id !== id);
-          commit({ racks });
+          commit({ racks, pages: unghost(cur().pages, racks) });
           set({ activeRackId: racks[0]?.id ?? null, selectedRackItemId: null });
         },
         placeRackItem: (rackId, item) => {
@@ -2411,12 +2470,13 @@ export const useDiagram = create<DiagramState>()(
         removeRackItem: (rackId, itemId) => {
           get().snapshot();
           // Taking a shelf out takes what stands on it out of the rack too (it stays on the diagram).
-          commit({ racks: (cur().racks ?? []).map((x) => {
+          const racks = (cur().racks ?? []).map((x) => {
             if (x.id !== rackId) return x;
             const items = x.items.filter((y) => y.id !== itemId && y.shelf?.id !== itemId);
             const ids = new Set(items.map((y) => y.id));
             return { ...x, items, ...(x.power ? { power: x.power.filter((c) => ids.has(c.from) && ids.has(c.to)) } : {}) };
-          }) });
+          });
+          commit({ racks, pages: unghost(cur().pages, racks) });
           set({ selectedRackItemId: null });
         },
         setPowerCord: (rackId, from, inlet, to) => {
@@ -2584,14 +2644,20 @@ export const useDiagram = create<DiagramState>()(
           const shelf = isShelfDevice(s);
           const at = u ?? findFreeU(r, height, 'full');
           if (!shelf && (at === null || !fits(r, at, height, 'full'))) return false;
-          if (shelf && !placeOnShelf(r, 'probe', shelfWidth(s, 1), () => 0, u ?? undefined)) return false;
+          // A shelf item is placed with the real widths first: if it doesn't fit, nothing is added (no stray device).
+          const nodeId = `n-${uid()}`;
+          const devs = new Map(cur().pages.flatMap((pg) => pg.nodes).filter((n): n is DeviceNode => n.type === 'device').map((n) => [n.id, n]));
+          const custom = get().customStencils;
+          const widthOf = (it: RackItem) => { const d = it.nodeId ? devs.get(it.nodeId) : undefined; return shelfWidth(d ? findStencil(d.data.stencilId, custom) : undefined, it.height); };
+          const placed = shelf ? placeOnShelf(r, nodeId, shelfWidth(s, 1), widthOf, u ?? undefined) : null;
+          if (shelf && !placed) return false;
           get().snapshot();
           // Put the new device on the diagram below everything else so it doesn't cover existing work.
           const nodes = page().nodes;
           const bottom = nodes.reduce((m, n) => Math.max(m, n.position.y + (n.measured?.height ?? 100)), 0);
           const count = nodes.filter((n) => n.type === 'device' && n.data.stencilId === stencilId).length;
           const node: AppNode = {
-            id: `n-${uid()}`,
+            id: nodeId,
             type: 'device',
             position: { x: 0, y: nodes.length ? bottom + 80 : 0 },
             data: {
@@ -2600,14 +2666,8 @@ export const useDiagram = create<DiagramState>()(
               ...(isPassThrough({ data: { stencilId, name: s.name } } as DeviceNode, s) ? { showOn: 'rack' } : {}),
             } as DeviceData,
           };
-          if (shelf) {
-            commit({ nodes: [...nodes, node] });
-            const devs = new Map(cur().pages.flatMap((pg) => pg.nodes).filter((n): n is DeviceNode => n.type === 'device').map((n) => [n.id, n]));
-            const custom = get().customStencils;
-            const widthOf = (it: RackItem) => { const d = it.nodeId ? devs.get(it.nodeId) : undefined; return shelfWidth(d ? findStencil(d.data.stencilId, custom) : undefined, it.height); };
-            const placed = placeOnShelf(r, node.id, shelfWidth(s, 1), widthOf, u ?? undefined);
-            if (!placed) return false;
-            commit({ racks: (cur().racks ?? []).map((x) => (x.id === rackId ? placed : x)) });
+          if (placed) {
+            commit({ nodes: [...nodes, node], racks: (cur().racks ?? []).map((x) => (x.id === rackId ? placed : x)) });
             set({ selectedRackItemId: placed.items.find((it) => it.nodeId === node.id)?.id ?? null });
             return true;
           }
@@ -2621,13 +2681,11 @@ export const useDiagram = create<DiagramState>()(
         },
 
         saveCustomStencil: (s) => {
-          // Cables plugged into ports that were removed from the stencil have nothing to attach to; drop them.
-          const portIds = new Set(s.ports.map((p) => p.id));
+          // Cables plugged into ports that were removed from the stencil have nothing to attach to; drop them
+          // (the editor asks first, see stencilSaveLosses). This client's part can be undone.
+          if (stencilSaveLosses(get().projects, s)) get().snapshot();
           const prunePage = (pg: Page): Page => {
-            const users = new Set(pg.nodes.filter((n) => n.type === 'device' && n.data.stencilId === s.id).map((n) => n.id));
-            if (!users.size) return pg;
-            const dangling = (node: string, handle?: string | null) => users.has(node) && !!handle && !portIds.has(handle);
-            const edges = pg.edges.filter((e) => !dangling(e.source, e.sourceHandle) && !dangling(e.target, e.targetHandle));
+            const edges = pg.edges.filter((e) => !strandedBy(pg, s)(e));
             return edges.length === pg.edges.length ? pg : { ...pg, edges };
           };
           const projects = Object.fromEntries(Object.entries(get().projects).map(([id, p]) => [id, { ...p, pages: p.pages.map(prunePage) }]));
@@ -2698,6 +2756,21 @@ export function snapshotVersions(): StoredVersions {
   return { format: 2, versions, pool: usedPool(versions, versionPool) };
 }
 
+/** A cable plugged into a port this (edited) stencil no longer has. */
+function strandedBy(pg: Page, s: StencilDef) {
+  const portIds = new Set(s.ports.map((p) => p.id));
+  const users = new Set(pg.nodes.filter((n) => n.type === 'device' && n.data.stencilId === s.id).map((n) => n.id));
+  const dangling = (node: string, handle?: string | null) => users.has(node) && !!handle && !portIds.has(handle);
+  return (e: CableEdge) => dangling(e.source, e.sourceHandle) || dangling(e.target, e.targetHandle);
+}
+
+/** How many cables, in every client, saving this stencil would unplug (ports removed or renamed). */
+export function stencilSaveLosses(projects: Record<string, Project>, s: StencilDef) {
+  let n = 0;
+  for (const p of Object.values(projects)) for (const pg of p.pages) n += pg.edges.filter(strandedBy(pg, s)).length;
+  return n;
+}
+
 export const useCurrentProject = () => useDiagram((s) => s.projects[s.currentId]);
 
 /** The page shown on the canvas. */
@@ -2708,6 +2781,23 @@ export const useStencil = (id: string) => useDiagram((s) => findStencil(id, s.cu
 
 /** Non-reactive lookup for event handlers and exports. */
 export const getStencil = (id: string) => findStencil(id, useDiagram.getState().customStencils);
+
+// A focused field's first real change makes its undo step (armSnapshot).
+useDiagram.subscribe((s, prev) => {
+  if (pendingStep && s.projects !== prev.projects) {
+    const p = s.projects[pendingStep.id];
+    // A change that also set the history (opening a file, restoring a version) looks after its own undo.
+    if (s.currentId !== pendingStep.id || !p || s.past !== prev.past) pendingStep = null;
+    else {
+      const b = pendingStep.snap;
+      const same = <T,>(x: T[] | undefined, y: T[] | undefined) => x === y || (!x?.length && !y?.length);
+      if (p.pages !== b.pages || !same(p.racks, b.racks) || !same(p.layers, b.layers)) {
+        pendingStep = null;
+        useDiagram.setState({ past: [...s.past.slice(-HISTORY_LIMIT + 1), b], future: [] });
+      }
+    }
+  }
+});
 
 // Save the version list whenever it changes (after it has been loaded, so an empty start never overwrites it).
 if (typeof window !== 'undefined') {

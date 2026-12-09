@@ -92,7 +92,7 @@ export function logicalModel(p: Project, stencil: (id: string) => StencilDef | u
     const nets = new Map<number, string>();
     for (const d of devices) {
       const n = ipToInt(ipOf(d.data.ip));
-      if (n !== undefined && isPrivate(n)) nets.set(n & 0xffffff00, `${intToIp((n & 0xffffff00) >>> 0)}/24`);
+      if (n !== undefined && isPrivate(n)) nets.set((n & 0xffffff00) >>> 0, `${intToIp((n & 0xffffff00) >>> 0)}/24`);
     }
     plan = [...nets.entries()].sort((a, b) => a[0] - b[0]).map(([, cidr], i) => ({ id: `auto${i}`, vlan: '', name: cidr, subnet: cidr, inferred: true }));
   }

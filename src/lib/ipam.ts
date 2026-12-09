@@ -124,12 +124,16 @@ export function nextFreeIp(v: VlanDef, taken: Set<number>): string | undefined {
 export function subnetUsage(p: Project): SubnetUsage[] {
   const vlans = p.vlans ?? [];
   const ips = deviceIps(p);
-  const taken = new Set(ips.map((x) => x.n));
+  // Next free never suggests an address already written on a port (a firewall's X0, a server's second NIC).
+  const portIps = allDevices(p).flatMap((d) => Object.values(d.data.ports ?? {}).map((q) => ipToInt(ipOf(q.ip)))).filter((n): n is number => n !== undefined);
+  const taken = new Set([...ips.map((x) => x.n), ...portIps]);
   return vlans.map((v) => {
     const s = parseCidr(v.subnet);
     if (!s) return { vlan: v, used: 0, dhcp: 0, free: 0 };
     const gw = ipToInt(v.gateway);
-    const inside = new Set(ips.filter((x) => inSubnet(x.n, s) && vlanOfIp(x.ip, vlans) === v).map((x) => x.n));
+    // Devices on the network or broadcast address are errors (Check Diagram), not used addresses.
+    const usable = (n: number) => s.prefix >= 31 || (n !== s.network && n !== s.broadcast);
+    const inside = new Set(ips.filter((x) => inSubnet(x.n, s) && usable(x.n) && vlanOfIp(x.ip, vlans) === v).map((x) => x.n));
     if (gw !== undefined && inSubnet(gw, s)) inside.add(gw);
     // The pool's usable addresses, less any static address already counted inside it.
     const a = ipToInt(v.dhcpStart), b = ipToInt(v.dhcpEnd);
