@@ -22,6 +22,7 @@ import { exportWordReport } from '@/lib/wordReport';
 import { exportDeck } from '@/lib/deck';
 import { BomDialog } from '../BomDialog';
 import { IpPlanDialog } from '../IpPlanDialog';
+import { RacksOverviewDialog } from '../RacksOverviewDialog';
 import { ComplianceDialog } from '../ComplianceDialog';
 import { LifecycleDialog } from '../LifecycleDialog';
 import { ScanImportDialog } from '../ScanImportDialog';
@@ -2245,6 +2246,7 @@ function DataTab() {
   const [reports, setReports] = useState(false);
   const [bom, setBom] = useState(false);
   const [ipPlan, setIpPlan] = useState(false);
+  const [racksOverview, setRacksOverview] = useState(false);
   const [compliance, setCompliance] = useState(false);
   const [lifecycle, setLifecycle] = useState(false);
   const [labels, setLabels] = useState(false);
@@ -2257,6 +2259,7 @@ function DataTab() {
       {reports && <ReportDialog onClose={() => setReports(false)} />}
       {bom && <BomDialog onClose={() => setBom(false)} />}
       {ipPlan && <IpPlanDialog onClose={() => setIpPlan(false)} />}
+      {racksOverview && <RacksOverviewDialog onClose={() => setRacksOverview(false)} />}
       {compliance && <ComplianceDialog onClose={() => setCompliance(false)} />}
       {lifecycle && <LifecycleDialog onClose={() => setLifecycle(false)} />}
       {labels && <LabelsDialog onClose={() => setLabels(false)} />}
@@ -2284,6 +2287,7 @@ function DataTab() {
       <Group label="Plan & Quote">
         <Big icon="building" label="Sites" onClick={() => setSitesOpen(true)} title="The network place by place (HQ, branches, IDFs, buildings): equipment, racks, free switch ports, PoE, rack power, circuits and their monthly cost, warranties, and the links between sites" />
         <Big icon="wifi" label="Wi-Fi Plan" onClick={() => setWifiOpen(true)} title="Wi-Fi coverage on a scaled floor plan: a map of the estimated signal from the access points (walls included), how much of the floor is covered, and how many access points it needs (with places to put them)" />
+        <Big icon="racks" label="Racks Overview" onClick={() => setRacksOverview(true)} title="Every rack on one screen: space used and what still fits, power against its circuit and UPS, heat, weight, free switch ports, and the racks that are nearly full or overloaded" />
         <Big icon="ipPlan" label="IP Plan" onClick={() => setIpPlan(true)} title="VLANs and subnets of this client: gateway, DHCP range, how full each subnet is, the next free IP, and every device IP checked against them" />
         <Big icon="compliance" label="Compliance" onClick={() => setCompliance(true)} title="PCI DSS, HIPAA or CMMC scope: which networks are in scope, connected or out of scope, and how the regulated data flows (drawn on the Logical network page)" />
         <Big icon="lifecycle" label="Lifecycle" onClick={() => setLifecycle(true)} title="Warranties and end-of-life dates (what to renew or replace in the next 90 days), and the client's ISP / carrier circuits with their monthly cost" />

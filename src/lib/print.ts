@@ -1,4 +1,6 @@
-import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackPowerRows, rackRows, recentChangeRows, renderRack, siteRowsForReport, titleBlockCells, type PageRenderer } from './export';
+import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, renderRack, siteRowsForReport, titleBlockCells, type PageRenderer } from './export';
+import { getStencil } from '@/store/useDiagramStore';
+import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 import { FRAME_COLOR, type Project } from './types';
 import { safeColor } from './safe';
 import { borderHasTitle, borderLayout, borderSvg, borderText } from './borders';
@@ -110,8 +112,7 @@ export async function printProject(p: Project, renderPage: PageRenderer, o: Prin
         deviceRows(p).map((d) => [d.page, d.name, d.type, d.model, d.ip, d.serial, d.assetTag, d.rack || d.location])),
       tableHtml(p, 'Rack contents', ['Rack', 'Position', 'Depth', 'Item', 'Model', 'Serial', 'Asset tag', 'Power'],
         rackRows(p).map((r) => [r.rack, r.position, r.depth, r.item, r.model, r.serial, r.assetTag, r.powerW === '' ? '' : `${r.powerW} W`])),
-      tableHtml(p, 'Rack power', ['Rack', 'Power', 'Heat', 'Weight', 'Circuit load', 'UPS load and runtime'],
-        rackPowerRows(p).map((r) => [r.rack, r.power, r.heat, r.weight, r.circuit, r.ups])),
+      tableHtml(p, 'Racks', RACK_TABLE, rackTableRows(rackOverview(p, getStencil))),
       tableHtml(p, 'Patching', ['Rack', 'Position', 'Device', 'Port', 'To device', 'Port', 'Where', 'Cable', 'VLAN'],
         patchingRows(p).map((r) => [r.rack, r.fromPosition, r.fromDevice, r.fromPort, r.toDevice, r.toPort, r.toWhere, r.cable, r.vlan])),
       tableHtml(p, 'Cable paths', ['From', 'Via (patch panels)', 'To', 'Jack / notes', 'Cables'],
