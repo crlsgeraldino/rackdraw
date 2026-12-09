@@ -37,6 +37,7 @@ const P: Record<string, ReactNode> = {
   replace: <><path d="M3 6h10l-3-3M17 14H7l3 3" /></>,
   selectAll: <><rect x="2" y="2" width="16" height="16" strokeDasharray="2 2" /><path d="M6 10l3 3 5-6" /></>,
   page: <><path d="M5 2h7l4 4v12H5z" /><path d="M12 2v4h4" /></>,
+  backgrounds: <><rect x="2" y="3" width="16" height="14" rx="1" /><path d="M2 12.5c3-2 5 0 8-1.5s5-1.5 8 0V17H2z" fill="#bfdbfe" stroke="#2563eb" /><path d="M2 7h16" strokeDasharray="1.5 1.5" /></>,
   floorplan: <><path d="M2 2h16v16H2z" /><path d="M2 10h7v8M9 2v4M13 10h5" /></>,
   picture: <><rect x="2" y="3" width="16" height="14" rx="1" /><path d="M2 15l5-5 4 4 2-2 5 5" /><circle cx="14" cy="7" r="1.5" /></>,
   device: <><rect x="1.5" y="6" width="17" height="8" rx="1" /><path d="M4.5 9h2v2h-2zM8 9h2v2H8zM11.5 9h2v2h-2z" /><circle cx="16" cy="10" r=".5" /></>,
@@ -122,7 +123,7 @@ const TONES = {
 } as const;
 const TONE_OF: Record<string, keyof typeof TONES> = {
   // Files, pages and arranging
-  new: 'blue', open: 'amber', save: 'blue', page: 'blue', print: 'teal', exportFile: 'blue', copy: 'blue', paste: 'amber', duplicate: 'blue',
+  new: 'blue', open: 'amber', save: 'blue', page: 'blue', backgrounds: 'blue', print: 'teal', exportFile: 'blue', copy: 'blue', paste: 'amber', duplicate: 'blue',
   group: 'blue', ungroup: 'blue', arrange: 'blue', selectAll: 'blue', center: 'blue', sameSize: 'blue', flipH: 'blue', offpage: 'blue',
   rotateRight: 'blue', rotateLeft: 'blue', changeShape: 'blue', fullscreen: 'blue', fit: 'blue', minimap: 'blue', panes: 'blue', diagram: 'blue',
   titleBlock: 'blue', connector: 'blue', table: 'blue', defineData: 'blue', zoomIn: 'blue', zoomOut: 'blue', find: 'blue', goBack: 'blue',

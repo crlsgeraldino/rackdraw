@@ -270,6 +270,11 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
 ## Page color, borders and titles (Design → Backgrounds)
 
 - **Page Color**: a soft background for the drawing page (white, greys, ivory, light blue, green, pink, lilac).
+- **Backgrounds** (like Visio's gallery): 10 page designs drawn behind the diagram: soft gradient, header wash, side
+  stripe, wave, corners, graph paper, dot grid, blueprint, pinstripe and network mesh. They take the **theme's
+  colour** (Design → Themes; applying a theme recolours them) or one you pick, stay faint so labels keep reading,
+  and sit under Borders & Titles and over the Page Color. Shown on the canvas, in print and on the PDF report's
+  diagram and rack sheets; PNG / SVG pictures keep just the page colour.
 - **Borders & Titles** (like Visio's): a gallery of 12 border designs (simple frame, title banner, classic double
   rule, title strip, corners, side band, underlined, footer band, header & footer, tab, rounded, modern). Most write
   the **page name, the client and site, the date and "Page n of m"** (the date and page number can be switched off;
@@ -614,9 +619,9 @@ Each client project has **pages**, shown as tabs under the canvas (like Visio):
   (▾ → Background), and any page can be turned into a background page and back. Background items show behind the
   page, can't be selected from it, and appear in its prints, PDF, pictures and Word report; background pages aren't
   printed on their own.
-- **Design → Themes** (Office, Slate, Ocean, Forest, Sunset, Monochrome): one click recolours this page's drawing
-  shapes, callouts and zones; the ▾ applies a theme to every page. New shapes use the theme. Devices and cables
-  keep their colours.
+- **Design → Themes** (Office, Slate, Ocean, Forest, Sunset, Navy & Gold, Berry, Sand, Monochrome): one click
+  recolours this page's drawing shapes, callouts and zones, and the background design; the ▾ applies a theme to
+  every page. New shapes use the theme. Devices and cables keep their colours.
 - **Drawing scale and measuring** (floor plans): with nothing selected, **Set scale…** in the right panel, click two
   points a known distance apart on the plan (both sides of a door, a wall), and type the real distance
   (`30 ft`, `12' 6"`, `9.5 m`, `250 cm`). Or type it as *100 units = … feet/metres*.

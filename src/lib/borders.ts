@@ -8,7 +8,9 @@ import { FRAME_COLOR, type PageFrame, type Project } from './types';
 export type BorderPart =
   | { t: 'rect'; x: number; y: number; w: number; h: number; stroke?: string; fill?: string; width?: number; r?: number }
   | { t: 'line'; x1: number; y1: number; x2: number; y2: number; stroke: string; width: number }
-  | { t: 'text'; x: number; y: number; text: string; size: number; color: string; bold?: boolean; anchor?: 'start' | 'middle' | 'end'; up?: boolean };
+  | { t: 'text'; x: number; y: number; text: string; size: number; color: string; bold?: boolean; anchor?: 'start' | 'middle' | 'end'; up?: boolean }
+  /** A filled polygon (Backgrounds' waves and corners). */
+  | { t: 'poly'; pts: [number, number][]; fill: string };
 
 export interface BorderText {
   /** The page (or sheet) title. */
@@ -198,6 +200,7 @@ export function borderSvg(layout: BorderLayout, W: number, H: number, font = "'S
       return `<rect x="${p.x}" y="${p.y}" width="${Math.max(0, p.w)}" height="${Math.max(0, p.h)}"${p.r ? ` rx="${p.r}"` : ''} fill="${p.fill ? escXml(p.fill) : 'none'}"${p.stroke ? ` stroke="${escXml(p.stroke)}" stroke-width="${p.width ?? 1}"` : ''}/>`;
     }
     if (p.t === 'line') return `<line x1="${p.x1}" y1="${p.y1}" x2="${p.x2}" y2="${p.y2}" stroke="${escXml(p.stroke)}" stroke-width="${p.width}" stroke-linecap="square"/>`;
+    if (p.t === 'poly') return `<polygon points="${p.pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" fill="${escXml(p.fill)}"/>`;
     return `<text x="${p.x}" y="${p.y}" font-size="${p.size}" fill="${escXml(p.color)}"${p.bold ? ' font-weight="600"' : ''} text-anchor="${p.anchor ?? 'start'}"${p.up ? ` transform="rotate(-90 ${p.x} ${p.y})"` : ''}>${escXml(p.text)}</text>`;
   }).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="none" font-family="${escXml(font)}">${body}</svg>`;

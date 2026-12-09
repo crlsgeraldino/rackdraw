@@ -600,6 +600,10 @@ export interface DisplaySettings {
   scenario?: import('./scenario').Scenario;
   /** Design → Backgrounds: the drawing page's colour; missing = white. */
   pageColor?: string;
+  /** Design → Backgrounds: a page design drawn behind the diagram (lib/backgrounds.ts); missing = none. */
+  background?: PageBackground;
+  /** Colour of the background design; missing = the theme's colour. */
+  backgroundColor?: string;
   /** Design → Borders & Titles: a border design round the page, most with the page name, client, date and page number. */
   frame?: PageFrame;
   /** Colour of the border; missing = navy. */
@@ -611,6 +615,7 @@ export interface DisplaySettings {
 }
 
 export type JumpStyle = 'arc' | 'gap' | 'square';
+export type PageBackground = 'none' | 'gradient' | 'header' | 'sideband' | 'wave' | 'corners' | 'graph' | 'dots' | 'blueprint' | 'pinstripe' | 'mesh';
 export type PageFrame = 'none' | 'simple' | 'banner' | 'classic' | 'engineer' | 'corners' | 'sideband' | 'underline' | 'footer' | 'headfoot' | 'tab' | 'rounded' | 'modern';
 export const FRAME_COLOR = '#1e3a8a';
 

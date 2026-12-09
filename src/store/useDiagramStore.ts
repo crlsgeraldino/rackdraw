@@ -2089,7 +2089,9 @@ export const useDiagram = create<DiagramState>()(
           };
           commit({ pages: cur().pages.map((pg) => (allPages || pg.id === active ? { ...pg, nodes: recolor(pg.nodes) } : pg)) });
           const p = cur();
-          set({ projects: { ...get().projects, [p.id]: { ...p, theme: themeId } } });
+          // The background design takes the new theme's colour (a colour picked in Backgrounds gives way to it).
+          const display = p.display?.backgroundColor ? { ...p.display, backgroundColor: undefined } : p.display;
+          set({ projects: { ...get().projects, [p.id]: { ...p, theme: themeId, display } } });
         },
         setFieldDefs: (defs, renamed) => {
           if (renamed && renamed.from.trim() && renamed.from !== renamed.to) {

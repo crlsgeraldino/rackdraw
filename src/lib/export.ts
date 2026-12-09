@@ -30,6 +30,7 @@ import { isRackdrawPackage, packRackdraw, RACKDRAW_EXT, RACKDRAW_MIME, RackdrawF
 import { FRAME_COLOR, isDocumented, portLink, type AppNode, type CableData, type Page, type Project, type Rack, type StencilDef, type StencilLibraryFile } from './types';
 import { safeColor } from './safe';
 import { borderHasTitle, borderLayout, borderText, type BorderPart } from './borders';
+import { pageBackground, projectBackground } from './backgrounds';
 import { csvOf } from './csv';
 import { photoForReport, photoSubjects } from './photos';
 import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
@@ -341,7 +342,7 @@ export async function renderRack(p: Project, stored: Rack, scenario = p.display?
 /** What a "selection only" picture keeps: these items, and the cables between them. */
 export interface Only { nodes: Set<string>; edges: Set<string> }
 
-async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only) {
+async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only, transparent = false) {
   const pad = 60;
   const width = Math.max(800, Math.ceil(bounds.width + pad * 2));
   const height = Math.max(500, Math.ceil(bounds.height + pad * 2));
@@ -351,7 +352,8 @@ async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only) {
   // The page colour (Design → Backgrounds), as drawn on the sheet.
   const sheetBg = document.querySelector<HTMLElement>('.nc-page-sheet')?.style.backgroundColor || '#ffffff';
   const opts = {
-    backgroundColor: sheetBg,
+    // Transparent for report sheets that draw a background design behind the picture.
+    backgroundColor: transparent ? undefined : sheetBg,
     width,
     height,
     pixelRatio: 2,
@@ -404,10 +406,10 @@ export function titleBlockCells(p: Project, sheetTitle: string, sheet?: string):
 /* ---------- PDF ---------- */
 
 /** Captures the canvas for one page (the editor switches to it first), or null if the page is empty. */
-export type PageRenderer = (page: Page) => Promise<{ url: string; width: number; height: number } | null>;
+export type PageRenderer = (page: Page, o?: { transparent?: boolean }) => Promise<{ url: string; width: number; height: number } | null>;
 
 /** Captures the live canvas showing `bounds`. */
-export const renderCanvasPng = (bounds: Rect) => renderViewport('png', bounds);
+export const renderCanvasPng = (bounds: Rect, transparent = false) => renderViewport('png', bounds, undefined, transparent);
 
 /** Captures the live canvas as SVG, with the transform used (to place things on the picture). */
 export const renderCanvasSvg = (bounds: Rect) => renderViewport('svg', bounds);
@@ -457,13 +459,16 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     drawCover(doc, p, W, H);
   }
 
-  const header = (title: string, no = '') => {
+  // Design → Backgrounds: drawn on the picture sheets (diagram pages and racks), behind the heading and picture.
+  const bgDesign = pageBackground(p) !== 'none';
+  const header = (title: string, no = '', art = false) => {
     const at = doc.getCurrentPageInfo().pageNumber - 1;
     sheetTitles[at] = title;
     sheetNos[at] = no;
     if (no && !sheets.some((x) => x.no === no)) sheets.push({ no, title, page: at + 1 });
     // Design → Backgrounds.
     if (look?.pageColor && look.pageColor.toLowerCase() !== '#ffffff') { doc.setFillColor(safeColor(look.pageColor, '#ffffff')); doc.rect(0, 0, W, H, 'F'); }
+    if (art && bgDesign) drawBorderPdf(doc, projectBackground(p, W, H));
     // The border design writes the title (drawn once every sheet exists, for "Page n of m").
     if (titled) return;
     doc.setFont('helvetica', 'bold');
@@ -479,7 +484,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
 
   const picture = (title: string, img: { url: string; width: number; height: number }, no = '') => {
     newPage();
-    header(title, no);
+    header(title, no, true);
     const top = pictureTop;
     const ratio = Math.min((R - L) / img.width, (bottom - top) / img.height);
     doc.addImage(img.url, 'PNG', L, top, img.width * ratio, img.height * ratio, undefined, 'FAST');
@@ -533,7 +538,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
       // The logical page shows networks, not equipment: once is enough.
       for (const v of pg.kind === 'logical' ? [undefined] : views) {
         if (opts.proposal) await opts.proposal.show(v);
-        const img = await renderPage(pg);
+        const img = await renderPage(pg, { transparent: bgDesign });
         if (!img) continue;
         const t = viewed(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}` : 'Network diagram', pageSheetNumber(p, pg), v);
         picture(t.title, img, t.no);
@@ -810,6 +815,11 @@ function drawBorderPdf(doc: Pdf, parts: BorderPart[]) {
       const style = p.fill && p.stroke ? 'FD' : p.fill ? 'F' : 'S';
       if (p.r) doc.roundedRect(p.x, p.y, p.w, p.h, p.r, p.r, style);
       else doc.rect(p.x, p.y, p.w, p.h, style);
+    } else if (p.t === 'poly') {
+      if (p.pts.length < 3) continue;
+      doc.setFillColor(p.fill);
+      const deltas = p.pts.slice(1).map(([x, y], i) => [x - p.pts[i][0], y - p.pts[i][1]]);
+      doc.lines(deltas, p.pts[0][0], p.pts[0][1], [1, 1], 'F', true);
     } else if (p.t === 'line') {
       doc.setDrawColor(p.stroke);
       doc.setLineWidth(p.width);
@@ -831,7 +841,9 @@ function drawTitleBlock(doc: Pdf, cells: { label: string; value: string; weight:
   const total = cells.reduce((s, c) => s + c.weight, 0);
   doc.setDrawColor(80);
   doc.setLineWidth(0.8);
-  doc.rect(x, y, w, h);
+  // White, as on the canvas: a background design or page colour doesn't run through it.
+  doc.setFillColor(255, 255, 255);
+  doc.rect(x, y, w, h, 'FD');
   let cx = x;
   cells.forEach((c, i) => {
     const cw = (c.weight / total) * w;

@@ -65,6 +65,7 @@ import { SCALE_PRESETS, SET_SCALE_EVENT } from '@/lib/units';
 import type { AppNode, CableColorBy, CalloutStyle, DeviceColorBy, LinePattern, Page, Project, ShapeKind, ShapeNode, ZoneNode, ZoneStyle } from '@/lib/types';
 import { allLinks, dashFor, FRAME_COLOR } from '@/lib/types';
 import { BORDER_DESIGNS, borderLayout } from '@/lib/borders';
+import { BACKGROUND_DESIGNS, backgroundAccent, backgroundLayout, pageBackground } from '@/lib/backgrounds';
 import { BorderArt } from '@/components/CanvasPage';
 import { CABLE_TAGS, type CableTag } from '@/lib/cableRole';
 import { getStencil, TEXT_DEFAULT_SIZE, useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -148,11 +149,11 @@ function useDocument() {
     const bg = pg.backgroundId ? project.pages.find((x) => x.id === pg.backgroundId) : undefined;
     return [...pg.nodes.map((n) => n.id), ...(bg?.nodes ?? []).map((n) => `bg:${n.id}`)];
   };
-  const renderPage: PageRenderer = async (pg) => {
+  const renderPage: PageRenderer = async (pg, o) => {
     if (!pg.nodes.length || pg.background) return null;
     useDiagram.getState().setActivePage(pg.id);
     await new Promise((r) => setTimeout(r, 700));
-    return renderCanvasPng(contentBounds(withBackground(pg)));
+    return renderCanvasPng(contentBounds(withBackground(pg)), o?.transparent);
   };
 
   const run = async (fn: () => Promise<void> | void, needsCanvas = true) => {
@@ -1700,6 +1701,7 @@ function PageLookMenus() {
           )}
         </Drop>
       </div>
+      <BackgroundsMenu />
       <div className="flex items-start pt-1">
         <Drop width={420} trigger={(open, isOpen) => <Big icon="titleBlock" label="Borders & Titles" onClick={open} active={isOpen || frame !== 'none'} title="A border round every page, with the page name, client, date and page number (like Visio's Borders & Titles)" />}>
           {(close) => (
@@ -1731,6 +1733,51 @@ function PageLookMenus() {
         </Drop>
       </div>
     </>
+  );
+}
+
+const BG_COLORS = ['#3b82f6', '#0891b2', '#0d9488', '#16a34a', '#ca8a04', '#ea580c', '#dc2626', '#db2777', '#7c3aed', '#475569'];
+
+/** Design → Backgrounds (Visio's gallery): a page design behind the diagram, in the theme's colour or one picked here. */
+function BackgroundsMenu() {
+  const project = useCurrentProject();
+  const d = project.display;
+  const set = (patch: Partial<NonNullable<typeof d>>) => { useDiagram.getState().snapshot(); useDiagram.getState().setDisplay(patch); };
+  const current = pageBackground(project);
+  const accent = backgroundAccent(project);
+  const base = d?.pageColor ?? '#ffffff';
+  // Thumbnails: a landscape page with its patterns drawn larger, and lines no thinner than a pixel once shrunk.
+  const TW = 360, TH = 198;
+  const thumb = (id: typeof current) => backgroundLayout(id, TW, TH, accent, base, TH * 2.4).map((p) => (p.t === 'line' ? { ...p, width: Math.max(p.width, 2.4) } : p));
+  return (
+    <div className="flex items-start pt-1">
+      <Drop width={430} trigger={(open, isOpen) => <Big icon="backgrounds" label="Backgrounds" onClick={open} active={isOpen || current !== 'none'} title="A design behind every page, in the theme's colour (like Visio's Backgrounds): on screen, in print and in the PDF report" />}>
+        {(close) => (
+          <div className="p-2 text-xs">
+            <div className="grid grid-cols-3 gap-1.5">
+              {BACKGROUND_DESIGNS.map((b) => (
+                <button key={b.id} className={`rounded border p-1 text-left hover:border-blue-400 hover:bg-blue-50 ${current === b.id ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-400' : 'border-gray-200'}`}
+                  onClick={() => { set({ background: b.id === 'none' ? undefined : b.id }); close(); }} title={b.name} aria-label={`Background: ${b.name}`} aria-pressed={current === b.id}>
+                  <span className="relative block h-[66px] w-full overflow-hidden rounded-sm border border-gray-200" style={{ background: base }}>
+                    {b.id !== 'none' && <BorderArt parts={thumb(b.id)} w={120} h={66} view={{ w: TW, h: TH }} />}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[11px] text-gray-700">{b.name}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-gray-100 pt-2">
+              <span className="mr-1 text-[10px] uppercase tracking-wide text-gray-400">Colour</span>
+              <button className={`rounded border px-1.5 py-0.5 text-[11px] ${!d?.backgroundColor ? 'border-blue-500 bg-blue-50' : 'border-gray-300 hover:bg-gray-50'}`} onClick={() => set({ backgroundColor: undefined })}
+                title="Follow the theme (Design → Themes): the background changes with it">Theme</button>
+              {BG_COLORS.map((c) => (
+                <button key={c} className={`h-5 w-5 rounded-sm border ${d?.backgroundColor === c ? 'ring-2 ring-blue-400' : 'border-gray-300'}`} style={{ background: c }} aria-label={`Background colour ${c}`} onClick={() => set({ backgroundColor: c })} />
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] leading-snug text-gray-500">On every page, in print and in the PDF report, under Borders &amp; Titles. Pick a Page Color too for a tinted page. Pictures (PNG / SVG) keep just the page colour.</p>
+          </div>
+        )}
+      </Drop>
+    </div>
   );
 }
 
@@ -2094,7 +2141,7 @@ function ThemeGallery() {
                 <button key={t.id} className="rounded border border-gray-200 px-1.5 py-0.5 text-[11px] hover:bg-gray-50" onClick={() => { applyTheme(t.id, true); close(); }}>{t.name}</button>
               ))}
             </div>
-            <p className="mt-2 text-[10px] text-gray-400">Recolours drawing shapes, callouts and zones; new ones use the theme. Devices and cables keep their colours.</p>
+            <p className="mt-2 text-[10px] text-gray-400">Recolours drawing shapes, callouts, zones and the background design (Design → Backgrounds); new ones use the theme. Devices and cables keep their colours.</p>
           </div>
         )}
       </Drop>
