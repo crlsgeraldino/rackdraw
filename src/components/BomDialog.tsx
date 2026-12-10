@@ -18,7 +18,7 @@ import { csvOf } from '@/lib/csv';
 const CAP_HEADER = ['Device', 'Model', 'Ports', 'Used', 'Free', 'PoE ports', 'PoE W', 'PoE budget W', 'Check'];
 type Tab = 'bom' | 'quote' | 'capacity';
 
-/** A price cell: edits locally, saves to the price book on Enter / leaving the cell. */
+/** A price cell: edits locally, saves to the price book on Enter / leaving the cell; Escape undoes the typing (a second one closes the dialog). */
 function PriceInput({ value, onSave, label }: { value?: number; onSave: (v?: number) => void; label: string }) {
   const [text, setText] = useState<string | null>(null);
   const commit = () => {
@@ -35,7 +35,7 @@ function PriceInput({ value, onSave, label }: { value?: number; onSave: (v?: num
       value={text ?? (value === undefined ? '' : String(value))}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.preventDefault(); setText(null); } }}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape' && text !== null) { e.preventDefault(); setText(null); } }}
     />
   );
 }
