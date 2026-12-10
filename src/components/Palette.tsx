@@ -19,6 +19,22 @@ import { StencilEditor } from './StencilEditor';
 import { VisioImportDialog } from './VisioImportDialog';
 
 export const DND_TYPE = 'application/x-netcraft-stencil';
+/** Adds a Shapes window item (detail: its drag id) in the middle of the drawing: the keyboard's drag and drop. */
+export const INSERT_SHAPE_EVENT = 'netcraft:insert-shape';
+
+/** A Shapes window item from the keyboard: Tab reaches it, Enter / Space / Insert puts it on the page. */
+const insertable = (id: string, name: string) => ({
+  tabIndex: 0,
+  role: 'button',
+  'aria-label': `${name}: add to the page`,
+  onKeyDown: (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Insert') return;
+    e.preventDefault();
+    window.dispatchEvent(new CustomEvent(INSERT_SHAPE_EVENT, { detail: id }));
+  },
+});
+const FOCUS_RING = 'outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -222,18 +238,21 @@ export function Palette() {
     if (isCollapsed(l.name)) updateCollapsed([...collapsed.filter((n) => !sameLibrary(n, l.name)), other?.name ?? to]);
   };
 
+  // The buttons on an item (Favorites star, edit, delete) show on hover, and when the keyboard is on the item.
   const item = (s: StencilDef) => (
+    <div key={s.id} className="group relative">
     <div
-      key={s.id}
       draggable
       onDragStart={(e) => drag(e, s.id)}
-      className={`group relative flex cursor-grab gap-2 rounded border border-transparent p-1.5 hover:border-gray-200 hover:bg-gray-50 active:cursor-grabbing ${s.style === 'icon' ? 'items-center' : 'flex-col items-start'}`}
-      title={`Drag onto the canvas: ${s.name}`}
+      {...insertable(s.id, s.name)}
+      className={`flex cursor-grab gap-2 rounded border border-transparent p-1.5 hover:border-gray-200 hover:bg-gray-50 active:cursor-grabbing ${FOCUS_RING} ${s.style === 'icon' ? 'items-center' : 'flex-col items-start'}`}
+      title={`Drag onto the canvas (or press Enter): ${s.name}`}
     >
       <div className={s.style === 'icon' ? 'flex w-10 shrink-0 justify-center' : ''}><StencilThumb stencil={s} /></div>
       <span className="text-xs text-gray-700">{s.name}</span>
+    </div>
       <button
-        className={`absolute bottom-1 right-1 rounded px-0.5 text-[12px] leading-none ${favIds.includes(s.id) ? 'text-amber-500' : 'hidden text-gray-400 hover:text-amber-500 group-hover:block'}`}
+        className={`absolute bottom-1 right-1 rounded px-0.5 text-[12px] leading-none ${favIds.includes(s.id) ? 'text-amber-500' : 'text-gray-400 opacity-0 hover:text-amber-500 focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100'}`}
         onClick={(e) => { e.stopPropagation(); toggleFav(s.id); }}
         title={favIds.includes(s.id) ? 'Remove from Favorites' : 'Add to Favorites'}
         aria-label={favIds.includes(s.id) ? `Remove ${s.name} from Favorites` : `Add ${s.name} to Favorites`}
@@ -241,16 +260,16 @@ export function Palette() {
         {favIds.includes(s.id) ? '★' : '☆'}
       </button>
       {s.custom && (
-        <div className="absolute right-1 top-1 hidden gap-0.5 group-hover:flex">
-          <button className="rounded bg-white px-1 text-[11px] text-gray-600 shadow hover:text-blue-600" onClick={() => setEditing(s)} title="Edit stencil, ports and library">✎</button>
-          <button className="rounded bg-white px-1 text-[11px] text-gray-600 shadow hover:text-red-600" onClick={() => remove(s)} title="Delete stencil">✕</button>
+        <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 focus-within:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100">
+          <button className="rounded bg-white px-1 text-[11px] text-gray-600 shadow hover:text-blue-600" onClick={() => setEditing(s)} title="Edit stencil, ports and library" aria-label={`Edit ${s.name}`}>✎</button>
+          <button className="rounded bg-white px-1 text-[11px] text-gray-600 shadow hover:text-red-600" onClick={() => remove(s)} title="Delete stencil" aria-label={`Delete ${s.name}`}>✕</button>
         </div>
       )}
     </div>
   );
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-gray-300 bg-white">
+    <aside className="flex w-60 shrink-0 flex-col border-r border-gray-300 bg-white" aria-label="Shapes">
       <div className="flex h-7 shrink-0 items-center justify-between border-b border-gray-300 bg-[#f3f3f3] px-2 text-[12px] font-semibold text-gray-700">
         Shapes
         <button className="rounded px-1 text-gray-500 hover:bg-gray-200" onClick={() => setPref('shapesPane', false)} title="Close (View → Task Panes to reopen)" aria-label="Close Shapes">×</button>
@@ -279,7 +298,7 @@ export function Palette() {
         <Drop
           width={260}
           trigger={(open, isOpen) => (
-            <button className={`flex w-full items-center justify-between rounded px-1.5 py-1 text-left text-[12px] text-gray-800 hover:bg-gray-100 ${isOpen ? 'bg-gray-100' : ''}`} onClick={open}>
+            <button aria-haspopup="true" aria-expanded={isOpen} className={`flex w-full items-center justify-between rounded px-1.5 py-1 text-left text-[12px] text-gray-800 hover:bg-gray-100 ${isOpen ? 'bg-gray-100' : ''}`} onClick={open}>
               More Shapes <span className="text-gray-400">▸</span>
             </button>
           )}
@@ -336,7 +355,7 @@ export function Palette() {
                         {stencils.length !== l.stencils.length ? `${stencils.length}/` : ''}{l.stencils.length}
                       </span>
                     </button>
-                    <div className="hidden shrink-0 gap-0.5 pr-1 group-focus-within:flex group-hover:flex">
+                    <div className="flex shrink-0 gap-0.5 pr-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                       <button className="rounded bg-white px-1 text-[11px] text-gray-600 shadow hover:text-blue-600" onClick={() => rename(l)} title="Rename library">✎</button>
                       <button className="rounded bg-white px-1 text-[11px] text-gray-600 shadow hover:text-blue-600" onClick={() => saveStencilLibrary(l.stencils, l.name, l.name)} title="Export this library to a .rackdraw-stencils.json file (to share it or move it to another computer)">⤓</button>
                       <button className="rounded bg-white px-1 text-[11px] text-gray-600 shadow hover:text-red-600" onClick={() => removeLibrary(l)} title="Delete library">✕</button>
@@ -356,7 +375,7 @@ export function Palette() {
         <StencilBar title="Drawing Tools" open={!isCollapsed('builtin:Drawing')} onToggle={(o) => setFolderOpen('builtin:Drawing', o)}>
           <div className="grid grid-cols-3 gap-1">
             {SHAPES.map((s) => (
-              <div key={s.kind} draggable onDragStart={(e) => drag(e, `__shape:${s.kind}`)} className="flex cursor-grab flex-col items-center gap-0.5 rounded border border-gray-200 p-1 text-[10px] text-gray-600 hover:bg-gray-50" title={`Drag onto the canvas: ${s.label}`}>
+              <div key={s.kind} draggable onDragStart={(e) => drag(e, `__shape:${s.kind}`)} {...insertable(`__shape:${s.kind}`, s.label)} className="flex cursor-grab flex-col items-center gap-0.5 rounded border border-gray-200 p-1 text-[10px] text-gray-600 hover:bg-gray-50" title={`Drag onto the canvas: ${s.label}`}>
                 <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden>{s.icon}</svg>
                 {s.label}
               </div>
@@ -365,9 +384,9 @@ export function Palette() {
         </StencilBar>
         <StencilBar title="Layout" open={!isCollapsed('builtin:Layout')} onToggle={(o) => setFolderOpen('builtin:Layout', o)}>
           <div className="grid grid-cols-2 gap-1">
-            <div draggable onDragStart={(e) => drag(e, '__zone')} className="cursor-grab rounded border-2 border-dashed border-blue-400 bg-blue-50 p-2 text-center text-[11px] text-blue-700">Zone / room</div>
-            <div draggable onDragStart={(e) => drag(e, '__note')} className="cursor-grab rounded bg-yellow-100 p-2 text-center text-[11px] text-gray-700 shadow-sm">Note</div>
-            <div draggable onDragStart={(e) => drag(e, '__measure')} className="col-span-2 flex cursor-grab items-center justify-center gap-1.5 rounded border border-gray-200 p-1.5 text-[11px] text-gray-700 hover:bg-gray-50" title="Drag onto a floor plan to measure a distance (set the page scale first)">
+            <div draggable onDragStart={(e) => drag(e, '__zone')} {...insertable('__zone', 'Zone / room')} className="cursor-grab rounded border-2 border-dashed border-blue-400 bg-blue-50 p-2 text-center text-[11px] text-blue-700">Zone / room</div>
+            <div draggable onDragStart={(e) => drag(e, '__note')} {...insertable('__note', 'Note')} className="cursor-grab rounded bg-yellow-100 p-2 text-center text-[11px] text-gray-700 shadow-sm">Note</div>
+            <div draggable onDragStart={(e) => drag(e, '__measure')} {...insertable('__measure', 'Dimension line')} className="col-span-2 flex cursor-grab items-center justify-center gap-1.5 rounded border border-gray-200 p-1.5 text-[11px] text-gray-700 hover:bg-gray-50" title="Drag onto a floor plan to measure a distance (set the page scale first)">
               <svg width="40" height="10" viewBox="0 0 40 10" aria-hidden><path d="M2 1v8M38 1v8M3 5h34M3 5l4-3M3 5l4 3M37 5l-4-3M37 5l-4 3" stroke="#334155" fill="none" strokeWidth="1.2" /></svg>
               Dimension line
             </div>
@@ -380,7 +399,7 @@ export function Palette() {
               { id: '__shape:door', label: 'Door', title: 'Door with its swing; rotate or flip it in the panel', icon: <><path d="M10 19V5" stroke="#374151" strokeWidth="2.5" /><path d="M10 5A14 14 0 0 1 24 19" stroke="#374151" fill="none" /><path d="M10 19h14" stroke="#374151" strokeDasharray="2 2" /></> },
               { id: '__shape:window', label: 'Window', title: 'Window frame; stretch it along a wall', icon: <><rect x="3" y="8" width="28" height="6" fill="#fff" stroke="#374151" /><path d="M3 11h28" stroke="#374151" /></> },
             ].map((s) => (
-              <div key={s.id} draggable onDragStart={(e) => drag(e, s.id)} className="flex cursor-grab flex-col items-center gap-0.5 rounded border border-gray-200 p-1 text-[10px] text-gray-600 hover:bg-gray-50" title={s.title}>
+              <div key={s.id} draggable onDragStart={(e) => drag(e, s.id)} {...insertable(s.id, s.label)} className="flex cursor-grab flex-col items-center gap-0.5 rounded border border-gray-200 p-1 text-[10px] text-gray-600 hover:bg-gray-50" title={s.title}>
                 <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden>{s.icon}</svg>
                 {s.label}
               </div>
@@ -389,7 +408,7 @@ export function Palette() {
         </StencilBar>
       </div>
       <p className="border-t border-gray-200 p-2 text-[10px] leading-snug text-gray-500">
-        Drag a shape onto the canvas. Drag from one port to another to draw a cable.
+        Drag a shape onto the canvas (or Tab to it and press Enter). Drag from one port to another to draw a cable.
       </p>
 
       {visioFile && <VisioImportDialog key={`${visioFile.name}:${visioFile.lastModified}:${visioFile.size}`} file={visioFile} onClose={() => setVisioFile(null)} />}

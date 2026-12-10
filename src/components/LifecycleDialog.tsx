@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
 import { circuitRows, LIFE_STATES, lifecycleRows, SOON_DAYS, unreadableDates, whenText, type LifeState } from '@/lib/lifecycle';
@@ -35,6 +36,7 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const rank: Record<LifeState, number> = { expired: 0, soon: 1, ok: 2, unknown: 3 };
   const byUrgency = (a: (typeof rows)[number], b: (typeof rows)[number]) => rank[a.state] - rank[b.state] || (a.warrantyDays ?? 1e9) - (b.warrantyDays ?? 1e9) || a.device.localeCompare(b.device);
@@ -69,7 +71,7 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[92vh] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Lifecycle, circuits and renewals">
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Lifecycle, circuits and renewals">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Lifecycle, circuits &amp; renewals</h2>
           <span className="ml-3 text-xs text-gray-500">Set the dates and circuit details in Shape Data. &quot;Soon&quot; means within {SOON_DAYS} days.</span>

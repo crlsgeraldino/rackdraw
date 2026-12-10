@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { setFocus } from './FocusLayer';
 import { ask, notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
@@ -37,6 +38,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const save = (list: VlanDef[]) => updateProject({ vlans: list });
   const change = (id: string, patch: Partial<VlanDef>) => save(vlans.map((v) => (v.id === id ? { ...v, ...patch } : v)));
@@ -87,7 +89,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[92vh] w-[min(1180px,97vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="IP plan">
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1180px,97vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="IP plan">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">IP plan</h2>
           <span className="ml-3 text-xs text-gray-500">VLANs and subnets of {project.name}. Check Diagram flags IPs outside the plan, in a DHCP range, or on a network / broadcast address.</span>

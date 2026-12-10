@@ -3,6 +3,8 @@
 import { ask } from '@/components/MessageHost';
 import { useEffect, useRef, useState } from 'react';
 import type { PageKind } from '@/lib/types';
+import { useEscape } from '@/lib/useEscape';
+import { stepIndex } from '@/lib/menuKeys';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
 /** Visio-style page tabs under the canvas: switch, add, rename (double-click), and a menu per page. */
@@ -22,6 +24,24 @@ export function PageTabs() {
     window.addEventListener('mousedown', close);
     return () => window.removeEventListener('mousedown', close);
   }, [menu, adding]);
+  // The page menus from the keyboard: the focus goes to the first item, the arrow keys move through them, Escape
+  // closes them and gives the focus back to their button.
+  const menuBox = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLElement | null>(null);
+  const menuOpen = !!menu || adding;
+  useEscape(() => { setMenu(null); setAdding(false); menuButton.current?.focus(); }, menuOpen);
+  useEffect(() => {
+    if (menuOpen) menuBox.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+  }, [menuOpen, menu?.id]);
+  const menuKeys = (e: React.KeyboardEvent) => {
+    const items = [...(menuBox.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    const i = items.indexOf(e.target as HTMLElement);
+    if (i < 0) return; // e.g. the Background list uses its own arrow keys
+    const go = stepIndex(e.key, i, items.length);
+    if (go === null) return;
+    e.preventDefault();
+    items[go].focus();
+  };
 
   const startRename = (id: string, name: string) => { setRenaming(id); setDraft(name); setMenu(null); };
   const finishRename = () => {
@@ -76,7 +96,7 @@ export function PageTabs() {
               useDiagram.getState().movePageTo(id, to);
             }}
             onDoubleClick={() => startRename(p.id, p.name)}
-            onContextMenu={(e) => { e.preventDefault(); setMenu({ id: p.id, x: (e.currentTarget as HTMLElement).offsetLeft }); }}
+            onContextMenu={(e) => { e.preventDefault(); menuButton.current = e.currentTarget as HTMLElement; setMenu({ id: p.id, x: (e.currentTarget as HTMLElement).offsetLeft }); }}
             title={p.background
               ? 'Background page: shown behind the pages that use it · double-click to rename'
               : `${p.kind === 'floorplan' ? 'Floor plan' : 'Network'} page${p.backgroundId ? ` · background: ${project.pages.find((x) => x.id === p.backgroundId)?.name ?? ''}` : ''} · double-click to rename`}
@@ -97,15 +117,17 @@ export function PageTabs() {
             )}
             <button
               className={`rounded px-0.5 text-xs text-gray-400 hover:bg-gray-200 hover:text-gray-700 ${active ? '' : 'invisible group-hover:visible'}`}
-              onClick={(e) => { e.stopPropagation(); setMenu(menu?.id === p.id ? null : { id: p.id, x: (e.currentTarget.parentElement as HTMLElement).offsetLeft }); }}
+              onClick={(e) => { e.stopPropagation(); menuButton.current = e.currentTarget; setMenu(menu?.id === p.id ? null : { id: p.id, x: (e.currentTarget.parentElement as HTMLElement).offsetLeft }); }}
               aria-label={`Page options for ${p.name}`}
+              aria-haspopup="menu"
+              aria-expanded={menu?.id === p.id}
             >
               ▾
             </button>
             {menu?.id === p.id && (
-              <div className="absolute bottom-full z-50 mb-1 w-52 rounded border border-gray-200 bg-white py-1 text-sm shadow-lg" style={{ left: menu.x }} onClick={(e) => e.stopPropagation()}>
-                <button className="block w-full px-3 py-1 text-left hover:bg-gray-50" onClick={() => startRename(p.id, p.name)}>Rename</button>
-                <button className="block w-full px-3 py-1 text-left hover:bg-gray-50" onClick={() => { duplicatePage(p.id); setMenu(null); }}>Duplicate</button>
+              <div ref={menuBox} role="menu" aria-label={`Page options for ${p.name}`} onKeyDown={menuKeys} className="absolute bottom-full z-50 mb-1 w-52 rounded border border-gray-200 bg-white py-1 text-sm shadow-lg" style={{ left: menu.x }} onClick={(e) => e.stopPropagation()}>
+                <button role="menuitem" className="block w-full px-3 py-1 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => startRename(p.id, p.name)}>Rename</button>
+                <button role="menuitem" className="block w-full px-3 py-1 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => { duplicatePage(p.id); setMenu(null); }}>Duplicate</button>
                 {!p.background && (
                   <label className="block px-3 py-1 text-gray-700">
                     <span className="text-xs text-gray-500">Background</span>
@@ -116,16 +138,18 @@ export function PageTabs() {
                   </label>
                 )}
                 <button
-                  className="block w-full px-3 py-1 text-left hover:bg-gray-50"
+                  role="menuitem"
+                  className="block w-full px-3 py-1 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none"
                   title={p.background ? 'Make this a normal page again' : 'Draw this page behind other pages (title block, logo, border)'}
                   onClick={() => { setPageBackground(p.id, !p.background); setMenu(null); }}
                 >
                   {p.background ? 'Make foreground page' : 'Make background page'}
                 </button>
-                <button className="block w-full px-3 py-1 text-left hover:bg-gray-50 disabled:opacity-40" disabled={i === 0} onClick={() => { movePage(p.id, -1); setMenu(null); }}>Move left</button>
-                <button className="block w-full px-3 py-1 text-left hover:bg-gray-50 disabled:opacity-40" disabled={i === project.pages.length - 1} onClick={() => { movePage(p.id, 1); setMenu(null); }}>Move right</button>
+                <button role="menuitem" className="block w-full px-3 py-1 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none disabled:opacity-40" disabled={i === 0} onClick={() => { movePage(p.id, -1); setMenu(null); }}>Move left</button>
+                <button role="menuitem" className="block w-full px-3 py-1 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none disabled:opacity-40" disabled={i === project.pages.length - 1} onClick={() => { movePage(p.id, 1); setMenu(null); }}>Move right</button>
                 <button
-                  className="block w-full px-3 py-1 text-left text-red-600 hover:bg-red-50 disabled:opacity-40"
+                  role="menuitem"
+                  className="block w-full px-3 py-1 text-left text-red-600 hover:bg-red-50 focus:bg-red-50 focus:outline-none disabled:opacity-40"
                   disabled={project.pages.length <= 1}
                   onClick={async () => {
                     setMenu(null);
@@ -141,12 +165,12 @@ export function PageTabs() {
         );
       })}
       <div className="relative flex items-center">
-        <button className="rounded px-2 py-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-800" onClick={() => setAdding((a) => !a)} title="Add a page" aria-label="Add a page">＋</button>
+        <button className="rounded px-2 py-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-800" onClick={(e) => { menuButton.current = e.currentTarget; setAdding((a) => !a); }} title="Add a page" aria-label="Add a page" aria-haspopup="menu" aria-expanded={adding}>＋</button>
         {adding && (
-          <div className="absolute bottom-full left-0 z-50 mb-1 w-48 rounded border border-gray-200 bg-white py-1 text-sm shadow-lg">
-            <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" onClick={() => add('network')}>⧉ Network diagram</button>
-            <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" onClick={() => add('floorplan')}>▦ Floor plan</button>
-            <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" title="A page drawn behind other pages: put the title block, logo or border here once" onClick={() => { addBackgroundPage(); setAdding(false); }}>▭ Background page</button>
+          <div ref={menuBox} role="menu" aria-label="Add a page" onKeyDown={menuKeys} className="absolute bottom-full left-0 z-50 mb-1 w-48 rounded border border-gray-200 bg-white py-1 text-sm shadow-lg">
+            <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => add('network')}>⧉ Network diagram</button>
+            <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => add('floorplan')}>▦ Floor plan</button>
+            <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" title="A page drawn behind other pages: put the title block, logo or border here once" onClick={() => { addBackgroundPage(); setAdding(false); }}>▭ Background page</button>
           </div>
         )}
       </div>

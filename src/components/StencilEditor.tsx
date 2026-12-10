@@ -8,6 +8,8 @@ import { STENCIL_CATEGORIES, type PortDef, type PortKind, type PortSide, type St
 import { allNodes } from '@/lib/project';
 import { useDiagram } from '@/store/useDiagramStore';
 import { LibraryPicker } from './LibraryPicker';
+import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 const KINDS: { value: PortKind; label: string }[] = [
   { value: 'rj45', label: 'RJ45' },
@@ -70,6 +72,9 @@ export function StencilEditor({ initial, isNew, onSave, onCancel }: { initial: S
   );
   const [draft, setDraft] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const surface = useRef<HTMLDivElement>(null);
+  // Escape cancels wherever the focus is (like a click outside); Tab stays inside; focus goes back on close.
+  useEscape(onCancel);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const k = Math.min(VIEW_W / s.width, VIEW_H / s.height); // native → editor pixels
   const canvasWidth = Math.round(s.width * s.scale);
@@ -141,7 +146,7 @@ export function StencilEditor({ initial, isNew, onSave, onCancel }: { initial: S
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onCancel}>
-      <div className="flex max-h-full w-[1040px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Edit shape" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex max-h-full w-[1040px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Edit shape" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">{isNew ? 'New shape' : 'Edit shape'}: {s.name}</h2>

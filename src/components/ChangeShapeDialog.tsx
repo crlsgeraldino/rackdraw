@@ -2,6 +2,8 @@
 
 import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
+import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { STENCILS, StencilThumb } from '@/lib/stencils';
 import type { StencilDef } from '@/lib/types';
 import { useDiagram } from '@/store/useDiagramStore';
@@ -31,6 +33,9 @@ export function ChangeShapeDialog() {
     const g = s.custom ? s.library || 'My stencils' : s.category;
     groups.set(g, [...(groups.get(g) ?? []), s]);
   }
+  // Escape closes it wherever the focus is; Tab stays inside, and focus goes back on close.
+  useEscape(() => setOpen(false), open);
+  const dialogBox = useDialogFocus<HTMLDivElement>(open);
   if (!open) return null;
   const pick = (s: StencilDef) => {
     const dropped = useDiagram.getState().changeShape(s.id);
@@ -39,7 +44,7 @@ export function ChangeShapeDialog() {
   };
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
-      <div className="flex max-h-[85vh] w-[min(720px,94vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Change Shape" onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
+      <div ref={dialogBox} className="flex max-h-[85vh] w-[min(720px,94vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Change Shape">
         <div className="flex items-center gap-3 border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-900">Change Shape</h2>
           <input autoFocus className="flex-1 rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500" placeholder="Search shapes" value={q} onChange={(e) => setQ(e.target.value)} />

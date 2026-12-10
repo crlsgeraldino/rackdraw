@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { STENCIL_CATEGORIES, type FieldDef, type FieldType } from '@/lib/types';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const TYPES: { value: FieldType; label: string }[] = [
@@ -28,6 +29,7 @@ const STARTERS: Omit<FieldDef, 'id'>[] = [
  */
 export function DefineShapeDataDialog({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const project = useCurrentProject();
   const setFieldDefs = useDiagram((s) => s.setFieldDefs);
   const defs = project.fieldDefs ?? [];
@@ -60,7 +62,7 @@ export function DefineShapeDataDialog({ onClose }: { onClose: () => void }) {
   const sel = 'rounded border border-gray-300 px-1.5 py-1 text-sm';
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[90vh] w-[min(860px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Define Shape Data">
+      <div ref={dialogBox} className="flex max-h-[90vh] w-[min(860px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Define Shape Data">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Define Shape Data</h2>
           <span className="ml-3 text-xs text-gray-500">Fields every device of {project.name} has, shown in Shape Data with the right kind of input.</span>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openSwitchConfig, PORT_MAP_EVENT } from '@/lib/events';
@@ -56,6 +57,7 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   // Clicking a port on the face picks its row in the table.
   const pick = (e: React.MouseEvent) => {
@@ -81,7 +83,7 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex max-h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Port map" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Port map" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center gap-3 border-b border-gray-200 px-4 py-2.5">
           <h2 className="font-semibold text-gray-900">Port map</h2>
           {devices.length > 0 && (

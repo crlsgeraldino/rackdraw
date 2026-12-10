@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
 import { csvMinimal } from '@/lib/csv';
@@ -20,6 +21,7 @@ export function SitesDialog({ onClose }: { onClose: () => void }) {
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const totals = useMemo(() => ({
     devices: sites.reduce((n, s) => n + s.devices, 0),
@@ -46,7 +48,7 @@ export function SitesDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex h-[min(780px,94vh)] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Sites" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex h-[min(780px,94vh)] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Sites" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Sites — {project.name}</h2>

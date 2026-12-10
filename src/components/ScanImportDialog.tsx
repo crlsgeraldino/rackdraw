@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useMemo, useRef, useState } from 'react';
 import { notInScan, parseScan, planScan, type ScanParse, type ScanRow } from '@/lib/scanImport';
 import { STENCILS } from '@/lib/stencils';
@@ -24,6 +25,7 @@ export function ScanImportDialog({ onClose }: { onClose: () => void }) {
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const stencils = useMemo(
     () => [...STENCILS, ...Object.values(custom)].sort((a, b) => a.name.localeCompare(b.name)),
@@ -63,7 +65,7 @@ export function ScanImportDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex h-[min(760px,94vh)] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Import network scan" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex h-[min(760px,94vh)] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Import network scan" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Import network scan</h2>

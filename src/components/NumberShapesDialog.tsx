@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { canNumber, numberText, orderItems, type NumberOptions, type NumberOrder, type NumberPlace } from '@/lib/numbering';
 import { useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 export const NUMBER_SHAPES_EVENT = 'netcraft:number-shapes';
 export const openNumberShapes = () => window.dispatchEvent(new Event(NUMBER_SHAPES_EVENT));
@@ -17,6 +18,7 @@ type Scope = 'selection' | 'devices' | 'all';
 export function NumberShapesDialog() {
   const [open, setOpen] = useState(false);
   useEscape(() => setOpen(false), open);
+  const dialogBox = useDialogFocus<HTMLDivElement>(open);
   const page = useCurrentPage();
   const layers = useCurrentProject().layers;
   const [scope, setScope] = useState<Scope>('selection');
@@ -48,7 +50,7 @@ export function NumberShapesDialog() {
 
   if (!open) return null;
   const num = (k: 'start' | 'step' | 'digits', min: number) => (
-    <input type="number" min={min} className="w-16 rounded border border-gray-300 px-1.5 py-0.5" value={o[k]}
+    <input type="number" min={min} aria-label={{ start: 'Start at', step: 'Step', digits: 'Digits' }[k]} className="w-16 rounded border border-gray-300 px-1.5 py-0.5" value={o[k]}
       onChange={(e) => setO({ ...o, [k]: Math.max(min, Number(e.target.value) || min) })} />
   );
   const apply = () => {
@@ -57,14 +59,14 @@ export function NumberShapesDialog() {
   };
   return (
     <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
-      <div className="w-[min(560px,94vw)] rounded-lg bg-white text-sm shadow-xl" role="dialog" aria-modal="true" aria-label="Number Shapes">
+      <div ref={dialogBox} className="w-[min(560px,94vw)] rounded-lg bg-white text-sm shadow-xl" role="dialog" aria-modal="true" aria-label="Number Shapes">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-900">Number Shapes</h2>
           <button className="ml-auto rounded px-2 text-lg text-gray-500 hover:bg-gray-100" onClick={() => setOpen(false)} aria-label="Close">×</button>
         </div>
         <div className="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2 px-4 py-3 text-xs">
           <span className="text-gray-600">Apply to</span>
-          <select className="rounded border border-gray-300 px-1.5 py-0.5" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
+          <select aria-label="Apply to" className="rounded border border-gray-300 px-1.5 py-0.5" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
             <option value="selection">Selected items</option>
             <option value="devices">All devices on this page</option>
             <option value="all">Everything on this page (devices, shapes, zones)</option>
@@ -74,9 +76,9 @@ export function NumberShapesDialog() {
             Start {num('start', 0)} Step {num('step', 1)} Digits {num('digits', 1)}
           </div>
           <span className="text-gray-600">Prefix</span>
-          <input className="w-40 rounded border border-gray-300 px-1.5 py-0.5" placeholder="e.g. AP- or #" value={o.prefix} onChange={(e) => setO({ ...o, prefix: e.target.value })} />
+          <input aria-label="Prefix" className="w-40 rounded border border-gray-300 px-1.5 py-0.5" placeholder="e.g. AP- or #" value={o.prefix} onChange={(e) => setO({ ...o, prefix: e.target.value })} />
           <span className="text-gray-600">Put the number</span>
-          <select className="rounded border border-gray-300 px-1.5 py-0.5" value={o.place} onChange={(e) => setO({ ...o, place: e.target.value as NumberPlace })}>
+          <select aria-label="Put the number" className="rounded border border-gray-300 px-1.5 py-0.5" value={o.place} onChange={(e) => setO({ ...o, place: e.target.value as NumberPlace })}>
             <option value="after">After the name (Camera 01)</option>
             <option value="before">Before the name (01 Camera)</option>
             <option value="replace">Instead of the name (prefix + number)</option>
@@ -87,7 +89,7 @@ export function NumberShapesDialog() {
             Replace an existing number (renumber)
           </label>
           <span className="text-gray-600">Order</span>
-          <select className="rounded border border-gray-300 px-1.5 py-0.5" value={order} onChange={(e) => setOrder(e.target.value as NumberOrder)}>
+          <select aria-label="Order" className="rounded border border-gray-300 px-1.5 py-0.5" value={order} onChange={(e) => setOrder(e.target.value as NumberOrder)}>
             <option value="rows">Left to right, then top to bottom</option>
             <option value="columns">Top to bottom, then left to right</option>
             <option value="selection">Drawing order (back to front)</option>

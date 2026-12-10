@@ -10,6 +10,7 @@ import { ACCESS_FIELDS, CONTACT_HEADER, newContact, type Contact, type SiteAcces
 import { csvOf } from '@/lib/csv';
 import { downloadBlob, reportAccessLines, reportContacts, safeName } from '@/lib/export';
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { ask } from './MessageHost';
 
@@ -31,6 +32,7 @@ export function ContactsDialog({ onClose }: { onClose: () => void }) {
   const project = useCurrentProject();
   const updateProject = useDiagram((s) => s.updateProject);
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const contacts = project.contacts ?? [];
   const access = project.access ?? {};
   // One undo step per saved change (a box left, a contact added or deleted).
@@ -53,7 +55,7 @@ export function ContactsDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[92vh] w-[min(1000px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Contacts and site access">
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1000px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Contacts and site access">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Contacts &amp; site access</h2>
           <span className="ml-3 text-xs text-gray-500">Printed in the PDF and Word reports.</span>

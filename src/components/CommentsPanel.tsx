@@ -7,6 +7,7 @@ import type { AppNode } from '@/lib/types';
 import { useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { safeFitView } from '@/lib/fit';
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 /** Opens the Comments panel; `detail.add` starts a new comment on the selected item. */
 export const OPEN_COMMENTS_EVENT = 'netcraft:comments';
@@ -18,6 +19,7 @@ const itemName = (n: AppNode) =>
 /** Visio-style Comments pane: every comment in the client, a box to add one to the selection, resolve or delete. */
 export function CommentsPanel({ onClose, startAdding }: { onClose: () => void; startAdding: boolean }) {
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>(true, { trap: false });
   const rf = useReactFlow<AppNode>();
   const project = useCurrentProject();
   const page = useCurrentPage();
@@ -51,7 +53,7 @@ export function CommentsPanel({ onClose, startAdding }: { onClose: () => void; s
   };
 
   return (
-    <div className="absolute right-2 top-2 z-20 flex max-h-[75%] w-80 max-w-[calc(100%-1rem)] flex-col rounded-lg border border-gray-200 bg-white shadow-lg" role="dialog" aria-label="Comments">
+    <div ref={dialogBox} className="absolute right-2 top-2 z-20 flex max-h-[75%] w-80 max-w-[calc(100%-1rem)] flex-col rounded-lg border border-gray-200 bg-white shadow-lg" role="dialog" aria-label="Comments">
       <header className="flex items-center gap-2 border-b border-gray-100 px-3 py-2">
         <h2 className="text-sm font-semibold text-gray-900">Comments</h2>
         <span className="text-[11px] text-gray-500">{open} open</span>

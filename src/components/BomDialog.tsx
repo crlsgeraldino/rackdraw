@@ -12,12 +12,13 @@ import { writeXlsx } from '@/lib/xlsx';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { onSiteFromCurrent } from '@/lib/scenario';
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { csvOf, tsvOf } from '@/lib/csv';
 
 const CAP_HEADER = ['Device', 'Model', 'Ports', 'Used', 'Free', 'PoE ports', 'PoE W', 'PoE budget W', 'Check'];
 type Tab = 'bom' | 'quote' | 'capacity';
 
-/** A price cell: edits locally, saves to the price book on Enter / leaving the cell. */
+/** A price cell: edits locally, saves to the price book on Enter / leaving the cell; Escape undoes the typing (a second one closes the dialog). */
 function PriceInput({ value, onSave, label }: { value?: number; onSave: (v?: number) => void; label: string }) {
   const [text, setText] = useState<string | null>(null);
   const commit = () => {
@@ -34,7 +35,7 @@ function PriceInput({ value, onSave, label }: { value?: number; onSave: (v?: num
       value={text ?? (value === undefined ? '' : String(value))}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.preventDefault(); setText(null); } }}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape' && text !== null) { e.preventDefault(); setText(null); } }}
     />
   );
 }
@@ -42,6 +43,7 @@ function PriceInput({ value, onSave, label }: { value?: number; onSave: (v?: num
 /** Data → Bill of Materials: what to order, what it costs (price book, labor, markup, tax), and port capacity. */
 export function BomDialog({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const project = useCurrentProject();
   const updateProject = useDiagram((s) => s.updateProject);
   const { prices, book, savePrice } = usePriceBook();
@@ -154,7 +156,7 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[92vh] w-[min(1060px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Bill of materials">
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1060px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Bill of materials">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Bill of materials &amp; quote</h2>
           <span className="ml-3 text-xs text-gray-500">Counted from every page and rack of {project.name}. Prices are kept in your price book and used for every client.</span>

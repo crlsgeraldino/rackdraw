@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useMemo, useState } from 'react';
 import { assetLabels, cableLabels, LABEL_CSS, LABEL_SHEETS, labelledCables, labelSheetsHtml, panelStrips, stripsHtml } from '@/lib/labels';
 import { activePage } from '@/lib/project';
@@ -48,6 +49,7 @@ export function LabelsDialog({ onClose }: { onClose: () => void }) {
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const unnumbered = useMemo(() => labelledCables(project, pageId).filter((c) => !c.e.data?.label?.trim()).length, [project, pageId]);
   const { html, count, sheets } = useMemo(() => {
@@ -82,7 +84,7 @@ export function LabelsDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Labels">
+      <div ref={dialogBox} className="flex h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Labels">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Print labels</h2>
           <span className="ml-3 text-xs text-gray-500">Print at 100% (no “fit to page”) so labels line up with the sheet.</span>

@@ -1,6 +1,9 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
+import { modalOpen } from '@/lib/modal';
+import { stepIndex } from '@/lib/menuKeys';
 import { ask, notify } from '@/components/MessageHost';
 import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
 import { CommandSearch } from './CommandSearch';
@@ -83,7 +86,7 @@ import { FailureImpactDialog, showImpact } from '../FailureImpact';
 import { PrintDialog } from '../PrintDialog';
 import { ViewMenu } from '../ViewMenu';
 import { Icon } from './icons';
-import { Big, Check, Column, Drop, Group, Small, Swatches } from './parts';
+import { Big, Check, Column, Drop, Group, Small, Swatches, usePopupAria } from './parts';
 import { safeFitView } from '@/lib/fit';
 
 type Tab = 'home' | 'insert' | 'design' | 'data' | 'review' | 'view' | 'shape';
@@ -355,8 +358,8 @@ function HistoryMenu({ kind, disabled }: { kind: 'undo' | 'redo'; disabled: bool
     return st.future.map((_, i) => describeStep(states[i], states[i + 1])).slice(0, 30);
   };
   return (
-    <Drop width={260} trigger={(open) => (
-      <button className="-ml-1 flex h-6 w-3 items-center justify-center rounded text-[9px] text-white/80 hover:bg-white/15 disabled:opacity-40" onClick={open} disabled={disabled} title={kind === 'undo' ? 'Undo several steps' : 'Redo several steps'} aria-label={kind === 'undo' ? 'Undo list' : 'Redo list'}>▾</button>
+    <Drop width={260} trigger={(open, isOpen) => (
+      <button aria-haspopup="true" aria-expanded={isOpen} className="-ml-1 flex h-6 w-3 items-center justify-center rounded text-[9px] text-white/80 hover:bg-white/15 disabled:opacity-40" onClick={open} disabled={disabled} title={kind === 'undo' ? 'Undo several steps' : 'Redo several steps'} aria-label={kind === 'undo' ? 'Undo list' : 'Redo list'}>▾</button>
     )}>
       {(close) => {
         const steps = list();
@@ -417,12 +420,13 @@ export function Ribbon() {
   const hasSelection = view === 'diagram' && (page.nodes.some((n) => n.selected && n.type !== 'backdrop') || page.edges.some((e) => e.selected));
   const active: Tab = tab === 'shape' && !hasSelection ? 'home' : tab;
 
-  // Ctrl+P prints; Ctrl+F1 collapses the ribbon (as in Office).
+  // Ctrl+P prints; Ctrl+F1 collapses the ribbon (as in Office). Not behind a dialog (Print would stack on it).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setPrinting(true); }
-      if (mod && e.key === 'F1') { e.preventDefault(); setPref('ribbonCollapsed', !collapsed); }
+      const behind = modalOpen();
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); if (!behind) setPrinting(true); }
+      if (mod && e.key === 'F1') { e.preventDefault(); if (!behind) setPref('ribbonCollapsed', !collapsed); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -535,13 +539,26 @@ export function Ribbon() {
       </div>
 
       {/* Tab row */}
-      <div className="flex h-9 items-center gap-0.5 bg-white px-1.5 text-[12.5px]" role="tablist">
+      {/* Arrow keys, Home and End move between the tabs (and show them), as in Office; Tab goes on to the ribbon. */}
+      <div className="flex h-9 items-center gap-0.5 bg-white px-1.5 text-[12.5px]" role="tablist" aria-label="Ribbon tabs"
+        onKeyDown={(e) => {
+          const tabs = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')];
+          const i = tabs.indexOf(e.target as HTMLElement);
+          if (i < 0) return;
+          const j = stepIndex(e.key, i, tabs.length, 'horizontal');
+          if (j === null) return;
+          e.preventDefault();
+          const next = tabs[j];
+          next.focus();
+          next.click();
+        }}>
         <button className="mr-1 rounded-md bg-[#3653a8] px-3.5 py-1 font-medium text-white shadow-sm transition-colors hover:bg-[#2d4a99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70" onClick={() => setFile(true)}>File</button>
         {TABS.map((t) => (
           <button
             key={t.id}
             role="tab"
             aria-selected={active === t.id && showBody}
+            tabIndex={active === t.id ? 0 : -1}
             onClick={() => { setTab(t.id); if (collapsed) setPeek(true); }}
             className={`relative rounded-md px-3 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 ${active === t.id && showBody ? 'font-semibold text-[#2f55c4] after:absolute after:inset-x-2.5 after:-bottom-[5px] after:h-[3px] after:rounded-full after:bg-[#2f55c4]' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
           >
@@ -552,6 +569,7 @@ export function Ribbon() {
           <button
             role="tab"
             aria-selected={active === 'shape'}
+            tabIndex={active === 'shape' ? 0 : -1}
             onClick={() => { setTab('shape'); if (collapsed) setPeek(true); }}
             className={`relative rounded-md px-3 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 ${active === 'shape' && showBody ? 'font-semibold text-amber-700 after:absolute after:inset-x-2.5 after:-bottom-[5px] after:h-[3px] after:rounded-full after:bg-amber-500' : 'text-amber-700 hover:bg-amber-50 hover:text-amber-900'}`}
             title="Commands for the selected shape"
@@ -621,8 +639,9 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
     if (Object.keys(d).length) useDiagram.getState().updateProject(d);
     onClose();
   };
-  // Esc closes this dialog only (the one on top).
+  // Esc closes this dialog only (the one on top); Tab stays inside it.
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLFormElement>();
   const field = 'rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500';
   const grouped = new Set(TEMPLATE_GROUPS.flatMap((g) => g.ids));
   const card = (id: string, title: string, sub: string, del?: () => void, project?: Template['project']) => (
@@ -632,12 +651,13 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
       <TemplateThumb project={project} label={title} />
       <div className="text-[13px] font-medium leading-tight text-gray-900">{title}</div>
       <div className="line-clamp-2 text-[11px] leading-snug text-gray-500">{sub}</div>
-      {del && <button type="button" className="absolute right-1 top-1 hidden rounded px-1 text-xs text-gray-400 hover:text-red-600 group-hover:block" onClick={async (e) => { e.stopPropagation(); if (await ask(`Delete the template "${title}"?`)) { del(); if (pick === id) setPick('blank'); } }} aria-label={`Delete template ${title}`}>✕</button>}
+      {del && <button type="button" className="absolute right-1 top-1 rounded px-1 text-xs text-gray-400 opacity-0 hover:text-red-600 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100" onClick={async (e) => { e.stopPropagation(); if (await ask(`Delete the template "${title}"?`)) { del(); if (pick === id) setPick('blank'); } }} aria-label={`Delete template ${title}`}>✕</button>}
     </div>
   );
   return (
     <div className="fixed inset-0 z-[2000] flex items-start justify-center bg-black/30 pt-16" onMouseDown={onClose}>
       <form
+        ref={dialogBox}
         role="dialog" aria-modal="true" aria-label="New client"
         className="w-[min(820px,94vw)] rounded-lg bg-white p-4 shadow-xl"
         onMouseDown={(e) => e.stopPropagation()}
@@ -785,8 +805,9 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
   const restoreRef = useRef<HTMLInputElement>(null);
   const file = desktop() ? fileOf(project.id) : undefined;
   const [share, setShare] = useState<'contractor' | 'itglue' | null>(null);
-  // Esc closes this dialog only (the one on top).
+  // Esc closes this dialog only (the one on top); Tab stays inside it.
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const item = (icon: string, label: string, run: () => void, danger = false, title?: string) => (
     <button key={label} title={title} className={`flex w-full items-center gap-3 px-5 py-2 text-left text-sm hover:bg-white/15 ${danger ? 'text-red-200' : ''}`} onClick={run}>
       <Icon name={icon} size={18} className="shrink-0" /> {label}
@@ -799,7 +820,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
     </button>
   );
   return (
-    <div className="fixed inset-0 z-[1800] flex bg-white" role="dialog" aria-modal="true" aria-label="File">
+    <div ref={dialogBox} className="fixed inset-0 z-[1800] flex bg-white" role="dialog" aria-modal="true" aria-label="File">
       <nav className="flex w-56 shrink-0 flex-col bg-[#3955a3] py-3 text-white">
         <button className="mb-3 flex items-center gap-2 px-5 py-1 text-sm hover:bg-white/15" onClick={onClose}><Icon name="goBack" size={22} /> Back</button>
         {item('new', 'New client…', onNew)}
@@ -1141,7 +1162,7 @@ function HomeTab() {
 
 function FmtBtn({ label, active, disabled, onClick, children }: { label: string; active?: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" className={`flex h-[22px] w-[24px] items-center justify-center rounded text-[12px] text-gray-800 hover:bg-blue-50 disabled:opacity-40 ${active ? 'bg-blue-100 ring-1 ring-blue-300' : ''}`} disabled={disabled} onClick={onClick} title={label} aria-label={label} aria-pressed={active}>
+    <button type="button" className={`flex h-[22px] w-[24px] items-center justify-center rounded text-[12px] text-gray-800 hover:bg-blue-50 disabled:opacity-40 ${active ? 'bg-blue-100 ring-1 ring-blue-300' : ''}`} disabled={disabled} onClick={onClick} title={label} aria-label={label} {...usePopupAria(active)}>
       {children}
     </button>
   );
@@ -1348,7 +1369,7 @@ function DataGraphicsMenu() {
               {list.map((g, i) => (
                 <li key={`${g.field}${i}`} className="flex items-center gap-1">
                   <span className="flex-1 truncate">{label(g.field)}</span>
-                  <select className="rounded border border-gray-300 px-1 py-0.5" value={g.style} onChange={(e) => save(list.map((x, j) => (j === i ? { ...x, style: e.target.value as 'tag' | 'icon' } : x)))}>
+                  <select aria-label={`Show ${label(g.field)} as`} className="rounded border border-gray-300 px-1 py-0.5" value={g.style} onChange={(e) => save(list.map((x, j) => (j === i ? { ...x, style: e.target.value as 'tag' | 'icon' } : x)))}>
                     <option value="tag">Text tag</option><option value="icon">Icon</option>
                   </select>
                   <button className="px-1 text-gray-400 hover:text-red-600" onClick={() => save(list.filter((_, j) => j !== i))} aria-label={`Remove ${label(g.field)}`}>×</button>
@@ -1356,10 +1377,10 @@ function DataGraphicsMenu() {
               ))}
             </ul>
             <div className="flex items-center gap-1 border-t border-gray-100 pt-2">
-              <select className="min-w-0 flex-1 rounded border border-gray-300 px-1 py-0.5" value={field} onChange={(e) => setField(e.target.value)}>
+              <select aria-label="Field to show" className="min-w-0 flex-1 rounded border border-gray-300 px-1 py-0.5" value={field} onChange={(e) => setField(e.target.value)}>
                 {fields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
               </select>
-              <select className="rounded border border-gray-300 px-1 py-0.5" value={style} onChange={(e) => setStyle(e.target.value as 'tag' | 'icon')}>
+              <select aria-label="Show it as" className="rounded border border-gray-300 px-1 py-0.5" value={style} onChange={(e) => setStyle(e.target.value as 'tag' | 'icon')}>
                 <option value="tag">Text tag</option><option value="icon">Icon</option>
               </select>
               <button className="rounded bg-blue-600 px-2 py-0.5 text-white hover:bg-blue-700" onClick={() => save([...list.filter((g) => g.field !== field), { field, style }])}>Add</button>
@@ -2177,7 +2198,7 @@ function ThemeGallery() {
           <span>{t.name}</span>
         </button>
       ))}
-      <Drop width={260} trigger={(open, isOpen) => <button className={`self-stretch rounded px-1 text-xs text-gray-600 hover:bg-gray-100 ${isOpen ? 'bg-gray-100' : ''}`} onClick={open} title="All themes">▾</button>}>
+      <Drop width={260} trigger={(open, isOpen) => <button aria-haspopup="true" aria-expanded={isOpen} aria-label="All themes" className={`self-stretch rounded px-1 text-xs text-gray-600 hover:bg-gray-100 ${isOpen ? 'bg-gray-100' : ''}`} onClick={open} title="All themes">▾</button>}>
         {(close) => (
           <div className="p-2">
             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Themes</div>

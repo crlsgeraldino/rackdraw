@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { Panel, ViewportPortal } from '@xyflow/react';
 import { useEffect, useMemo, useState } from 'react';
 import { isWall } from '@/lib/floorplan';
@@ -122,6 +123,7 @@ export function WifiDialog({ onClose }: { onClose: () => void }) {
   const close = () => { savePeople(); onClose(); };
   // Esc closes this dialog only (the one on top).
   useEscape(close);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const m = useMemo(() => wifiModel(page, getStencil), [page]);
   // With no walls or rooms there is no floor to measure: the tiles show "—", not 0 %.
@@ -146,7 +148,7 @@ export function WifiDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={close}>
-      <div className="flex max-h-[92vh] w-[min(760px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Wi-Fi plan" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(760px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Wi-Fi plan" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Wi-Fi plan — {page.name}</h2>
