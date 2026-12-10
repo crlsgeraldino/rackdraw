@@ -29,8 +29,11 @@ export function PageTabs() {
     setRenaming(null);
   };
   const add = (kind: PageKind) => {
-    const n = project.pages.filter((p) => p.kind === kind).length + 1;
-    addPage(kind === 'floorplan' ? `Floor plan ${n}` : `Network ${n}`, kind);
+    const base = kind === 'floorplan' ? 'Floor plan' : 'Network';
+    const taken = new Set(project.pages.map((p) => p.name.toLowerCase()));
+    let n = project.pages.filter((p) => p.kind === kind).length + 1;
+    while (taken.has(`${base} ${n}`.toLowerCase())) n++;
+    addPage(`${base} ${n}`, kind);
     setAdding(false);
   };
 

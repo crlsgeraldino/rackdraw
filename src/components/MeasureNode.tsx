@@ -3,6 +3,7 @@
 import { useReactFlow, type NodeProps } from '@xyflow/react';
 import { useRef } from 'react';
 import { realLength } from '@/lib/units';
+import { fmtLen, useUnits } from '@/lib/measure';
 import type { MeasureNode } from '@/lib/types';
 import { dashFor, patternOf } from '@/lib/types';
 import { useDiagram } from '@/store/useDiagramStore';
@@ -16,7 +17,9 @@ const TICK = 7;
  */
 function MeasureNodeView({ id, data, selected }: NodeProps<MeasureNode>) {
   const rf = useReactFlow();
-  const scale = useDiagram((s) => activePage(s.projects[s.currentId]).scale);
+  const pg = useDiagram((s) => activePage(s.projects[s.currentId]));
+  const scale = pg.scale;
+  const units = useUnits(pg);
   const moveEnd = useDiagram((s) => s.moveMeasureEnd);
   const snapshot = useDiagram((s) => s.snapshot);
   const drag = useRef<{ end: 'a' | 'b'; moved: boolean } | null>(null);
@@ -25,7 +28,7 @@ function MeasureNodeView({ id, data, selected }: NodeProps<MeasureNode>) {
   const ux = len ? dx / len : 1, uy = len ? dy / len : 0;
   // Ticks across the line at both ends.
   const tx = -uy * TICK, ty = ux * TICK;
-  const text = [data.label, scale ? realLength(len, scale) : `${Math.round(len)} px`].filter(Boolean).join(' ');
+  const text = [data.label, scale ? realLength(len, scale) : units === 'px' ? `${Math.round(len)} px` : fmtLen(len, units)].filter(Boolean).join(' ');
   const color = selected ? '#2563eb' : '#334155';
   const marker = `nc-dim-${id}`;
   // Walls show their length only while selected (like Visio), dimension lines always.

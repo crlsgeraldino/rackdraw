@@ -24,7 +24,9 @@ export function StatusBar() {
   const minimap = usePref('minimap');
   const selNodes = page.nodes.filter((n) => n.selected && n.type !== 'backdrop');
   const selEdges = page.edges.filter((e) => e.selected);
-  const index = project.pages.findIndex((p) => p.id === page.id) + 1;
+  // Background pages aren't numbered (the title block doesn't count them either).
+  const numbered = project.pages.filter((p) => !p.background);
+  const index = numbered.findIndex((p) => p.id === page.id) + 1;
 
   const units = useUnits(page);
   let selection = '';
@@ -40,7 +42,7 @@ export function StatusBar() {
   const diagram = view === 'diagram';
   return (
     <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-gray-300 bg-[#f3f3f3] px-3 text-[11px] text-gray-700">
-      <span>Page {index} of {project.pages.length}</span>
+      <span>{page.background ? `Background page (${numbered.length} page${numbered.length === 1 ? '' : 's'})` : `Page ${index} of ${numbered.length}`}</span>
       <span className="truncate whitespace-pre text-gray-500">{diagram ? selection : 'Racks view'}</span>
       {page.scale && diagram && <span className="text-gray-500">Scale 100 = {realLength(100, page.scale)}</span>}
       <div className="ml-auto flex items-center gap-1.5">

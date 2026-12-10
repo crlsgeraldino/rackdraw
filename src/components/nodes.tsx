@@ -463,7 +463,7 @@ function ZoneNodeView({ data, selected, width, height }: NodeProps<ZoneNode>) {
   const title = data.showArea && scale && width && height ? `${data.title} · ${realArea(width, height, scale)}` : data.title;
   return (
     <>
-      <NodeResizer isVisible={selected && !data.locked} minWidth={160} minHeight={100} color={data.color} />
+      <NodeResizer isVisible={selected && !data.locked} minWidth={160} minHeight={100} color={data.color} onResizeStart={() => useDiagram.getState().snapshot()} />
       <div
         className={`relative h-full w-full ${zs === 'band' ? 'flex' : ''} ${zs === 'header' || zs === 'band' ? 'rounded-md' : 'rounded-lg'} border-2 ${zs === 'dashed' ? 'border-dashed' : ''}`}
         style={{ borderColor: data.color, background: `${data.color}${zs === 'filled' ? '30' : '12'}`, ...(data.lineWidth ? { borderWidth: data.lineWidth } : {}) }}
@@ -495,6 +495,7 @@ function NoteNodeView({ id, data, selected }: NodeProps<NoteNode>) {
         rows={Math.max(2, data.text.split('\n').length)}
         value={data.text}
         readOnly={!!data.lockText}
+        onFocus={() => useDiagram.getState().armSnapshot()}
         onChange={(e) => update(id, { text: e.target.value })}
       />
     </div>
