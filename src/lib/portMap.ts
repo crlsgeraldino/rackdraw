@@ -35,6 +35,8 @@ export interface PortMapRow {
   poe: string;
   status?: PortStatus;
   uplink: boolean;
+  /** Link bundle (LAG / port-channel) number on this device: two or more of its ports cabled to the same device. */
+  lag?: number;
   cable: string;
   cableLabel: string;
   length: string;
@@ -50,6 +52,8 @@ export interface PortMap {
   stencil?: StencilDef;
   passThrough: boolean;
   rows: PortMapRow[];
+  /** Link bundles: each LAG number with its member ports' labels. */
+  lags: { n: number; to: string; ports: string[] }[];
   /** Network ports, ports with a cable or notes, free network ports, PoE ports in use, uplinks. */
   total: number;
   used: number;
@@ -79,6 +83,7 @@ export function portMap(p: Project, nodeId: string, stencil: Stencils): PortMap 
   for (const r of p.racks ?? []) for (const it of r.items) if (it.nodeId === nodeId) where = `${r.name} ${rackLabel(it)}`;
 
   let passThrough = false;
+  const farOf = new Map<string, TraceHop>();
   const rows: PortMapRow[] = (st?.ports ?? []).filter((q) => MAPPED_KINDS.has(q.kind)).map((q) => {
     const pd = node.data.ports?.[q.id] ?? {};
     const t = tracePath(p, nodeId, q.id, stencil);
@@ -89,6 +94,8 @@ export function portMap(p: Project, nodeId: string, stencil: Stencils): PortMap 
     const after = t.hops.slice(i + 1);
     // A patch panel port leads two ways; anything else leads one way, through panels, to the far end.
     const ends = [before[0], after[after.length - 1]].filter((h): h is TraceHop => !!h);
+    const end = after[after.length - 1];
+    if (!start?.passThrough && !before.length && end && !end.passThrough && end.nodeId !== nodeId && NETWORK_KINDS.has(q.kind)) farOf.set(q.id, end);
     const middle = [...before.slice(1), ...after.slice(0, -1)];
     const first = t.links[i] ?? t.links[i - 1];
     const vlan = (pd.vlan || first?.data?.vlan || '').trim();
@@ -114,10 +121,26 @@ export function portMap(p: Project, nodeId: string, stencil: Stencils): PortMap 
     };
   });
 
+  // Link bundles, as the canvas draws them ("LAG 2×"): two or more data ports cabled (through panels) to the same
+  // device, management ports aside.
+  const byFar = new Map<string, string[]>();
+  for (const r of rows) {
+    const f = farOf.get(r.id);
+    if (!f || /mgmt|manage|console|oob|idrac|ilo\b|ipmi|bmc/i.test(`${r.id} ${r.label}`)) continue;
+    byFar.set(f.nodeId, [...(byFar.get(f.nodeId) ?? []), r.id]);
+  }
+  const lags: PortMap['lags'] = [];
+  for (const [far, ids] of byFar) {
+    if (ids.length < 2) continue;
+    const n = lags.length + 1;
+    for (const r of rows) if (ids.includes(r.id)) r.lag = n;
+    lags.push({ n, to: farOf.get(ids[0])!.name || far, ports: rows.filter((r) => ids.includes(r.id)).map((r) => r.label) });
+  }
+
   const net = rows.filter((r) => NETWORK_KINDS.has(r.kind));
   const inUse = (r: PortMapRow) => r.cabled || !!r.note || r.status === 'up';
   return {
-    nodeId, name: node.data.name, model: node.data.model ?? st?.name ?? '', where, stencil: st, passThrough, rows,
+    nodeId, name: node.data.name, model: node.data.model ?? st?.name ?? '', where, stencil: st, passThrough, rows, lags,
     total: net.length,
     used: net.filter(inUse).length,
     free: net.filter((r) => !inUse(r) && r.status !== 'disabled').length,
@@ -125,6 +148,9 @@ export function portMap(p: Project, nodeId: string, stencil: Stencils): PortMap 
     uplinks: rows.filter((r) => r.uplink).length,
   };
 }
+
+/** "; LAG 1: ports 49, 50 to Core" for the sheet's summary line ('' when the device has no bundles). */
+export const lagText = (m: PortMap) => m.lags.map((l) => `; LAG ${l.n}: ports ${l.ports.join(', ')} to ${l.to}`).join('');
 
 /** A port worth listing when only ports in use are shown: cabled, noted, or with a status, VLAN or notes. */
 export const documentedPort = (r: PortMapRow) => r.cabled || !!r.note || !!r.status || !!r.vlan || !!r.notes;
@@ -160,7 +186,7 @@ export function portFaceSvg(m: PortMap, widthPx = 720): string {
     const c = portFill(r);
     // Fits the port: short numbers as big as the port allows, longer names ("Console") smaller.
     const fs = Math.max(3, Math.min(q.h * 0.5, (q.w * 0.9) / Math.max(1, r.label.length * 0.6)));
-    const tip = [r.label, r.to || r.note, r.vlan && `VLAN ${r.vlan}`, r.poe, r.status].filter(Boolean).join(' · ');
+    const tip = [r.label, r.to || r.note, r.vlan && `VLAN ${r.vlan}`, r.lag && `LAG ${r.lag}`, r.poe, r.status].filter(Boolean).join(' · ');
     return `<g data-port="${esc(q.id)}" style="cursor:pointer"><title>${esc(tip)}</title><rect x="${q.x}" y="${q.y}" width="${q.w}" height="${q.h}" rx="${Math.min(q.w, q.h) * 0.12}" fill="${c.fill}" stroke="${c.stroke}" stroke-width="${r.uplink ? 1.6 : 0.8}"/>`
       + (r.poe ? `<circle cx="${q.x + q.w - 2.2}" cy="${q.y + 2.2}" r="1.4" fill="#f59e0b"/>` : '')
       + `<text x="${q.x + q.w / 2}" y="${q.y + q.h / 2}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${c.text}" font-family="Arial, sans-serif">${esc(r.label)}</text></g>`;
@@ -173,7 +199,7 @@ export const PORT_MAP_COLUMNS = ['Port', 'Connected to', 'Via', 'VLAN', 'IP', 'S
 /** Table cells of a port row (the same columns everywhere: dialog, print, copy, CSV). */
 export function portMapCells(r: PortMapRow): string[] {
   return [
-    `${r.label}${r.uplink ? ' (uplink)' : ''}`, r.to || r.note, r.via, r.vlan, r.ip, r.speed, r.poe, r.status ?? '',
+    `${r.label}${[r.uplink && 'uplink', r.lag && `LAG ${r.lag}`].filter(Boolean).map((x) => ` (${x})`).join('')}`, r.to || r.note, r.via, r.vlan, r.ip, r.speed, r.poe, r.status ?? '',
     r.cable, r.cableLabel, r.length, r.notes,
   ];
 }
@@ -217,7 +243,7 @@ export function portMapHtml(maps: PortMap[], client: string, onlyUsed = false): 
       return `<tr>${cells.join('')}</tr>`;
     }).join('');
     return `<section class="pm-sheet"><h1>${esc(m.name)}</h1>`
-      + `<div class="pm-sub">${esc([client, m.model, m.where].filter(Boolean).join(' · '))} · ${m.used} of ${m.total} ports in use, ${m.free} free${m.poe ? `, ${m.poe} PoE` : ''}${m.uplinks ? `, ${m.uplinks} uplink${m.uplinks === 1 ? '' : 's'}` : ''}</div>`
+      + `<div class="pm-sub">${esc([client, m.model, m.where].filter(Boolean).join(' · '))} · ${m.used} of ${m.total} ports in use, ${m.free} free${m.poe ? `, ${m.poe} PoE` : ''}${m.uplinks ? `, ${m.uplinks} uplink${m.uplinks === 1 ? '' : 's'}` : ''}${esc(lagText(m))}</div>`
       + `<div class="pm-face">${portFaceSvg(m, 680)}</div>`
       + `<div class="pm-key"><span style="background:#bbf7d0"></span>in use (VLAN colour when the IP plan has one)<span style="background:#fff"></span>free<span style="background:#fee2e2;border-color:#dc2626"></span>down<span style="background:#d1d5db"></span>disabled · blue outline = uplink · orange dot = PoE</div>`
       + `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${PORT_MAP_COLUMNS.length}">No ports in use.</td></tr>`}</tbody></table></section>`;

@@ -110,12 +110,12 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
               {vlans.length ? (
                 <table className="w-full table-fixed text-sm">
                   <colgroup>
-                    <col className="w-16" /><col className="w-[13%]" /><col className="w-[10%]" /><col className="w-[13%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col /><col className="w-[10%]" /><col className="w-12" /><col className="w-7" />
+                    <col className="w-16" /><col className="w-[13%]" /><col className="w-[9%]" /><col className="w-[12%]" /><col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[10%]" /><col /><col className="w-[10%]" /><col className="w-[11%]" /><col className="w-12" /><col className="w-7" />
                   </colgroup>
                   <thead>
                     <tr className="border-b border-gray-300 text-left text-xs text-gray-500">
                       <th className="py-1 font-medium">VLAN</th><th className="py-1 font-medium">Name</th><th className="py-1 font-medium" title="Security zone on the Logical network page (Insert → Logical Network)">Zone</th><th className="py-1 font-medium">Subnet</th><th className="py-1 font-medium">Gateway</th>
-                      <th className="py-1 font-medium">DHCP start</th><th className="py-1 font-medium">DHCP end</th><th className="py-1 font-medium">Use</th><th className="py-1 font-medium">Next free</th><th className="w-10" /><th className="w-6" />
+                      <th className="py-1 font-medium">DHCP start</th><th className="py-1 font-medium">DHCP end</th><th className="py-1 font-medium">Use</th><th className="py-1 font-medium">Next free</th><th className="py-1 font-medium">Notes</th><th className="w-10" /><th className="w-6" />
                     </tr>
                   </thead>
                   <tbody>
@@ -126,7 +126,22 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
                       return (
                         <tr key={v.id} className="border-b border-gray-100 align-middle">
                           <td className="py-1 pr-1">{input(v, 'vlan', 'VLAN')}</td>
-                          <td className="py-1 pr-1">{input(v, 'name', 'Name', false)}</td>
+                          <td className="py-1 pr-1">
+                            <span className="flex items-center gap-1">
+                              {/* The VLAN's colour: cables by VLAN (Design), the Port Map and the logical page use it. */}
+                              <input
+                                type="color"
+                                className={`h-5 w-5 shrink-0 cursor-pointer rounded border p-0 ${v.color ? 'border-slate-300' : 'border-dashed border-slate-400 opacity-60'}`}
+                                value={/^#[0-9a-f]{6}$/i.test(v.color ?? '') ? v.color : '#94a3b8'}
+                                aria-label={`Colour for VLAN ${v.vlan}`}
+                                title={v.color ? `Colour ${v.color} (cables by VLAN, Port Map). Right-click to clear.` : 'No colour yet: pick one for cables by VLAN and the Port Map'}
+                                onFocus={armSnapshot}
+                                onChange={(e) => change(v.id, { color: e.target.value })}
+                                onContextMenu={(e) => { if (!v.color) return; e.preventDefault(); snapshot(); change(v.id, { color: undefined }); }}
+                              />
+                              {input(v, 'name', 'Name', false)}
+                            </span>
+                          </td>
                           <td className="py-1 pr-1">
                             <select
                               className="w-full rounded border border-transparent bg-transparent px-0.5 py-0.5 text-sm hover:border-slate-300 focus:border-blue-500"
@@ -140,7 +155,9 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
                           </td>
                           <td className="py-1 pr-1">
                             {input(v, 'subnet', '10.0.10.0/24')}
-                            {v.subnet && !u.subnet && <span className="px-1 text-[10px] text-red-600">Not a subnet (use CIDR, e.g. 10.0.10.0/24)</span>}
+                            {v.subnet && !u.subnet && (v.subnet.includes(':')
+                              ? <span className="px-1 text-[10px] text-gray-500" title="IPv6 subnets are kept with the plan; usage, next free IP and the checks are IPv4 only for now">IPv6: kept, not checked yet</span>
+                              : <span className="px-1 text-[10px] text-red-600">Not a subnet (use CIDR, e.g. 10.0.10.0/24)</span>)}
                           </td>
                           <td className="py-1 pr-1">{input(v, 'gateway', 'Gateway')}</td>
                           <td className="py-1 pr-1">{input(v, 'dhcpStart', 'DHCP start')}</td>
@@ -156,6 +173,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
                             ) : '—'}
                           </td>
                           <td className="truncate py-1 pr-1 font-mono text-xs text-gray-700" title={u.next}>{u.next ?? ''}</td>
+                          <td className="py-1 pr-1">{input(v, 'notes', 'Notes', false)}</td>
                           <td className="py-1"><button className="rounded px-1 text-xs text-blue-700 hover:bg-blue-50 disabled:opacity-30" disabled={!v.vlan.trim() && !v.subnet} onClick={() => { setFocus(v.vlan.trim() ? `vlan:${v.vlan.trim()}` : `net:${v.id}`); useDiagram.getState().setView('diagram'); onClose(); }} title="Show this network on the diagram, everything else faded">Focus</button></td>
                           <td className="py-1"><button className="rounded px-1 text-gray-400 hover:bg-red-50 hover:text-red-600" onClick={() => remove(v)} aria-label={`Remove VLAN ${v.vlan}`} title="Remove from the plan">✕</button></td>
                         </tr>

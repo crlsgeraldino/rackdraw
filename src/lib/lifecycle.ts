@@ -112,18 +112,21 @@ export interface LifeProblem {
   message: string;
 }
 
-/** Check Diagram: out of warranty, past end of life, expiring soon, circuit contracts ending. */
+/**
+ * Check Diagram: out of warranty, past end of life, expiring soon, circuit contracts ending. All warnings, so what is
+ * about to expire shows by default (Check Diagram hides only 'info', the missing details).
+ */
 export function lifecycleProblems(p: Project, today = new Date()): LifeProblem[] {
   const out: LifeProblem[] = [];
   for (const r of lifecycleRows(p, today)) {
     if (r.eolDays !== undefined && r.eolDays < 0) out.push({ deviceId: r.deviceId, severity: 'warning', rule: 'End of life', message: `${r.device} reached end of life ${whenText(r.eolDays)} (${r.endOfLife}): plan its replacement` });
-    else if (r.eolDays !== undefined && r.eolDays <= SOON_DAYS) out.push({ deviceId: r.deviceId, severity: 'info', rule: 'End of life soon', message: `${r.device} reaches end of life ${whenText(r.eolDays)} (${r.endOfLife})` });
+    else if (r.eolDays !== undefined && r.eolDays <= SOON_DAYS) out.push({ deviceId: r.deviceId, severity: 'warning', rule: 'End of life soon', message: `${r.device} reaches end of life ${whenText(r.eolDays)} (${r.endOfLife})` });
     if (r.warrantyDays !== undefined && r.warrantyDays < 0) out.push({ deviceId: r.deviceId, severity: 'warning', rule: 'Out of warranty', message: `${r.device}: warranty ended ${whenText(r.warrantyDays)} (${r.warrantyEnd})` });
-    else if (r.warrantyDays !== undefined && r.warrantyDays <= SOON_DAYS) out.push({ deviceId: r.deviceId, severity: 'info', rule: 'Warranty ending', message: `${r.device}: warranty ends ${whenText(r.warrantyDays)} (${r.warrantyEnd})` });
+    else if (r.warrantyDays !== undefined && r.warrantyDays <= SOON_DAYS) out.push({ deviceId: r.deviceId, severity: 'warning', rule: 'Warranty ending', message: `${r.device}: warranty ends ${whenText(r.warrantyDays)} (${r.warrantyEnd})` });
   }
   for (const c of circuitRows(p, today)) {
     if (c.contractDays !== undefined && c.contractDays <= SOON_DAYS) {
-      out.push({ deviceId: c.deviceId, severity: c.contractDays < 0 ? 'warning' : 'info', rule: 'Circuit contract', message: `${c.device}: ${[c.carrier, c.circuitId].filter(Boolean).join(' ') || 'circuit'} contract ${c.contractDays < 0 ? 'ended' : 'ends'} ${whenText(c.contractDays)} (${c.contractEnd})` });
+      out.push({ deviceId: c.deviceId, severity: 'warning', rule: 'Circuit contract', message: `${c.device}: ${[c.carrier, c.circuitId].filter(Boolean).join(' ') || 'circuit'} contract ${c.contractDays < 0 ? 'ended' : 'ends'} ${whenText(c.contractDays)} (${c.contractEnd})` });
     }
   }
   return out;

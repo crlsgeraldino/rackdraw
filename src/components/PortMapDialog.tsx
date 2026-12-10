@@ -5,7 +5,7 @@ import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openSwitchConfig, PORT_MAP_EVENT } from '@/lib/events';
 import { downloadBlob, safeName } from '@/lib/export';
-import { documentedPort, PORT_MAP_COLUMNS, PORT_MAP_CSS, portFaceSvg, portFill, portMap, portMapCells, portMapCsv, portMapDevices, portMapHtml, portMapTsv, type PortMap } from '@/lib/portMap';
+import { documentedPort, PORT_MAP_COLUMNS, PORT_MAP_CSS, portFaceSvg, portFill, portMap, portMapCells, portMapCsv, portMapDevices, portMapHtml, portMapTsv, lagText, type PortMap } from '@/lib/portMap';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
 const ROOT_ID = 'rd-portmap-print';
@@ -99,7 +99,7 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
             <div className="border-b border-gray-100 px-4 py-2 text-xs text-gray-600">
               <span className="font-medium text-gray-800">{[map.model, map.where].filter(Boolean).join(' · ') || 'Not racked'}</span>
               {' · '}{map.used} of {map.total} ports in use, <b>{map.free} free</b>
-              {map.poe ? `, ${map.poe} PoE` : ''}{map.uplinks ? `, ${map.uplinks} uplink${map.uplinks === 1 ? '' : 's'}` : ''}
+              {map.poe ? `, ${map.poe} PoE` : ''}{map.uplinks ? `, ${map.uplinks} uplink${map.uplinks === 1 ? '' : 's'}` : ''}{lagText(map)}
               {map.passThrough && ' · patch panel: each port shows both ends'}
             </div>
             {face && (

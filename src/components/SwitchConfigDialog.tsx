@@ -6,7 +6,7 @@ import { strToU8, zipSync } from 'fflate';
 import { useEffect, useMemo, useState } from 'react';
 import { SWITCH_CONFIG_EVENT } from '@/lib/events';
 import { downloadBlob, safeName } from '@/lib/export';
-import { CONFIG_STYLES, configFileName, configurableSwitches, switchConfig, type ConfigStyle } from '@/lib/switchConfig';
+import { CONFIG_STYLES, configFileName, configFileNames, configurableSwitches, switchConfig, type ConfigStyle } from '@/lib/switchConfig';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
 /** Opens the switch configuration starter (Data → Switch Config, or from a switch's Port Map). */
@@ -41,10 +41,12 @@ function SwitchConfigDialog({ nodeId, onClose }: { nodeId?: string; onClose: () 
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setMsg('Copied.'); } catch { notify('The clipboard is blocked here. Use Save instead.'); }
   };
-  const saveOne = () => sw && downloadBlob(configFileName(sw, style), new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  const saveOne = () => sw && downloadBlob(configFileNames(switches, style).get(sw.id) ?? configFileName(sw, style), new Blob([text], { type: 'text/plain;charset=utf-8' }));
   const saveAll = () => {
     const files: Record<string, Uint8Array> = {};
-    for (const d of switches) files[configFileName(d, style)] = strToU8(switchConfig(project, d, getStencil, { style, shutUnused: shut }));
+    // One file per switch, even when two have the same name ("HQ core" twice, "SW 1" and "SW-1").
+    const names = configFileNames(switches, style);
+    for (const d of switches) files[names.get(d.id)!] = strToU8(switchConfig(project, d, getStencil, { style, shutUnused: shut }));
     downloadBlob(`${safeName(project.name)} switch configs.zip`, new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }));
   };
 
