@@ -13,46 +13,79 @@ export const INFO_GAP = 32;
 let version = 0;
 const listeners = new Set<() => void>();
 
+/*
+ * Listeners are told once per batch of changes, not once per change: opening a page mounts every device label at
+ * once, and telling every cable about each label (devices × cables calls) hung pages with thousands of devices.
+ */
+let notifyQueued = false;
+function notify() {
+  notifyQueued = false;
+  listeners.forEach((l) => l());
+}
+
 function set(key: string, size: { w: number; h: number } | null) {
   const old = sizes.get(key);
   if (size ? old && old.w === size.w && old.h === size.h : !old) return;
   if (size) sizes.set(key, size);
   else sizes.delete(key);
   version++;
-  listeners.forEach((l) => l());
+  if (!notifyQueued) {
+    notifyQueued = true;
+    queueMicrotask(notify);
+  }
 }
 
 export const overlaySize = (key: string) => sizes.get(key);
 /** Changes whenever a label or info box changes size (for caches of obstacle boxes). */
 export const overlayVersion = () => version;
 
+/** Calls `cb` (once per batch) whenever a label or info box changes size; returns the unsubscribe. */
+export function subscribeOverlays(cb: () => void) {
+  listeners.add(cb);
+  return () => { listeners.delete(cb); };
+}
+
 /** Re-renders when any overlay changes size. */
 export function useOverlayVersion() {
-  return useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    () => version,
-    () => 0,
-  );
+  return useSyncExternalStore(subscribeOverlays, () => version, () => 0);
+}
+
+/*
+ * One ResizeObserver for every label and info box. It reports elements once they are laid out (also right after they
+ * mount), all together and before the frame is painted, so sizes are read without forcing a layout per element (each
+ * label used to read its size the moment it mounted: one forced layout per device).
+ */
+const keyOf = new Map<Element, string>();
+let observer: ResizeObserver | null = null;
+function sharedObserver() {
+  observer ??= new ResizeObserver((entries) => {
+    for (const e of entries) {
+      const key = keyOf.get(e.target);
+      if (key === undefined) continue;
+      const el = e.target as HTMLElement;
+      set(key, { w: el.offsetWidth, h: el.offsetHeight });
+    }
+  });
+  return observer;
 }
 
 /** Callback ref for an overlay element: keeps its size registered under `key` while it is mounted. */
 export function useOverlaySize<T extends HTMLElement>(key: string) {
-  const observer = useRef<ResizeObserver | null>(null);
+  const current = useRef<T | null>(null);
   return useCallback(
     (el: T | null) => {
-      observer.current?.disconnect();
-      observer.current = null;
+      if (current.current) {
+        sharedObserver().unobserve(current.current);
+        keyOf.delete(current.current);
+        current.current = null;
+      }
       if (!el) {
         set(key, null);
         return;
       }
-      const measure = () => set(key, { w: el.offsetWidth, h: el.offsetHeight });
-      measure();
-      observer.current = new ResizeObserver(measure);
-      observer.current.observe(el);
+      current.current = el;
+      keyOf.set(el, key);
+      sharedObserver().observe(el);
     },
     [key],
   );
