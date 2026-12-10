@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('rackdrawDesktop', {
   ready: () => ipcRenderer.send('rd:ready'),
   /** Opens a client file from the Recent list (false if it is gone). */
   openPath: (path) => ipcRenderer.invoke('rd:open-path', path),
+  /** Whether a client file is still there, and when it last changed (null: can't tell). */
+  fileInfo: (path) => ipcRenderer.invoke('rd:file-info', path),
   /** Shows a client file in Explorer. */
   showInFolder: (path) => ipcRenderer.invoke('rd:show-in-folder', path),
   /** Where a file chosen in File → Open is on disk ('' if unknown), so Save can write back to it. */

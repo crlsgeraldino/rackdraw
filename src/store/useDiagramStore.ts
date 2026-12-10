@@ -28,7 +28,7 @@ import { replaceHits, type FindHit } from '@/lib/find';
 import { themeById } from '@/lib/themes';
 import { projectFromTemplate, templateFromProject, type Template } from '@/lib/templates';
 import { guideZoom, snapToGuides, SNAP_PX, useGuides } from '@/lib/guides';
-import { getPref } from '@/lib/prefs';
+import { getPref, setPref } from '@/lib/prefs';
 import { PAGE_LINK } from '@/lib/links';
 import { isWall, snapIntoWall, wallsAround } from '@/lib/floorplan';
 import { intersectAll, subtractAll, unionAll, type Ring } from '@/lib/polybool';
@@ -43,8 +43,28 @@ interface Snapshot {
   activePageId: string;
   /** The client's layers (deleting a layer is undone with its items' layer ids). */
   layers?: Layer[];
-  /** The client's theme and page look, for steps that change them (applying a theme). */
-  look?: { theme?: string; display?: DisplaySettings };
+  /** Everything else about the client that the user edits (theme, page look, title block, compliance, renewals,
+   *  contacts, site access, field definitions, VLAN plan, quote settings...): undo covers the whole client. */
+  client?: Partial<Project>;
+}
+
+/** Project fields undo never puts back: identity, timestamps, the change log (a record, not content), and the parts
+ *  a snapshot keeps on its own (pages, racks, layers, the open page). */
+const NOT_UNDONE = new Set(['id', 'createdAt', 'updatedAt', 'changeLog', 'pages', 'racks', 'activePageId', 'layers', 'nodes', 'edges']);
+/** The client fields a snapshot keeps (by reference: the store never mutates them). */
+function clientOf(p: Project): Partial<Project> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(p)) if (!NOT_UNDONE.has(k)) out[k] = v;
+  return out as Partial<Project>;
+}
+/** Whether a project's client fields are still the ones a snapshot kept. */
+function sameClient(p: Project, c: Partial<Project> | undefined) {
+  if (!c) return true;
+  const now = clientOf(p) as Record<string, unknown>;
+  const was = c as Record<string, unknown>;
+  const keys = new Set([...Object.keys(now), ...Object.keys(was)]);
+  for (const k of keys) if (now[k] !== was[k]) return false;
+  return true;
 }
 
 /** What a change may touch: the active page's nodes/edges, or project-level pages/racks. */
@@ -274,7 +294,7 @@ interface DiagramState {
   updateProject: (patch: Partial<Pick<Project, 'name' | 'site' | 'address' | 'contact' | 'notes' | 'quote' | 'vlans' | 'compliance' | 'renewals' | 'contacts' | 'access'>>) => void;
   deleteProject: (id: string) => void;
   /** File → Restore from backup: adds the backup's clients (same id → a copy), stencils, templates and versions. */
-  restoreBackup: (b: BackupFile) => { clients: number; copies: number; stencils: number; templates: number };
+  restoreBackup: (b: BackupFile) => { clients: number; copies: number; stencils: number; templates: number; ids: Map<string, string>; skipped: string[] };
   importProject: (p: Project, stencils?: StencilDef[]) => void;
 
   /**
@@ -489,6 +509,8 @@ const HISTORY_LIMIT = 100;
  * for every field merely clicked into, and wiped Redo; it is pushed only once the client really changes.
  */
 let pendingStep: { id: string; snap: Snapshot } | null = null;
+/** The last undo step taken (see `step` in the store): what kind of edit, when, and the history right after it. */
+let lastStep: { tag: string; at: number; past: unknown } | null = null;
 const first = blankProject('New client');
 
 /** Size of a node on the canvas: as measured by React Flow, else its set size. */
@@ -634,18 +656,34 @@ export const useDiagram = create<DiagramState>()(
           },
         });
       };
-      const snap = (look = false): Snapshot => {
+      const snap = (): Snapshot => {
         const p = cur();
-        return { pages: p.pages, racks: p.racks ?? [], activePageId: p.activePageId, layers: p.layers ?? [], ...(look ? { look: { theme: p.theme, display: p.display } } : {}) };
+        return { pages: p.pages, racks: p.racks ?? [], activePageId: p.activePageId, layers: p.layers ?? [], client: clientOf(p) };
+      };
+      /**
+       * One undo step for an action that may run many times in a row (typing a name, dragging a slider) or right after
+       * its caller took a snapshot: a step is added unless the last one was this same kind of edit a moment ago, or
+       * any step was taken in this same instant (so a caller's own snapshot isn't doubled).
+       */
+      const step = (tag: string) => {
+        const now = Date.now();
+        const last = lastStep;
+        if (last && last.past === get().past && (now - last.at < 30 || (last.tag === tag && now - last.at < 1500))) {
+          lastStep = { ...last, tag, at: now };
+          return;
+        }
+        get().snapshot();
+        lastStep = { tag, at: now, past: get().past };
       };
       /** The page a step changed (the first whose drawing differs), so undo and redo show it. */
       const changedPage = (a: Snapshot['pages'], b: Snapshot['pages']) => {
         const before = new Map(b.map((pg) => [pg.id, pg]));
         return a.find((pg) => before.get(pg.id) !== pg && (before.get(pg.id)?.nodes !== pg.nodes || before.get(pg.id)?.edges !== pg.edges))?.id;
       };
-      /** Undo / redo one step, with the theme and page look when the step changed them. The selection stays what it
+      /** Undo / redo one step, with everything else about the client the step changed. The selection stays what it
        *  is now (the device being edited stays selected, its panel open); what was selected when the step was
-       *  recorded isn't selected again. */
+       *  recorded isn't selected again. The scenario being viewed (Review -> Scenario) is a way of looking, not an
+       *  edit: it stays as it is. */
       const restore = (s: Snapshot) => {
         const now = new Set(cur().pages.flatMap((pg) => [...pg.nodes, ...pg.edges]).filter((x) => x.selected).map((x) => x.id));
         const unselect = <T extends { id: string; selected?: boolean }>(xs: T[]) => (xs.some((x) => !!x.selected !== now.has(x.id)) ? xs.map((x) => (!!x.selected !== now.has(x.id) ? { ...x, selected: now.has(x.id) } : x)) : xs);
@@ -653,8 +691,17 @@ export const useDiagram = create<DiagramState>()(
           const nodes = unselect(pg.nodes), edges = unselect(pg.edges);
           return nodes === pg.nodes && edges === pg.edges ? pg : { ...pg, nodes, edges };
         });
-        commit({ ...s, pages });
-        if (s.look) { const p = cur(); set({ projects: { ...get().projects, [p.id]: { ...p, theme: s.look.theme, display: s.look.display } } }); }
+        commit({ pages, racks: s.racks, activePageId: s.activePageId, layers: s.layers ?? [] });
+        if (s.client) {
+          const p = cur();
+          const next: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(p)) if (NOT_UNDONE.has(k)) next[k] = v;
+          Object.assign(next, s.client);
+          const scenario = p.display?.scenario;
+          const was = next.display as DisplaySettings | undefined;
+          if (scenario !== was?.scenario) next.display = { ...DEFAULT_DISPLAY, ...was, scenario };
+          set({ projects: { ...get().projects, [p.id]: next as unknown as Project } });
+        }
       };
       /**
        * Items the user can act on: not on a hidden or locked layer. Select All, Delete, nudging and the Arrange
@@ -820,6 +867,7 @@ export const useDiagram = create<DiagramState>()(
         snapshot: () => {
           pendingStep = null; // this step covers it
           set({ past: [...get().past.slice(-HISTORY_LIMIT + 1), snap()], future: [] });
+          lastStep = { tag: '', at: Date.now(), past: get().past };
         },
         armSnapshot: () => {
           pendingStep = { id: get().currentId, snap: snap() };
@@ -830,7 +878,7 @@ export const useDiagram = create<DiagramState>()(
           if (!past.length) return;
           const prev = past[past.length - 1];
           // Redo goes back to the page this step changed, whichever page is open when it's pressed.
-          const now = snap(!!prev.look);
+          const now = snap();
           const page = changedPage(now.pages, prev.pages);
           set({ past: past.slice(0, -1), future: [page ? { ...now, activePageId: page } : now, ...future] });
           restore(prev);
@@ -840,7 +888,7 @@ export const useDiagram = create<DiagramState>()(
           const { past, future } = get();
           if (!future.length) return;
           const next = future[0];
-          const now = snap(!!next.look);
+          const now = snap();
           const page = changedPage(next.pages, now.pages);
           set({ past: [...past, page ? { ...now, activePageId: page } : now], future: future.slice(1) });
           restore(page ? { ...next, activePageId: page } : next);
@@ -1985,6 +2033,7 @@ export const useDiagram = create<DiagramState>()(
           set({ projects: { ...get().projects, [p.id]: { ...p, changeLog: undefined, updatedAt: Date.now() } } });
         },
         updateTitleBlock: (patch) => {
+          step(`title-block:${Object.keys(patch).sort().join()}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, titleBlock: { show: false, ...p.titleBlock, ...patch }, updatedAt: Date.now() } } });
         },
@@ -2093,12 +2142,14 @@ export const useDiagram = create<DiagramState>()(
         },
 
         addLayer: (name) => {
+          get().snapshot();
           const layer: Layer = { id: `l-${uid()}`, name, visible: true };
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: [...(p.layers ?? []), layer], updatedAt: Date.now() } } });
           return layer.id;
         },
         renameLayer: (id, name) => {
+          step(`layer-name:${id}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: (p.layers ?? []).map((l) => (l.id === id ? { ...l, name } : l)) } } });
         },
@@ -2110,16 +2161,19 @@ export const useDiagram = create<DiagramState>()(
           commit({ pages, layers: (cur().layers ?? []).filter((l) => l.id !== id) });
         },
         toggleLayer: (id) => {
+          get().snapshot();
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: (p.layers ?? []).map((l) => (l.id === id ? { ...l, visible: !l.visible } : l)) } } });
           deselectBlocked();
         },
         updateLayer: (id, patch) => {
+          step(`layer:${id}:${Object.keys(patch).sort().join()}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: (p.layers ?? []).map((l) => (l.id === id ? { ...l, ...patch } : l)), updatedAt: Date.now() } } });
           deselectBlocked();
         },
         setActiveLayer: (id) => {
+          step('active-layer');
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: (p.layers ?? []).map((l) => ({ ...l, active: l.id === id ? true : undefined })) } } });
         },
@@ -2160,7 +2214,7 @@ export const useDiagram = create<DiagramState>()(
           const t = themeById(themeId);
           if (!t) return;
           // Undo brings back the theme and a background colour picked by hand, as well as the colours.
-          set({ past: [...get().past.slice(-HISTORY_LIMIT + 1), snap(true)], future: [] });
+          get().snapshot();
           const active = cur().activePageId;
           const recolor = (nodes: AppNode[]) => {
             let z = 0;
@@ -2181,6 +2235,7 @@ export const useDiagram = create<DiagramState>()(
           set({ projects: { ...get().projects, [p.id]: { ...p, theme: themeId, display } } });
         },
         setFieldDefs: (defs, renamed) => {
+          get().snapshot();
           if (renamed && renamed.from.trim() && renamed.from !== renamed.to) {
             const from = renamed.from.trim().toLowerCase();
             get().mapAllDevices((d) => (d.extraFields?.some((f) => f.label.trim().toLowerCase() === from)
@@ -2191,14 +2246,19 @@ export const useDiagram = create<DiagramState>()(
           set({ projects: { ...get().projects, [p.id]: { ...p, fieldDefs: defs.length ? defs : undefined, updatedAt: Date.now() } } });
         },
         setHeaderFooter: (hf) => {
+          step('header-footer');
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, headerFooter: hf ?? undefined, updatedAt: Date.now() } } });
         },
         saveReports: (reports) => {
+          get().snapshot();
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, reports, updatedAt: Date.now() } } });
         },
         setDisplay: (patch) => {
+          // Switching the scenario being viewed is a way of looking, not an edit.
+          const keys = Object.keys(patch).filter((k) => k !== 'scenario');
+          if (keys.length) step(`display:${keys.sort().join()}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, display: { ...DEFAULT_DISPLAY, ...p.display, ...patch } } } });
         },
@@ -2211,7 +2271,11 @@ export const useDiagram = create<DiagramState>()(
           const pg = newPage(name, kind);
           commit({ pages: [...cur().pages, pg], activePageId: pg.id });
         },
-        renamePage: (id, name) => commit({ pages: cur().pages.map((p) => (p.id === id ? { ...p, name } : p)) }),
+        renamePage: (id, name) => {
+          if (cur().pages.find((p) => p.id === id)?.name === name) return;
+          step(`page-name:${id}`);
+          commit({ pages: cur().pages.map((p) => (p.id === id ? { ...p, name } : p)) });
+        },
         duplicatePage: (id) => {
           const src = cur().pages.find((p) => p.id === id);
           if (!src) return;
@@ -2273,6 +2337,7 @@ export const useDiagram = create<DiagramState>()(
           const i = pages.findIndex((p) => p.id === id);
           const j = i + dir;
           if (i < 0 || j < 0 || j >= pages.length) return;
+          get().snapshot();
           [pages[i], pages[j]] = [pages[j], pages[i]];
           commit({ pages });
         },
@@ -2320,18 +2385,22 @@ export const useDiagram = create<DiagramState>()(
           if (p) get().autoVersion(id);
         },
         updateProject: (patch) => {
+          step(`project:${Object.keys(patch).sort().join()}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, ...patch, updatedAt: Date.now() } } });
         },
         restoreBackup: (b) => {
           const projects = { ...get().projects };
           const ids = new Map<string, string>();
+          const skipped: string[] = [];
           let copies = 0;
           for (const [oldId, raw] of Object.entries(b.projects ?? {})) {
             let p: Project;
             try {
               p = sanitizeProject(raw).project;
             } catch {
+              const nm = (raw as { name?: unknown } | null)?.name;
+              skipped.push(typeof nm === 'string' && nm.trim() ? nm.trim().slice(0, 80) : `(client ${skipped.length + 1})`);
               continue;
             }
             const clash = !!projects[oldId];
@@ -2367,7 +2436,7 @@ export const useDiagram = create<DiagramState>()(
           }
           set({ projects, customStencils, templates, versions });
           return {
-            clients: ids.size, copies, stencils: newStencils, templates: newTemplates,
+            clients: ids.size, copies, stencils: newStencils, templates: newTemplates, ids, skipped,
           };
         },
         deleteProject: (id) => {
@@ -2376,6 +2445,11 @@ export const useDiagram = create<DiagramState>()(
           const versions = { ...get().versions };
           delete versions[id];
           set({ versions });
+          // Its file link and password memory go too: a client restored later with this id must not write to the old file.
+          const links = getPref('fileLinks');
+          if (links[id]) { const l = { ...links }; delete l[id]; setPref('fileLinks', l); }
+          const prot = getPref('protectedClients');
+          if (prot[id]) { const pr = { ...prot }; delete pr[id]; setPref('protectedClients', pr); }
           if (!Object.keys(rest).length) {
             const p = blankProject('New client');
             rest[p.id] = p;
@@ -2476,6 +2550,7 @@ export const useDiagram = create<DiagramState>()(
           // Shrinking a rack must not cut off mounted equipment (zero-U items the whole height of it shrink with it).
           if (patch.units !== undefined && r.items.some((it) => !isFullSpan(r, it) && it.u + it.height - 1 > patch.units!)) return false;
           const items = patch.units !== undefined ? resizeRack(r, patch.units).items : r.items;
+          step(`rack:${id}:${Object.keys(patch).sort().join()}`);
           commit({ racks: racks.map((x) => (x.id === id ? { ...x, ...patch, items } : x)) });
           return true;
         },
@@ -2841,7 +2916,7 @@ useDiagram.subscribe((s, prev) => {
     else {
       const b = pendingStep.snap;
       const same = <T,>(x: T[] | undefined, y: T[] | undefined) => x === y || (!x?.length && !y?.length);
-      if (p.pages !== b.pages || !same(p.racks, b.racks) || !same(p.layers, b.layers)) {
+      if (p.pages !== b.pages || !same(p.racks, b.racks) || !same(p.layers, b.layers) || !sameClient(p, b.client)) {
         pendingStep = null;
         useDiagram.setState({ past: [...s.past.slice(-HISTORY_LIMIT + 1), b], future: [] });
       }

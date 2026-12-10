@@ -42,7 +42,7 @@ export interface Prefs {
   /** Your price book: unit price per Bill of Materials item (key → price), used for every client's quote. */
   priceBook: Record<string, number>;
   /** The .rackdraw file each client is saved to on this computer (client id → file), so Save writes back to it. */
-  fileLinks: Record<string, { path: string; name: string; sig?: string; protected?: boolean; check?: import('./fileCrypto').PasswordCheck }>;
+  fileLinks: Record<string, { path: string; name: string; sig?: string; protected?: boolean; check?: import('./fileCrypto').PasswordCheck; /** When the file last changed as this computer wrote or read it (ms). */ mtime?: number }>;
   /** Client files opened or saved lately (desktop app), newest first: File → Recent and the taskbar list. */
   recentFiles: { path: string; name: string; at: number }[];
   /** Clients whose files are password-protected (a check value per client id, never the password), also in a browser. */

@@ -244,6 +244,19 @@ ipcMain.handle('rd:open-path', async (e, p) => {
   return true;
 });
 
+// Whether a client's file is still there and when it last changed (Save checks nobody changed it since; Close checks
+// it still exists before the only other copy is deleted). Client files only; a network path only once approved.
+ipcMain.handle('rd:file-info', async (e, p) => {
+  if (!isOwn(e.senderFrame?.url ?? '') || typeof p !== 'string' || !/\.(rackdraw|rackdraw\.json|netcraft\.json)$/i.test(p)) return null;
+  if (isUnc(p) && !approved.has(key(p))) return null;
+  try {
+    const st = await fsp.stat(p);
+    return st.isFile() ? { exists: true, mtime: st.mtimeMs, size: st.size } : { exists: false };
+  } catch {
+    return { exists: false };
+  }
+});
+
 // Open file location: Explorer with the client's file selected.
 ipcMain.handle('rd:show-in-folder', (e, p) => {
   if (!isOwn(e.senderFrame?.url ?? '') || !mayTouch(p)) return false;

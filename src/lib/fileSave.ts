@@ -17,6 +17,7 @@ import { checksum, packProtected, protectionOf, RACKDRAW_EXT, RACKDRAW_MIME, unp
 import { deriveSecret, makeCheck, passwordMatches, WrongPasswordError, type PasswordCheck, type Secret } from './fileCrypto';
 import { downloadBlob } from './export';
 import { askPassword, PASSWORD_ALT } from '@/components/PasswordHost';
+import { askChoice } from '@/components/ChoiceHost';
 import type { Project } from './types';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { showToast } from '@/components/Toast';
@@ -29,6 +30,7 @@ export interface DesktopBridge {
   onDownloadDone?(cb: (r: { state: string }) => void): () => void;
   openPath(path: string): Promise<boolean>;
   showInFolder(path: string): Promise<boolean>;
+  fileInfo?(path: string): Promise<{ exists: boolean; mtime?: number; size?: number } | null>;
   pathOf(file: File): string;
   uiScale?(): Promise<UiScale>;
   setUiScale?(setting: 'auto' | number): Promise<{ setting: 'auto' | number; factor: number }>;
@@ -51,9 +53,35 @@ export function contentSignature(p: Project): string {
   return checksum(JSON.stringify(projectFilePayload(p), (k, v) => (VOLATILE.has(k) ? undefined : v)));
 }
 
-export function linkFile(projectId: string, path: string, name: string, sig?: string) {
+export function linkFile(projectId: string, path: string, name: string, sig?: string, mtime?: number) {
   const prot = protection.get(projectId);
-  setPref('fileLinks', { ...getPref('fileLinks'), [projectId]: { path, name, ...(sig ? { sig } : {}), ...(prot ? { protected: true, check: prot.check } : {}) } });
+  setPref('fileLinks', { ...getPref('fileLinks'), [projectId]: { path, name, ...(sig ? { sig } : {}), ...(prot ? { protected: true, check: prot.check } : {}), ...(mtime ? { mtime } : {}) } });
+}
+
+/** Forgets a client's file (the client was deleted, or came back from a backup): Save then asks where. */
+export function unlinkFiles(ids: Iterable<string>) {
+  const links = { ...getPref('fileLinks') };
+  let changed = false;
+  for (const id of ids) if (links[id]) { delete links[id]; changed = true; }
+  if (changed) setPref('fileLinks', links);
+}
+
+/** When the file last changed on disk; undefined when the desktop app can't tell. */
+async function mtimeOf(path: string): Promise<number | undefined> {
+  try { return (await desktop()?.fileInfo?.(path))?.mtime; } catch { return undefined; }
+}
+
+/** Whether the client's linked file is still on disk (true when it can't be checked, e.g. in the browser). */
+export async function linkedFileExists(projectId: string): Promise<boolean> {
+  const link = fileOf(projectId);
+  const d = desktop();
+  if (!link || !d?.fileInfo) return !!link;
+  try {
+    const info = await d.fileInfo(link.path);
+    return info ? info.exists : true;
+  } catch {
+    return true;
+  }
 }
 
 /*
@@ -220,9 +248,25 @@ async function saveNow(as: boolean): Promise<{ path: string; name: string } | nu
     return { path: '', name: suggested };
   }
   try {
-    const r = await d.save(bytes, suggested, fileOf(p.id)?.path, as);
+    // Someone (another client in this app, another PC, a restored copy) changed the file since this client last
+    // saved or opened it: don't overwrite their work without asking.
+    const link = fileOf(p.id);
+    let saveAs = as;
+    if (!as && link?.mtime && d.fileInfo) {
+      const info = await d.fileInfo(link.path).catch(() => null);
+      if (info?.exists && info.mtime && Math.abs(info.mtime - link.mtime) > 1) {
+        const go = await askChoice({
+          title: `"${link.name}" was changed`,
+          message: `The file was changed since this client was last saved to it or opened from it (by another copy, another computer or another program). Replacing it loses those changes.`,
+          choices: [{ label: 'Replace it', value: 'replace', danger: true }, { label: 'Save as a new file', value: 'new', primary: true }],
+        });
+        if (!go) return null;
+        saveAs = go === 'new';
+      }
+    }
+    const r = await d.save(bytes, suggested, link?.path, saveAs);
     if (!r) return null;
-    linkFile(p.id, r.path, r.name, contentSignature(p));
+    linkFile(p.id, r.path, r.name, contentSignature(p), await mtimeOf(r.path));
     addRecent(r.path, r.name);
     showToast(`Saved to ${r.name}`);
     return r;
@@ -241,7 +285,7 @@ export async function openClientFile(file: File, path: string): Promise<void> {
   const links = getPref('fileLinks');
   const already = path ? Object.entries(links).find(([id, l]) => s.projects[id] && l.path.toLowerCase() === path.toLowerCase())?.[0] : undefined;
   if (already) {
-    const again = await ask(`"${file.name}" is already open as the client "${s.projects[already].name}".\n\nOpen the saved file as another client, or go to the one that is open?`, { ok: 'Open as another client', cancel: 'Go to the open client' });
+    const again = await ask(`"${file.name}" is already open as the client "${s.projects[already].name}".\n\nOpen the saved file as another client, or go to the one that is open?\n\n(The other client isn't linked to the file: its first Save asks for a new name, so the two never overwrite each other.)`, { ok: 'Open as another client', cancel: 'Go to the open client' });
     if (!again) { s.openProject(already); return; }
   }
   // A password-protected file: ask for the password, then read the drawing inside.
@@ -277,10 +321,11 @@ export async function openClientFile(file: File, path: string): Promise<void> {
     notify(`${dropped} damaged item${dropped === 1 ? '' : 's'} in "${file.name}" could not be opened and ${dropped === 1 ? 'was' : 'were'} left out.\n\nThe file itself is not changed: Save asks for a new name, so the original stays as it is.`);
     return;
   }
-  // Linked only to .rackdraw files: an older .json file is saved as a new .rackdraw file (Save asks where).
-  if (path && /\.rackdraw$/i.test(path)) {
+  // Linked only to .rackdraw files: an older .json file is saved as a new .rackdraw file (Save asks where). A file
+  // already linked to another open client stays that client's.
+  if (path && /\.rackdraw$/i.test(path) && !already) {
     const opened = useDiagram.getState().projects[useDiagram.getState().currentId];
-    linkFile(opened.id, path, file.name, contentSignature(opened));
+    linkFile(opened.id, path, file.name, contentSignature(opened), await mtimeOf(path));
   }
 }
 

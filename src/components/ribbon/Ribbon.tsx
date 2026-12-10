@@ -14,7 +14,7 @@ import { DEFAULT_DISPLAY } from '@/lib/display';
 import { DEFAULT_SETUP, PAPER, sheetSize, type PaperSize } from '@/lib/pageSetup';
 import { openChangeLog, openFind, openHelp, openPortMap, openSwitchConfig, paletteAction } from '@/lib/events';
 import { downloadBlob, exportCsv, exportImage, exportPdf, renderCanvasPng, renderCanvasSvg, safeName, type PageRenderer } from '@/lib/export';
-import { contentSignature, desktop, fileOf, isProtected, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus, type UiScale } from '@/lib/fileSave';
+import { contentSignature, desktop, fileOf, isProtected, linkedFileExists, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus, type UiScale } from '@/lib/fileSave';
 import { askPassword } from '../PasswordHost';
 import { buildWebPage, type WebHotspot, type WebPage } from '@/lib/webPage';
 import { resolveLink } from '@/lib/links';
@@ -671,7 +671,8 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
  * - No file: save a copy first, or delete it without one (gone for good).
  */
 async function closeClient(project: Project, onClose: () => void) {
-  const link = desktop() ? fileOf(project.id) : undefined;
+  // A file that has gone (moved, deleted, a USB stick or share that isn't there) is no copy at all.
+  const link = desktop() && (await linkedFileExists(project.id)) ? fileOf(project.id) : undefined;
   const saved = !!link?.sig && contentSignature(project) === link.sig;
   const name = project.name;
   const choice = link && saved
@@ -809,7 +810,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
 
 Nothing here is replaced: clients you already have stay as they are, and a client that is already here comes back as a copy named "(restored)".`)) return;
               const r = await restoreBackup(b);
-              notify(`Restored ${r.clients} client${r.clients === 1 ? '' : 's'}${r.copies ? ` (${r.copies} as copies)` : ''}, ${r.stencils} stencil${r.stencils === 1 ? '' : 's'} and ${r.templates} template${r.templates === 1 ? '' : 's'}.`);
+              notify(`Restored ${r.clients} client${r.clients === 1 ? '' : 's'}${r.copies ? ` (${r.copies} as copies)` : ''}, ${r.stencils} stencil${r.stencils === 1 ? '' : 's'} and ${r.templates} template${r.templates === 1 ? '' : 's'}.${r.skipped.length ? `\n\n${r.skipped.length} client${r.skipped.length === 1 ? ' was' : 's were'} damaged in the backup and could not be restored: ${r.skipped.join(', ')}.` : ''}${r.clients ? '\n\nRestored clients are not linked to their files: the first Save asks where to save, so a newer file is never overwritten.' : ''}`);
             } catch (err) {
               notify((err as Error).message);
             }
