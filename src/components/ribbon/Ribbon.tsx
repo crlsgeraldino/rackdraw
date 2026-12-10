@@ -465,6 +465,16 @@ export function Ribbon() {
       </div>
     </>
   );
+  // Commands the tabs don't show as a control: Undo / Redo (Quick Access Toolbar) and every theme (most are only in
+  // the Themes drop-down), for this page or every page.
+  const extraCommands: Command[] = [
+    { where: 'qat', tabLabel: 'Quick Access', group: '', label: 'Undo', title: 'Undo the last change (Ctrl+Z)', kind: 'button', disabled: !canUndo, run: undo },
+    { where: 'qat', tabLabel: 'Quick Access', group: '', label: 'Redo', title: 'Redo what was undone (Ctrl+Y)', kind: 'button', disabled: !canRedo, run: redo },
+    ...THEMES.flatMap((t): Command[] => [
+      { where: 'design', tabLabel: 'Design', group: 'Themes', label: `${t.name} theme`, title: 'Apply the theme to this page', kind: 'button', disabled: false, run: () => useDiagram.getState().applyTheme(t.id, false) },
+      { where: 'design', tabLabel: 'Design', group: 'Themes', label: `${t.name} theme on every page`, title: 'Apply the theme to every page', kind: 'button', disabled: false, run: () => useDiagram.getState().applyTheme(t.id, true) },
+    ]),
+  ];
   // Run a command found by the search: go to its tab, show where it is, then use it.
   const runCommand = (c: Command) => {
     const where = (): ParentNode | null => c.where === 'file'
@@ -513,7 +523,7 @@ export function Ribbon() {
           <FileName />
         </div>
         {doc.busy && <span className="text-xs text-white/80">Working…</span>}
-        <CommandSearch open={searching} setOpen={setSearching} hidden={searchable} run={runCommand} />
+        <CommandSearch open={searching} setOpen={setSearching} hidden={searchable} run={runCommand} extra={extraCommands} />
       </div>
 
       {/* Tab row */}
@@ -1659,7 +1669,8 @@ const tint = (hex: string, amount: number) => {
 /** Home → Shape Style → Quick Styles (Visio): ready-made fill / line / text combinations in the theme's colours. */
 function QuickStyles({ disabled }: { disabled: boolean }) {
   const project = useCurrentProject();
-  const colors = (themeById(project.theme) ?? THEMES[0]).zones.slice(0, 6);
+  const pageTheme = useCurrentPage().theme;
+  const colors = (themeById(pageTheme ?? project.theme) ?? THEMES[0]).zones.slice(0, 6);
   const s = useDiagram.getState();
   const STYLES = [
     { name: 'Subtle', make: (c: string) => ({ fill: tint(c, 0.85), line: c, textColor: '#111827' }) },
@@ -2141,6 +2152,8 @@ function DeviceLook() {
 /** Design → Themes: a row of theme swatches; click applies to this page, the menu applies to every page. */
 function ThemeGallery() {
   const project = useCurrentProject();
+  // The theme in use on this page: its own (applied to this page only), else the client's.
+  const inUse = useCurrentPage().theme ?? project.theme;
   const { applyTheme } = useDiagram.getState();
   const swatch = (t: Theme, big: boolean) => (
     <span className={`grid ${big ? 'h-9 w-12' : 'h-6 w-8'} grid-cols-3 overflow-hidden rounded border`} style={{ borderColor: t.line, background: t.fill }}>
@@ -2151,7 +2164,7 @@ function ThemeGallery() {
   return (
     <div className="flex items-center gap-1 pt-1">
       {THEMES.slice(0, 4).map((t) => (
-        <button key={t.id} className={`flex flex-col items-center rounded p-0.5 text-[10px] hover:bg-blue-50 ${project.theme === t.id ? 'bg-blue-100' : ''}`} title={`${t.name}: apply to this page`} onClick={() => applyTheme(t.id, false)}>
+        <button key={t.id} className={`flex flex-col items-center rounded p-0.5 text-[10px] hover:bg-blue-50 ${inUse === t.id ? 'bg-blue-100' : ''}`} title={`${t.name}: apply to this page`} onClick={() => applyTheme(t.id, false)}>
           {swatch(t, true)}
           <span>{t.name}</span>
         </button>
@@ -2162,7 +2175,7 @@ function ThemeGallery() {
             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Themes</div>
             <div className="grid grid-cols-3 gap-1">
               {THEMES.map((t) => (
-                <button key={t.id} className={`flex flex-col items-center rounded p-1 text-[11px] hover:bg-blue-50 ${project.theme === t.id ? 'bg-blue-100' : ''}`} onClick={() => { applyTheme(t.id, false); close(); }}>
+                <button key={t.id} className={`flex flex-col items-center rounded p-1 text-[11px] hover:bg-blue-50 ${inUse === t.id ? 'bg-blue-100' : ''}`} onClick={() => { applyTheme(t.id, false); close(); }}>
                   {swatch(t, true)}
                   {t.name}
                 </button>
@@ -2186,6 +2199,8 @@ function DesignTab() {
   const rf = useReactFlow<AppNode>();
   const project = useCurrentProject();
   const s = useDiagram.getState();
+  // A change to how the drawing looks is one undo step (the snapshot holds the client's display settings).
+  const look = (patch: Parameters<typeof s.setDisplay>[0]) => { s.snapshot(); s.setDisplay(patch); };
   const d = project.display ?? DEFAULT_DISPLAY;
   const tb = project.titleBlock;
   const page = useCurrentPage();
@@ -2252,19 +2267,19 @@ function DesignTab() {
       </Group>
       <Group label="Connectors">
         <Column>
-          <Check label="Line jumps" checked={d.lineJumps !== false} onChange={(v) => s.setDisplay({ lineJumps: v })} title="Cables hop where they cross" />
+          <Check label="Line jumps" checked={d.lineJumps !== false} onChange={(v) => look({ lineJumps: v })} title="Cables hop where they cross" />
           <Drop width={200} trigger={(open) => <Small icon="connector" label="Jump Style ▾" onClick={open} disabled={d.lineJumps === false} title="How cables hop where they cross (like Visio's line jump style)" />}>
             {(close) => (
               <div className="py-1 text-xs">
                 {(['arc', 'gap', 'square'] as const).map((j) => (
-                  <button key={j} className={`flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-blue-50 ${(d.jumpStyle ?? 'arc') === j ? 'bg-blue-50' : ''}`} onClick={() => { s.setDisplay({ jumpStyle: j }); close(); }}>
+                  <button key={j} className={`flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-blue-50 ${(d.jumpStyle ?? 'arc') === j ? 'bg-blue-50' : ''}`} onClick={() => { look({ jumpStyle: j }); close(); }}>
                     <svg width="44" height="14" className="shrink-0"><path d={j === 'gap' ? 'M2 9 H16 M28 9 H42' : j === 'square' ? 'M2 9 H16 V3 H28 V9 H42' : 'M2 9 H16 A6 6 0 0 1 28 9 H42'} fill="none" stroke="#1f2937" strokeWidth="1.5" /><path d="M22 1 V13" stroke="#9ca3af" strokeWidth="1.5" /></svg>
                     <span className="capitalize">{j}</span>
                   </button>
                 ))}
                 <div className="mt-1 border-t border-gray-100 px-3 pb-0.5 pt-1 text-[10px] uppercase tracking-wide text-gray-400">Size</div>
                 {([['Small', 3.5], ['Medium', 5], ['Large', 8]] as const).map(([label, v]) => (
-                  <button key={label} className={`block w-full px-3 py-1 text-left hover:bg-blue-50 ${(d.jumpSize ?? 5) === v ? 'bg-blue-50' : ''}`} onClick={() => { s.setDisplay({ jumpSize: v }); close(); }}>{label}</button>
+                  <button key={label} className={`block w-full px-3 py-1 text-left hover:bg-blue-50 ${(d.jumpSize ?? 5) === v ? 'bg-blue-50' : ''}`} onClick={() => { look({ jumpSize: v }); close(); }}>{label}</button>
                 ))}
               </div>
             )}
@@ -2273,7 +2288,7 @@ function DesignTab() {
             {(close) => (
               <div className="py-1 text-xs">
                 {([['Square', 0], ['Rounded', 8], ['Very rounded', 18]] as const).map(([label, v]) => (
-                  <button key={label} className={`flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-blue-50 ${(d.cableCorners ?? 8) === v ? 'bg-blue-50' : ''}`} onClick={() => { s.setDisplay({ cableCorners: v }); close(); }}>
+                  <button key={label} className={`flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-blue-50 ${(d.cableCorners ?? 8) === v ? 'bg-blue-50' : ''}`} onClick={() => { look({ cableCorners: v }); close(); }}>
                     <svg width="22" height="16" className="shrink-0"><path d={v ? `M2 14 V${2 + v / 2} Q2 2 ${2 + v / 2} 2 H20` : 'M2 14 V2 H20'} fill="none" stroke="#1f2937" strokeWidth="1.5" /></svg>
                     {label}
                   </button>
@@ -2286,29 +2301,29 @@ function DesignTab() {
       <Group label="Data Colours">
         <Column>
           <label className="flex h-[22px] items-center gap-1 px-1 text-[11px]">Devices by
-            <select className={sel} value={d.deviceColor} onChange={(e) => s.setDisplay({ deviceColor: e.target.value as DeviceColorBy })}>
+            <select className={sel} value={d.deviceColor} onChange={(e) => look({ deviceColor: e.target.value as DeviceColorBy })}>
               {DEVICE_COLOR.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </label>
           <label className="flex h-[22px] items-center gap-1 px-1 text-[11px]">Cables by
-            <select className={sel} value={d.cableColor} onChange={(e) => s.setDisplay({ cableColor: e.target.value as CableColorBy })}>
+            <select className={sel} value={d.cableColor} onChange={(e) => look({ cableColor: e.target.value as CableColorBy })}>
               <option value="type">Cable type</option>
               <option value="vlan">VLAN</option>
             </select>
           </label>
-          <Check label="Legend" checked={d.showLegend} onChange={(v) => s.setDisplay({ showLegend: v })} />
-          <Check label="Redundancy" checked={d.showRedundancy !== false} onChange={(v) => s.setDisplay({ showRedundancy: v ? undefined : false })} />
-          <Check label="Camera views" checked={d.showCameraViews !== false} onChange={(v) => s.setDisplay({ showCameraViews: v ? undefined : false })} />
+          <Check label="Legend" checked={d.showLegend} onChange={(v) => look({ showLegend: v })} />
+          <Check label="Redundancy" checked={d.showRedundancy !== false} onChange={(v) => look({ showRedundancy: v ? undefined : false })} />
+          <Check label="Camera views" checked={d.showCameraViews !== false} onChange={(v) => look({ showCameraViews: v ? undefined : false })} />
         </Column>
       </Group>
       <Group label="Cable Text">
         <Column>
           <label className="flex h-[22px] items-center gap-1 px-1 text-[11px]" title="What every cable's tag shows: your typed label only, or what the cable is for (WAN uplink, Uplink, Access…, worked out from what it connects), its type, or both. A cable can have its own in Shape Data.">Show
-            <select className={sel} value={d.cableTag ?? 'label'} onChange={(e) => s.setDisplay({ cableTag: e.target.value as CableTag })}>
+            <select className={sel} value={d.cableTag ?? 'label'} onChange={(e) => look({ cableTag: e.target.value as CableTag })}>
               {CABLE_TAGS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             </select>
           </label>
-          <Check label="Port names at the ends" checked={!!d.cablePorts} onChange={(v) => s.setDisplay({ cablePorts: v || undefined })} />
+          <Check label="Port names at the ends" checked={!!d.cablePorts} onChange={(v) => look({ cablePorts: v || undefined })} />
         </Column>
       </Group>
       <Group label="Info Boxes">
@@ -2524,9 +2539,12 @@ function FocusPicker() {
 }
 
 /** View → Interface size: how large the ribbon, panes and text are (desktop app). Auto is smaller on laptops. */
+// The desktop app's answer, kept: the search box's hidden copy of the tabs then shows Interface size at once.
+let uiKnown: UiScale | null = null;
 function InterfaceSize() {
-  const [ui, setUi] = useState<UiScale | null>(null);
-  useEffect(() => { void desktop()?.uiScale?.().then(setUi); }, []);
+  const [ui, setUiState] = useState<UiScale | null>(uiKnown);
+  const setUi = (v: UiScale) => { uiKnown = v; setUiState(v); };
+  useEffect(() => { void desktop()?.uiScale?.().then((v) => v && setUi(v)); }, []);
   if (!ui) return null;
   const pct = (f: number) => `${Math.round(f * 100)}%`;
   const choose = async (v: string) => {

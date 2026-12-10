@@ -55,8 +55,9 @@ export function pageLegend(p: Project, page: Page, stencil: (id: string) => Sten
   const devices = page.nodes.filter((n): n is DeviceNode => n.type === 'device' && n.data.showOn !== 'rack');
   // Device colours in use on this page.
   if (colors.deviceTitle && devices.length) {
-    const used = new Set(devices.map((n) => colors.device(n)).filter(Boolean));
-    const items = colors.deviceLegend.filter((i) => used.has(i.color)).map((i) => ({ label: i.label, color: i.color, kind: (i.dashed ? 'outline' : 'swatch') as LegendItem['kind'] }));
+    // Matched by value, not by colour: a value that isn't on this page is never listed.
+    const used = new Set(devices.map((n) => colors.deviceLabel(n)).filter(Boolean));
+    const items = colors.deviceLegend.filter((i) => used.has(i.label)).map((i) => ({ label: i.label, color: i.color, kind: (i.dashed ? 'outline' : 'swatch') as LegendItem['kind'] }));
     if (items.length) groups.push({ title: colors.deviceTitle, items });
   }
   // Cables as drawn (runs through rack-only panels count once).
@@ -64,8 +65,9 @@ export function pageLegend(p: Project, page: Page, stencil: (id: string) => Sten
   const edges = [...page.edges.filter((e) => !d.hidden.has(e.id)), ...d.via];
   if (edges.length) {
     if (s.cableColor === 'vlan') {
-      const used = new Set(edges.map((e) => colors.cable(e.data).color));
-      const items = colors.cableLegend.filter((i) => used.has(i.color)).map((i) => ({ label: i.label, color: i.color, kind: 'line' as const, width: 2.5 }));
+      // By VLAN (a cable given its own colour doesn't show its VLAN's colour, so it doesn't count).
+      const used = new Set(edges.filter((e) => !e.data?.color).map((e) => colors.cableLabel(e.data)).filter(Boolean));
+      const items = colors.cableLegend.filter((i) => used.has(i.label)).map((i) => ({ label: i.label, color: i.color, kind: 'line' as const, width: 2.5 }));
       if (items.length) groups.push({ title: 'VLAN', items });
     } else {
       const used = new Set(edges.map((e) => (e.data?.cable ?? 'Cat6') as CableType));

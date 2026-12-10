@@ -142,6 +142,7 @@ export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'):
     if (page.redundancy !== undefined) page.redundancy = Array.isArray(page.redundancy) ? page.redundancy.filter(isObj) as Page['redundancy'] : undefined;
     if (typeof page.kind !== 'string') delete (page as Partial<Page>).kind;
     if (page.backgroundId !== undefined && typeof page.backgroundId !== 'string') delete page.backgroundId;
+    if (page.theme !== undefined && typeof page.theme !== 'string') delete page.theme;
     return {
       ...page,
       id,

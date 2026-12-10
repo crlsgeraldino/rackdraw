@@ -677,7 +677,8 @@ export const useDiagram = create<DiagramState>()(
     (set, get) => {
       const cur = () => get().projects[get().currentId];
       const page = () => activePage(cur());
-      const theme = () => themeById(cur().theme);
+      // A theme applied to one page (Design → Themes → this page) wins over the client's theme there.
+      const theme = () => themeById(page().theme ?? cur().theme);
 
       /** Applies a change: nodes/edges go to the active page, pages/racks to the project. */
       const commit = (patch: Patch) => {
@@ -2311,6 +2312,9 @@ export const useDiagram = create<DiagramState>()(
             let z = 0;
             return nodes.map((n): AppNode => {
               if (n.type === 'zone') return { ...n, data: { ...n.data, color: t.zones[z++ % t.zones.length] } };
+              // Lines drawn with the Line tool take the theme's line colour (new ones do too); walls and dimension
+              // lines keep theirs.
+              if (n.type === 'measure') return n.data.variant === 'line' ? { ...n, data: { ...n.data, color: t.line } } : n;
               if (n.type !== 'shape') return n;
               const d = n.data;
               if (d.kind === 'callout') return { ...n, data: { ...d, fill: t.calloutFill, stroke: t.calloutLine, textColor: t.text } };
@@ -2319,7 +2323,14 @@ export const useDiagram = create<DiagramState>()(
               return { ...n, data: { ...d, fill: d.fill === 'transparent' ? d.fill : t.fill, stroke: d.stroke === 'transparent' ? d.stroke : t.line, textColor: t.text } };
             });
           };
-          commit({ pages: cur().pages.map((pg) => (allPages || pg.id === active ? { ...pg, nodes: recolor(pg.nodes) } : pg)) });
+          // One page: the theme is that page's own (its new shapes use it); the client's theme, the background
+          // design (a client-wide setting) and the other pages stay as they were. Every page: the client's theme,
+          // and no page keeps a theme of its own.
+          if (!allPages) {
+            commit({ pages: cur().pages.map((pg) => (pg.id === active ? { ...pg, theme: themeId, nodes: recolor(pg.nodes) } : pg)) });
+            return;
+          }
+          commit({ pages: cur().pages.map((pg) => { const { theme: _own, ...rest } = pg; void _own; return { ...rest, nodes: recolor(pg.nodes) }; }) });
           const p = cur();
           // The background design takes the new theme's colour (a colour picked in Backgrounds gives way to it).
           const display = p.display?.backgroundColor ? { ...p.display, backgroundColor: undefined } : p.display;

@@ -201,13 +201,17 @@ function Canvas() {
   // Icons with a cable on their bottom port: their label goes beside them (the cable would cross it below).
   const labelBeside = useMemo(() => {
     const out = new Set<string>();
+    const leftBusy = new Set<string>(); // cabled on the left too: the name would sit on that cable, so it stays below
     const byId = new Map(page.nodes.map((n) => [n.id, n]));
     for (const e of page.edges) for (const [id, h] of [[e.source, e.sourceHandle], [e.target, e.targetHandle]] as const) {
       const n = byId.get(id);
       if (n?.type !== 'device' || n.data.labelOffset || !h) continue; // a dragged label stays where it was put
       const st = getStencil(n.data.stencilId);
-      if (st?.style === 'icon' && st.ports.find((p) => p.id === h)?.side === 'bottom') out.add(id);
+      const side = st?.style === 'icon' ? st.ports.find((p) => p.id === h)?.side : undefined;
+      if (side === 'bottom') out.add(id);
+      else if (side === 'left') leftBusy.add(id);
     }
+    for (const id of leftBusy) out.delete(id);
     return out;
   }, [page.nodes, page.edges]);
   // What the canvas got for each item last time: an item that hasn't changed is handed over as the very same object,

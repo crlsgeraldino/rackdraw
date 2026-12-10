@@ -770,6 +770,8 @@ export interface Page {
   backgroundId?: string;
   /** Design → Device Look: 'icons' draws front-panel devices as network symbols on this page; missing = faceplates. */
   look?: 'icons';
+  /** Design → Themes applied to this page only: its new shapes take these colours; missing = the client's theme. */
+  theme?: string;
   /** Logical page: where its networks, zones and devices were dragged to (by key, e.g. "lv:net:<vlan id>"). */
   lvLayout?: Record<string, { x: number; y: number }>;
   /** HA pairs, stacks and clusters marked by hand (Home → Arrange → Redundancy); more are found from their cables. */
