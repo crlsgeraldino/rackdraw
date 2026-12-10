@@ -116,7 +116,10 @@ export function DataMenu() {
             </button>
           )}
           <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => { setOpen(false); exportDeviceList(project); }}>
-            Export device list (CSV) <span className="block text-xs text-gray-400">Edit in Excel, then import it back</span>
+            Export device list (Excel) <span className="block text-xs text-gray-400">Edit in Excel, then import it back</span>
+          </button>
+          <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => { setOpen(false); exportDeviceList(project, 'csv'); }}>
+            Export device list (CSV) <span className="block text-xs text-gray-400">For other tools (Excel may change serials and asset tags)</span>
           </button>
         </div>
       )}

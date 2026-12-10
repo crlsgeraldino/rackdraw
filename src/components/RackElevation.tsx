@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { CHANGE_COLOR, type Change } from '@/lib/scenario';
-import { rackLabel, rackTypeLabel } from '@/lib/rack';
+import { hasNoRear, rackLabel, rackTypeLabel } from '@/lib/rack';
 import { shelfArtHeight, shelfWidth, TRAY_PX } from '@/lib/rackShelf';
 import { isSmallGear } from '@/lib/autoRack';
 import { isBackPort, sideOf } from '@/lib/backView';
@@ -701,7 +701,7 @@ export function RackElevation({ rack, face, devices, stencil, selectedId, previe
     >
       <Defs />
       <text x={RAIL + INNER_W / 2} y={16} fontSize={14} fontWeight={700} textAnchor="middle" fill="#111827">
-        {rack.name} — {face === 'front' ? 'FRONT' : 'REAR'} ({[`${rack.units}U`, rack.type && rack.type !== 'cabinet' ? rackTypeLabel(rack).toLowerCase() : '', rack.depthIn ? `${rack.depthIn} in deep` : ''].filter(Boolean).join(', ')})
+        {rack.name} — {face === 'front' ? 'FRONT' : 'REAR'} ({[`${rack.units}U`, rack.type && rack.type !== 'cabinet' ? rackTypeLabel(rack).toLowerCase() : '', rack.depthIn && !hasNoRear(rack) ? `${rack.depthIn} in deep` : ''].filter(Boolean).join(', ')})
       </text>
 
       {open ? (

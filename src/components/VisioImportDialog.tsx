@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { groupLibraries, libraryNameFromFile, resolveLibrary } from '@/lib/libraries';
@@ -68,6 +69,7 @@ export function VisioImportDialog({ file, onClose }: { file: File; onClose: () =
   const [withPorts, setWithPorts] = useState(true);
   const [progress, setProgress] = useState<string | null>(null);
   useEscape(onClose, !progress);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const vendor = file.name.replace(/\.(vssx|vsdx|vstx)$/i, '').replace(/[-_]+/g, ' ');
   const [library, setLibrary] = useState(() => libraryNameFromFile(file.name));
   const custom = useDiagram((s) => s.customStencils);
@@ -101,6 +103,7 @@ export function VisioImportDialog({ file, onClose }: { file: File; onClose: () =
     const target = resolveLibrary(library, groupLibraries(Object.values(custom)).map((l) => l.name));
     const warnings = new Set<string>();
     let done = 0, failed = 0;
+    const failedNames: string[] = [];
     for (const m of chosen) {
       setProgress(`Converting ${done + failed + 1} of ${chosen.length}: ${m.name}`);
       await new Promise((r) => setTimeout(r, 0)); // let the progress text paint
@@ -126,12 +129,13 @@ export function VisioImportDialog({ file, onClose }: { file: File; onClose: () =
         done++;
       } catch {
         failed++;
+        failedNames.push(m.name);
       }
     }
     setProgress(null);
     notify(
       `Imported ${done} stencil${done === 1 ? '' : 's'} into the library "${target}".` +
-      (failed ? `\n${failed} could not be converted.` : '') +
+      (failed ? `\n${failed} could not be converted (nothing to draw or unreadable): ${failedNames.slice(0, 10).join(', ')}${failedNames.length > 10 ? ` and ${failedNames.length - 10} more` : ''}.` : '') +
       (warnings.size ? `\n\nNotes:\n• ${[...warnings].join('\n• ')}` : '') +
       '\n\nHover a stencil and click ✎ to name its ports.',
     );
@@ -140,7 +144,7 @@ export function VisioImportDialog({ file, onClose }: { file: File; onClose: () =
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={() => !progress && onClose()}>
-      <div className="flex h-[640px] max-h-full w-[980px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Import Visio stencil" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex h-[640px] max-h-full w-[980px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Import Visio stencil" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Import Visio stencil</h2>

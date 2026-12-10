@@ -5,7 +5,8 @@ import { libraryNameFromFile } from '../libraries';
 import { newPage } from '../project';
 import { CABLE_STYLES, DEVICE_STATUSES, type AppNode, type CableEdge, type CableType, type DeviceData, type Layer, type Page, type PortDef, type Project, type StencilDef } from '../types';
 import { canvasDibEncoder, looksLikeEquipment, VisioPackage, type PageItem } from './vssx';
-import { RD_SHAPE } from './vsdxWriter';
+import { CAMERA_FIELDS, cameraViewFromRows, RD_SHAPE } from './vsdxWriter';
+import { cleanCameraView } from '../cameraView';
 
 /**
  * An SVG as a data URL, escaping only what a data URL needs (%, #, line breaks): pictures embedded in it as base64
@@ -80,6 +81,18 @@ const FIELD_ALIASES: [keyof DeviceData, RegExp][] = [
 const NUMBER_FIELDS: [keyof DeviceData, RegExp][] = [['powerW', /^power ?\(w\)$|^power$/i], ['weightLb', /^weight ?\(lb\)$|^weight$/i]];
 const CIRCUIT_FIELDS: [string, RegExp][] = [['carrier', /^carrier$/i], ['circuitId', /^circuit ?id$/i], ['bandwidth', /^bandwidth$/i], ['contractEnd', /^contract ?ends?$/i]];
 const IGNORED = /^(type|status)$/i;
+
+/**
+ * The name for a Visio shape that has no text: its own name, unless that is only the name Visio gave the copy (the
+ * master's name plus ".NNN", e.g. "Terminal.201"): then the master's name ("Terminal").
+ */
+export function visioShapeName(name: string, masterName?: string): string {
+  const n = name.trim();
+  // A master's own name can carry the copy number too ("Ethernet.25"): Visio shows it without.
+  const m = masterName?.trim().replace(/\.\d+$/, '');
+  if (!/\.\d+$/.test(n)) return n || m || '';
+  return m || n.replace(/\.\d+$/, '');
+}
 
 const isEquipment = (it: PageItem) => looksLikeEquipment(it.data, it.fields ?? [], it.masterName);
 
@@ -218,7 +231,7 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
         if (!st) {
           st = {
             id: `custom-${uid()}`,
-            name: (it.masterId && it.text.split('\n')[0]) || it.name || 'Visio shape',
+            name: (it.masterId && it.text.split('\n')[0]) || visioShapeName(it.name, it.masterName) || 'Visio shape',
             library, category: 'Custom', style: 'image', custom: true,
             image: svgUrl(it.svg),
             width: Math.max(1, it.w), height: Math.max(1, it.h), scale: 1,
@@ -229,7 +242,11 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
         }
         const data: DeviceData = { stencilId: st.id, name: '' };
         const extra: { label: string; value: string }[] = [];
+        const cam = cameraViewFromRows(it.data);
+        if (cam) { const cv = cleanCameraView(cam); if (cv && Object.keys(cv).length) data.cameraView = cv; }
+        const camLabels = new Set<string>(Object.values(CAMERA_FIELDS));
         for (const [label, value] of Object.entries(it.data)) {
+          if (camLabels.has(label)) continue;
           const field = FIELD_ALIASES.find(([, re]) => re.test(label.trim()))?.[0];
           const numField = NUMBER_FIELDS.find(([, re]) => re.test(label.trim()))?.[0];
           const cField = CIRCUIT_FIELDS.find(([, re]) => re.test(label.trim()))?.[0];
@@ -240,7 +257,7 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
           else if (/^status$/i.test(label) && DEVICE_STATUSES.some((s) => s.value === value)) data.status = value as DeviceData['status'];
           else if (!IGNORED.test(label)) extra.push({ label, value });
         }
-        if (!data.name) data.name = it.text.split('\n')[0] || it.name || st.name;
+        if (!data.name) data.name = it.text.split('\n')[0] || visioShapeName(it.name, it.masterName) || st.name;
         if (extra.length) data.extraFields = extra;
         if (infoFor.has(data.name)) data.infoBox = { show: true };
         data.layer = layerId(vp, it.layers);

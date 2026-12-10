@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useMemo, useRef, useState } from 'react';
 import { notInScan, parseScan, planScan, type ScanParse, type ScanRow } from '@/lib/scanImport';
 import { STENCILS } from '@/lib/stencils';
@@ -24,6 +25,7 @@ export function ScanImportDialog({ onClose }: { onClose: () => void }) {
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const stencils = useMemo(
     () => [...STENCILS, ...Object.values(custom)].sort((a, b) => a.name.localeCompare(b.name)),
@@ -63,7 +65,7 @@ export function ScanImportDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex h-[min(760px,94vh)] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Import network scan" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex h-[min(760px,94vh)] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Import network scan" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Import network scan</h2>
@@ -89,7 +91,8 @@ export function ScanImportDialog({ onClose }: { onClose: () => void }) {
               <ul className="list-disc space-y-0.5 pl-4">
                 <li><b>nmap</b>: <code className="rounded bg-white px-1">nmap -sn 192.168.1.0/24 -oX scan.xml</code> — add <code className="rounded bg-white px-1">-O -sV</code> (as admin) for the OS and open ports, which make the device types better.</li>
                 <li><b>Advanced IP Scanner</b>: scan, then File → Export → CSV.</li>
-                <li><b>Angry IP Scanner</b>: Scan → Export all → CSV (turn on the MAC Address and MAC Vendor fetchers first).</li>
+                <li><b>Angry IP Scanner</b>: Scan → Export all → CSV (turn on the MAC Address and MAC Vendor fetchers first). Addresses that didn&apos;t answer are left out.</li>
+                <li><b>Windows DHCP</b>: <code className="rounded bg-white px-1">Get-DhcpServerv4Lease -ScopeId 192.168.1.0 | Export-Csv leases.csv</code>, or Export List in the DHCP console.</li>
                 <li>Scanning finds only devices that answer on the network you scan from. Run it from inside the client&apos;s network, with permission.</li>
               </ul>
             </div>
@@ -97,7 +100,7 @@ export function ScanImportDialog({ onClose }: { onClose: () => void }) {
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-2 text-xs text-gray-600">
-              <span><b className="text-gray-900">{rows.length}</b> host{rows.length === 1 ? '' : 's'} in {fileName}{parsed.format === 'nmap' ? ' (nmap)' : ''}{parsed.skipped ? ` · ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} skipped` : ''}</span>
+              <span><b className="text-gray-900">{rows.length}</b> host{rows.length === 1 ? '' : 's'} in {fileName}{parsed.format === 'nmap' ? ' (nmap)' : ''}{parsed.skipped ? ` · ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} skipped (address didn't answer, or no IPv4 address)` : ''}</span>
               <span>· <b className="text-green-700">{adds} new</b> · <b className="text-blue-700">{updates} to update</b></span>
               <button type="button" className="ml-auto text-blue-600 hover:underline" onClick={() => { setParsed(null); setRows([]); }}>Choose another file</button>
             </div>

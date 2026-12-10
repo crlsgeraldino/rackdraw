@@ -103,7 +103,8 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
   that stays as already on site, so the quote covers only the new work. The **rack view** follows the scenario too
   (planned or retired equipment left out, or outlined NEW / REMOVE in Changes, with their patch and power cords).
 - **Proposal PDF (before and after)** (File): every diagram page and rack three times, as it is today, after the job
-  and the changes (sheets NW-01C / NW-01P / NW-01X…), then the tables: the drawing set for a client proposal.
+  and the changes (sheets NW-01C / NW-01P / NW-01X…), then the tables and the quote with prices, labor and totals
+  (prices from your price book): the drawing set for a client proposal.
 - **Link speed**: each cable's **Speed** (100 Mb/s to 100 Gb/s) is set in its properties, or worked out from its ports:
   a speed written on the port, or the port's name (SFP+ is 10G, SFP28 25G, QSFP 40G, QSFP28 100G). Faster links are
   drawn heavier, and the legend lists the speeds on the page.
@@ -447,6 +448,9 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
 - The small **▾** beside Undo and Redo (top-left) lists the recent steps in plain words ("Moved 3 items", "Added
   Switch 24-port", "Renamed AP-01 to AP-Lobby", "Deleted 2 cables"…), like Office and Visio. Point at a step to see
   how many it covers, and click to undo (or redo) everything down to it in one go.
+- Undo covers the whole client, not only the drawing: contacts, renewals, compliance, the IP plan, field
+  definitions, the page look (backgrounds, borders, fonts), layers, page names and order, rack sizes and the title
+  block. Typing in a box is one step; switching Review → Scenario is a way of looking, so Undo leaves it alone.
 
 ## Splitting a cable, reversing ends
 
@@ -953,12 +957,16 @@ The **View** menu works like Visio's layers and data graphics:
 
 The **Data** menu links devices to a spreadsheet, like Visio's *Link Data to Shapes*:
 
-- **Export device list (CSV)** writes one row per device with a **RackDraw ID** column. Edit it in Excel (IPs, MACs,
-  serials, asset tags, locations, power, notes; add rows for new devices) and import it back.
+- **Export device list (Excel)** writes one row per device with a **RackDraw ID** column, plus a column for each of
+  your own fields (Define Shape Data and My fields). Edit it in Excel (IPs, MACs, serials, asset tags, locations,
+  power, notes; add rows for new devices) and import it back. Its cells are text, so Excel keeps long serials and
+  asset tags like 00123 as they are. **Export device list (CSV)** is the same list for other tools.
 - **Import from Excel / CSV…** reads `.xlsx` or `.csv`, auto-maps columns by their headers (Hostname, IP Address,
   Serial Number, Service Tag, Asset Tag, MAC…), matches rows to devices by ID, name, asset tag, serial, IP or MAC,
   and shows a preview of every change before applying. Empty cells never erase existing values. Optionally adds
-  devices for unmatched rows, choosing the stencil from a Type column.
+  devices for unmatched rows, choosing the stencil from a Type column. Dates can be Excel dates, 2026-12-31,
+  31/12/2026 or 12/31/2026; when a sheet's dates could be read either way (02/03/2026) the preview asks which. Cells
+  that can't be read (a date, a number, a status) are listed in the preview and left as they are.
 - **Refresh** re-applies the same sheet with the same mapping after you edit it. In Edge/Chrome the app re-reads the
   file itself (after you allow it); elsewhere it asks you to pick the file again. Imports are undoable.
 

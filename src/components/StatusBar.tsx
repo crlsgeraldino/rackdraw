@@ -24,7 +24,9 @@ export function StatusBar() {
   const minimap = usePref('minimap');
   const selNodes = page.nodes.filter((n) => n.selected && n.type !== 'backdrop');
   const selEdges = page.edges.filter((e) => e.selected);
-  const index = project.pages.findIndex((p) => p.id === page.id) + 1;
+  // Background pages aren't numbered (the title block doesn't count them either).
+  const numbered = project.pages.filter((p) => !p.background);
+  const index = numbered.findIndex((p) => p.id === page.id) + 1;
 
   const units = useUnits(page);
   let selection = '';
@@ -33,14 +35,17 @@ export function StatusBar() {
     const n = rf.getInternalNode(selNodes[0].id);
     const w = n?.measured.width ?? 0, h = n?.measured.height ?? 0;
     const size = (v: number) => (page.scale ? realLength(v, page.scale) : fmtLen(v, units));
-    selection = n ? `Width: ${size(w)}   Height: ${size(h)}   X: ${fmtLen(n.internals.positionAbsolute.x, units)}   Y: ${fmtLen(n.internals.positionAbsolute.y, units)}` : '';
+    const one = selNodes[0];
+    // A wall or dimension line is a line: its length, not the size of its (tiny) box.
+    if (n && one.type === 'measure') selection = `${one.data.variant === 'wall' ? 'Wall' : 'Dimension'} length: ${size(Math.hypot(one.data.dx, one.data.dy))}   X: ${size(n.internals.positionAbsolute.x)}   Y: ${size(n.internals.positionAbsolute.y)}`;
+    else selection = n ? `Width: ${size(w)}   Height: ${size(h)}   X: ${size(n.internals.positionAbsolute.x)}   Y: ${size(n.internals.positionAbsolute.y)}` : '';
   } else if (selEdges.length === 1) selection = '1 cable selected';
 
   const btn = 'flex h-5 w-5 items-center justify-center rounded text-gray-600 hover:bg-gray-200 disabled:opacity-40';
   const diagram = view === 'diagram';
   return (
     <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-gray-300 bg-[#f3f3f3] px-3 text-[11px] text-gray-700">
-      <span>Page {index} of {project.pages.length}</span>
+      <span>{page.background ? `Background page (${numbered.length} page${numbered.length === 1 ? '' : 's'})` : `Page ${index} of ${numbered.length}`}</span>
       <span className="truncate whitespace-pre text-gray-500">{diagram ? selection : 'Racks view'}</span>
       {page.scale && diagram && <span className="text-gray-500">Scale 100 = {realLength(100, page.scale)}</span>}
       <div className="ml-auto flex items-center gap-1.5">

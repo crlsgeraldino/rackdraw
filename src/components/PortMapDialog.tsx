@@ -1,11 +1,12 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openSwitchConfig, PORT_MAP_EVENT } from '@/lib/events';
 import { downloadBlob, safeName } from '@/lib/export';
-import { documentedPort, PORT_MAP_COLUMNS, PORT_MAP_CSS, portFaceSvg, portFill, portMap, portMapCells, portMapCsv, portMapDevices, portMapHtml, portMapTsv, type PortMap } from '@/lib/portMap';
+import { documentedPort, PORT_MAP_COLUMNS, PORT_MAP_CSS, portFaceSvg, portFill, portMap, portMapCells, portMapCsv, portMapDevices, portMapHtml, portMapTsv, lagText, type PortMap } from '@/lib/portMap';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
 const ROOT_ID = 'rd-portmap-print';
@@ -56,6 +57,7 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   // Clicking a port on the face picks its row in the table.
   const pick = (e: React.MouseEvent) => {
@@ -81,7 +83,7 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex max-h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Port map" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Port map" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center gap-3 border-b border-gray-200 px-4 py-2.5">
           <h2 className="font-semibold text-gray-900">Port map</h2>
           {devices.length > 0 && (
@@ -99,7 +101,7 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
             <div className="border-b border-gray-100 px-4 py-2 text-xs text-gray-600">
               <span className="font-medium text-gray-800">{[map.model, map.where].filter(Boolean).join(' · ') || 'Not racked'}</span>
               {' · '}{map.used} of {map.total} ports in use, <b>{map.free} free</b>
-              {map.poe ? `, ${map.poe} PoE` : ''}{map.uplinks ? `, ${map.uplinks} uplink${map.uplinks === 1 ? '' : 's'}` : ''}
+              {map.poe ? `, ${map.poe} PoE` : ''}{map.uplinks ? `, ${map.uplinks} uplink${map.uplinks === 1 ? '' : 's'}` : ''}{lagText(map)}
               {map.passThrough && ' · patch panel: each port shows both ends'}
             </div>
             {face && (
@@ -155,7 +157,7 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
           )}
           <span className="flex-1" />
           <button className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40" disabled={!map} onClick={copy}>Copy</button>
-          <button className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40" disabled={!devices.length} onClick={() => downloadBlob(`${safeName(project.name)} port maps.csv`, new Blob(['﻿' + portMapCsv(allMaps())], { type: 'text/csv;charset=utf-8' }))}>
+          <button className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40" disabled={!devices.length} onClick={() => downloadBlob(`${safeName(project.name)} port maps.csv`, new Blob(['\ufeff' + portMapCsv(allMaps())], { type: 'text/csv;charset=utf-8' }))}>
             CSV (all)
           </button>
           <button className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40" disabled={!devices.length} onClick={() => printSheets(portMapHtml(allMaps(), project.name, onlyUsed))}>

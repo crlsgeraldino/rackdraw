@@ -72,7 +72,8 @@ const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(
 function isoDate(v: unknown): string | undefined {
   const t = text(v)?.trim();
   if (!t) return undefined;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  // "2026-12-10" or "2026-12-10T00:00:00Z": the date written, never shifted a day by this computer's time zone.
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(t);
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(t);
   if (Number.isNaN(d.getTime()) || (m && (d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])))) return undefined;
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -118,24 +119,31 @@ export interface RenewalRow extends Renewal {
   state: LifeState;
 }
 
-/** Every renewal with its days to go, the most urgent first (auto-renewing ones are never urgent). */
+/**
+ * Every renewal with its days to go, the most urgent first. An auto-renewing one is fine until its date; once the date
+ * has passed and it still says so, the renewal most likely failed (an expired card on file), so it shows as expired.
+ */
 export function renewalRows(p: Project, today = new Date()): RenewalRow[] {
   const rank: Record<LifeState, number> = { expired: 0, soon: 1, ok: 2, unknown: 3 };
   return (p.renewals ?? []).map((r) => {
     const days = daysUntil(r.expires, today);
-    return { ...r, days, state: r.autoRenew && days !== undefined ? 'ok' : stateOf(days) } as RenewalRow;
+    return { ...r, days, state: r.autoRenew && days !== undefined && days >= 0 ? 'ok' : stateOf(days) } as RenewalRow;
   }).sort((a, b) => rank[a.state] - rank[b.state] || (a.days ?? 1e9) - (b.days ?? 1e9) || a.name.localeCompare(b.name));
 }
 
-/** Check Diagram: renewals that lapsed or lapse within SOON_DAYS. */
+/**
+ * Check Diagram: renewals that lapsed or lapse within SOON_DAYS (warnings, so they show by default), and auto-renewing
+ * ones whose date has passed without the date moving on.
+ */
 export function renewalProblems(p: Project, today = new Date()): { severity: 'warning' | 'info'; rule: string; message: string }[] {
   return renewalRows(p, today)
-    .filter((r) => !r.autoRenew && r.days !== undefined && r.days <= SOON_DAYS)
+    .filter((r) => r.days !== undefined && (r.autoRenew ? r.days < 0 : r.days <= SOON_DAYS))
     .map((r) => {
       const what = `${r.kind === 'Other' ? 'Renewal' : r.kind} ${r.name || '(no name)'}`;
+      if (r.autoRenew) return { severity: 'warning' as const, rule: 'Auto-renewal overdue', message: `${what} should have renewed automatically ${whenText(r.days)} (${r.expires}): check it went through (an expired card on file is the usual cause), then update the date` };
       return r.days! < 0
         ? { severity: 'warning' as const, rule: 'Renewal lapsed', message: `${what} expired ${whenText(r.days)} (${r.expires})` }
-        : { severity: 'info' as const, rule: 'Renewal due', message: `${what} expires ${whenText(r.days)} (${r.expires})` };
+        : { severity: 'warning' as const, rule: 'Renewal due', message: `${what} expires ${whenText(r.days)} (${r.expires})` };
     });
 }
 

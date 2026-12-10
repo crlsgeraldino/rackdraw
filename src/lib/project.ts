@@ -34,3 +34,16 @@ export function allDevices(p: Project): DeviceNode[] {
 export function pageOf(p: Project, nodeId: string): Page | undefined {
   return p.pages.find((pg) => pg.nodes.some((n) => n.id === nodeId));
 }
+
+/**
+ * A name not used yet: `base` itself, else "base 2", "base 3"… (case-insensitive). Numbered from the names already
+ * there, not from a count, so deleting "Server" and adding another never makes a second "Server 2".
+ */
+export function uniqueName(base: string, taken: Iterable<string>) {
+  const used = new Set([...taken].map((n) => n.trim().toLowerCase()));
+  if (!used.has(base.trim().toLowerCase())) return base;
+  for (let i = 2; ; i++) if (!used.has(`${base} ${i}`.toLowerCase())) return `${base} ${i}`;
+}
+
+/** The names of every device in the client. */
+export const deviceNames = (p: Project) => p.pages.flatMap((pg) => pg.nodes.flatMap((n) => (n.type === 'device' ? [n.data.name ?? ''] : [])));

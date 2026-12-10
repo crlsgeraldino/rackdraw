@@ -1,22 +1,27 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
+import { csvMinimal, tsvOf } from '@/lib/csv';
 import { downloadBlob, safeName } from '@/lib/export';
+import { money as moneyIn, QUOTE_DEFAULTS } from '@/lib/quote';
 import { GROUP_LABEL, NO_SITE, SITE_TABLE, siteSummaries, siteTableRows, type EquipmentGroup } from '@/lib/sites';
 import { getStencil, useCurrentProject } from '@/store/useDiagramStore';
-
-const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Data → Sites: the client's network place by place, and the links between places. */
 export function SitesDialog({ onClose }: { onClose: () => void }) {
   const project = useCurrentProject();
   const { sites, links } = useMemo(() => siteSummaries(project, getStencil), [project]);
+  // The client's quote currency, as Lifecycle and the quote show the same circuit costs.
+  const currency = project.quote?.currency ?? QUOTE_DEFAULTS.currency;
+  const money = (n: number) => moneyIn(n, currency);
   const [msg, setMsg] = useState('');
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const totals = useMemo(() => ({
     devices: sites.reduce((n, s) => n + s.devices, 0),
@@ -25,14 +30,14 @@ export function SitesDialog({ onClose }: { onClose: () => void }) {
     power: sites.reduce((n, s) => n + s.powerW, 0),
   }), [sites]);
 
-  const table = () => [SITE_TABLE, ...siteTableRows(sites), [], ['Link from', 'To', 'Cables', 'Types'], ...links.map((l) => [l.a, l.b, String(l.cables), l.types])];
+  const table = () => [SITE_TABLE, ...siteTableRows(sites, currency), [], ['Link from', 'To', 'Cables', 'Types'], ...links.map((l) => [l.a, l.b, String(l.cables), l.types])];
   const csv = () => {
-    const q = (s: string) => (/[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-    downloadBlob(`${safeName(project.name)} sites.csv`, new Blob(['﻿' + table().map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    // csvMinimal guards cells Excel would read as a formula ("-1 Basement", "=..."), as the other exports do.
+    downloadBlob(`${safeName(project.name)} sites.csv`, new Blob(['\ufeff' + table().map((r) => r.map(csvMinimal).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   };
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(table().map((r) => r.join('\t')).join('\n'));
+      await navigator.clipboard.writeText(tsvOf(table()));
       setMsg('Copied: paste it into Excel.');
     } catch {
       notify('The clipboard is blocked here. Use CSV instead.');
@@ -43,7 +48,7 @@ export function SitesDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex h-[min(780px,94vh)] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Sites" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex h-[min(780px,94vh)] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Sites" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Sites — {project.name}</h2>

@@ -148,6 +148,23 @@ export interface LvLayout {
   flowTable?: LvBox;
 }
 
+/**
+ * The Logical page item a data-flow end is drawn at: an outside party, a network, the ISP side or a router, or a
+ * device's network (a device stands for the network it is in). Undefined when the end is blank or not on the page
+ * (a device with no IP or network, a patch panel…), so the flow can't be drawn; Check Diagram says so.
+ */
+export function flowItem(m: LvModel, ref: string): string | undefined {
+  if (ref.startsWith('ext:')) return ref.length > 4 ? `lv:ext:${ref.slice(4)}` : undefined;
+  if (ref.startsWith('net:')) return m.subnets.some((x) => x.key === ref.slice(4)) ? `lv:net:${ref.slice(4)}` : undefined;
+  if (ref.startsWith('dev:')) {
+    const id = ref.slice(4);
+    if (m.internet.some((d) => d.id === id) || m.routers.some((d) => d.id === id)) return `lv:dev:${id}`;
+    const home = m.subnets.find((x) => x.members.some((d) => d.id === id));
+    return home ? `lv:net:${home.key}` : undefined;
+  }
+  return undefined;
+}
+
 export const LV = { subnetW: 250, header: 68, row: 22, maxRows: 10, deviceW: 150, deviceH: 96, gap: 28, zonePad: 18, zoneHead: 30 };
 
 /** Height of a network's box for its members (at most `maxRows` listed, then "+ n more"). */
@@ -213,17 +230,7 @@ export function logicalLayout(m: LvModel, moved: Record<string, { x: number; y: 
   extNames.forEach((name, i) => {
     out.externals.push({ name, box: { ...at(`lv:ext:${name}`, { x: width / 2 + LV.deviceW + 80 + i * (LV.deviceW + LV.gap), y: 0 }), w: LV.deviceW, h: 64 } });
   });
-  const itemOf = (ref: string): string | undefined => {
-    if (ref.startsWith('ext:')) return `lv:ext:${ref.slice(4)}`;
-    if (ref.startsWith('net:')) return m.subnets.some((x) => x.key === ref.slice(4)) ? `lv:net:${ref.slice(4)}` : undefined;
-    if (ref.startsWith('dev:')) {
-      const id = ref.slice(4);
-      if (m.internet.some((d) => d.id === id) || m.routers.some((d) => d.id === id)) return `lv:dev:${id}`;
-      const home = m.subnets.find((x) => x.members.some((d) => d.id === id));
-      return home ? `lv:net:${home.key}` : undefined;
-    }
-    return undefined;
-  };
+  const itemOf = (ref: string) => flowItem(m, ref);
   dataFlows.forEach((f, i) => {
     const from = itemOf(f.from), to = itemOf(f.to);
     if (from && to && from !== to) out.flows.push({ id: `lv:f:${f.id}`, n: i + 1, from, to, encrypted: f.encrypted });

@@ -3,8 +3,9 @@
  * cable runs and patch cords by type and length, transceivers for fiber / copper SFP ports, wall-end terminations,
  * racks and rack accessories, and the circuits and services the sites need. Plus port capacity per switch.
  */
+import { hasNoRear } from './rack';
 import { rackKitFor } from './autoRack';
-import { validCords } from './powerCords';
+import { sourceOf, validCords } from './powerCords';
 import { circuitName } from './lifecycle';
 import { lengthFt } from './length';
 import { allDevices } from './project';
@@ -25,6 +26,8 @@ export interface BomRow {
   unit: string;
   /** The installation work the whole line stands for (labor estimate), so a line the client already has adds none. */
   work?: Partial<WorkCounts>;
+  /** Bulk cable: how many runs the line's feet are (labor counts runs, the line counts feet). */
+  runs?: number;
 }
 export interface BomSection {
   title: string;
@@ -90,6 +93,16 @@ const fmtFt = (ft: number) => `${Math.round(ft).toLocaleString()} ft (${Math.rou
 
 /** Runs longer than this are permanent cabling (bulk cable); shorter ones are patch cords. */
 const CORD_MAX_FT = 25;
+
+/** Bulk cable to order for a length: 10% slack, rounded up to the foot (800 ft is 880, not 881 from 880.0000000000001). */
+export const withSlack = (ft: number) => Math.ceil(Math.round(ft * 1.1 * 1000) / 1000);
+
+/** A bulk cable line's detail: its runs, its length, the slack, and the 1000 ft boxes (copper) it comes to. */
+function bulkDetail(name: string, runs: number | undefined, qty: number, ft?: number): string {
+  const n = runs === undefined ? '' : `${runs} run${runs === 1 ? '' : 's'}, `;
+  const len = ft === undefined ? `${qty.toLocaleString()} ft with 10% slack` : `${fmtFt(ft)} + 10% slack`;
+  return `${n}${len}${COPPER.has(name.split(' ')[0]) ? ` ≈ ${Math.ceil(qty / 1000)} × 1000 ft box` : ''}`;
+}
 
 /** What the labor estimate counts (Bill of Materials → Labor & quote). */
 export interface WorkCounts {
@@ -223,7 +236,7 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
   for (const r of p.racks ?? []) {
     // The kind of rack and its depth matter when ordering one.
     const kind = r.type === '2-post' ? 'relay rack (2-post)' : r.type === '4-post' ? 'open frame rack (4-post)' : r.type === 'wall' ? 'wall-mount cabinet' : 'rack / cabinet';
-    count(racks, `${r.units}U ${kind}${r.depthIn ? `, ${r.depthIn} in deep` : ''}`);
+    count(racks, `${r.units}U ${kind}${r.depthIn && !hasNoRear(r) ? `, ${r.depthIn} in deep` : ''}`);
     for (const it of r.items) {
       if (it.kind === 'device') continue;
       if (it.zeroU) count(accessories, it.kind === 'pdu' ? 'Vertical rack PDU (0U)' : it.kind === 'cable-manager' ? 'Vertical cable manager (0U)' : `${ACC[it.kind] ?? it.kind} (0U)`);
@@ -235,8 +248,13 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
       const kit = d ? rackKitFor(st(d), !!it.shelf) : undefined;
       if (kit) count(accessories, kit);
     }
-    // Power cords drawn in the rack (a device's supply to a PDU / UPS outlet); a PDU comes with its own input cord.
-    const cords = validCords(r, byId, stencil).filter((c) => r.items.find((it) => it.id === c.from)?.kind === 'device');
+    // Power cords drawn in the rack (a device's supply to a PDU / UPS outlet); a PDU, accessory or switched device,
+    // comes with its own input cord.
+    const cords = validCords(r, byId, stencil).filter((c) => {
+      const it = r.items.find((x) => x.id === c.from);
+      const d = it?.nodeId ? byId.get(it.nodeId) : undefined;
+      return it?.kind === 'device' && !sourceOf(it, d, d ? stencil(d.data.stencilId) : undefined);
+    });
     if (cords.length) count(accessories, 'Power cord C13–C14, 2 ft', cords.length);
     count(accessories, 'Cage nuts and screws (pack of 50)', Math.max(1, Math.ceil(r.items.filter((it) => !it.shelf).length * 4 / 50)));
   }
@@ -249,8 +267,8 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
         ...[...bulkFt].map(([name, ft]) => ({
           key: `bulk|${name}`,
           item: name,
-          detail: `${runs.get(name)} run${runs.get(name) === 1 ? '' : 's'}, ${fmtFt(ft)} + 10% slack${COPPER.has(name.split(' ')[0]) ? ` ≈ ${Math.ceil((ft * 1.1) / 1000)} × 1000 ft box` : ''}`,
-          qty: Math.ceil(ft * 1.1), unit: 'ft',
+          detail: bulkDetail(name, runs.get(name), withSlack(ft), ft),
+          qty: withSlack(ft), unit: 'ft', runs: runs.get(name),
           work: { copperRuns: runWork.get(`copperRuns|${name}`), fiberRuns: runWork.get(`fiberRuns|${name}`) },
         })),
         ...[...cords].sort().map(([k, n]) => { const [item, len] = k.split('|'); return { key: `cord|${k}`, item, detail: len, qty: n, unit: 'each', work: { cords: n } }; }),
@@ -317,11 +335,16 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
 /**
  * What the client already has on site, per bill-of-materials line (by its key): how many (feet for bulk cable), or
  * 'all' (the whole line, however many the diagram needs later). Kept with the client (Bill of Materials).
+ * For bulk cable, `runs|<key>` says how many of the line's runs are already installed (Quote what's planned), so the
+ * labor counts the new runs, not a share of the feet.
  */
 export type OnSite = Record<string, number | 'all'>;
 
 /** The section that lists what the client already has: shown on the quote, not priced. */
 export const ON_SITE_SECTION = 'Already on site (not quoted)';
+
+/** The key that holds how many of a bulk cable line's runs the client already has. */
+export const onSiteRunsKey = (key: string) => `runs|${key}`;
 
 /** How much of a line the client already has (0 … qty). */
 export function onSiteQty(r: BomRow, on?: OnSite): number {
@@ -343,6 +366,19 @@ export function scopeBom(sections: BomSection[], work: WorkCounts, on?: OnSite):
     rows: s.rows.flatMap((r) => {
       const have = onSiteQty(r, on);
       if (!have) return [r];
+      if (r.runs !== undefined) {
+        // Bulk cable: the line is feet, the labor is runs. Runs on site are as recorded (Quote what's planned), all of
+        // them when the whole line is, else none: cable on hand still has to be pulled, so its labor stays.
+        const rec = on?.[onSiteRunsKey(r.key)];
+        const haveRuns = have >= r.qty ? r.runs : typeof rec === 'number' && Number.isFinite(rec) ? Math.min(r.runs, Math.max(0, Math.round(rec))) : 0;
+        const known = have >= r.qty || typeof rec === 'number';
+        onSite.push({ ...r, qty: have, runs: known ? haveRuns : undefined, detail: [s.title, bulkDetail(r.item, known ? haveRuns : undefined, have)].join(' · ') });
+        for (const [k, n] of Object.entries(r.work ?? {}) as [keyof WorkCounts, number | undefined][]) {
+          if (n) left[k] = Math.max(0, left[k] - Math.min(n, haveRuns));
+        }
+        const rest = r.qty - have;
+        return rest > 0 ? [{ ...r, qty: rest, runs: known ? r.runs - haveRuns : undefined, detail: bulkDetail(r.item, known ? r.runs - haveRuns : undefined, rest) }] : [];
+      }
       onSite.push({ ...r, qty: have, detail: [s.title, r.detail].filter(Boolean).join(' · ') });
       for (const [k, n] of Object.entries(r.work ?? {}) as [keyof WorkCounts, number | undefined][]) {
         if (n) left[k] = Math.max(0, left[k] - Math.round((n * have) / r.qty));

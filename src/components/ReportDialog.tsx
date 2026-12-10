@@ -1,10 +1,12 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { ask, notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
 import { writeDocx } from '@/lib/docx';
 import { downloadBlob, safeName } from '@/lib/export';
+import { csvOf, tsvOf } from '@/lib/csv';
 import { DEFAULT_REPORT, reportFields, runReport, type ReportDef, type ReportOp } from '@/lib/report';
 import { writeXlsx } from '@/lib/xlsx';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -22,6 +24,7 @@ const OPS: { value: ReportOp; label: string }[] = [
 /** Data → Reports: Visio's Report wizard — define, preview and export device reports. Definitions are saved per client. */
 export function ReportDialog({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const project = useCurrentProject();
   const saveReports = useDiagram((s) => s.saveReports);
   const saved = project.reports ?? [];
@@ -72,12 +75,13 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
     downloadBlob(`${file}.docx`, new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
   };
   const toCsv = () => {
-    const csv = [result.header, ...result.rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    // csvOf: a cell like "=HYPERLINK(...)" or "-48 VDC" stays text in Excel.
+    const csv = csvOf([result.header, ...result.rows]);
     downloadBlob(`${file}.csv`, new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
   };
   const copy = async () => {
     // Tab-separated, so it pastes into Excel or Word as a table.
-    const tsv = [result.header, ...result.rows].map((r) => r.map((c) => String(c).replace(/[\t\n]+/g, ' ')).join('\t')).join('\n');
+    const tsv = tsvOf([result.header, ...result.rows]);
     try {
       await navigator.clipboard.writeText(tsv);
     } catch {
@@ -91,7 +95,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
   const sel = 'rounded border border-gray-300 px-1.5 py-1 text-sm';
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Reports">
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1100px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Reports">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Reports</h2>
           <span className="ml-3 text-xs text-gray-500">Pick the devices and fields, then export to Excel, Word or CSV. Reports are saved with this client.</span>

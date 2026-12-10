@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 /*
  * The app's own message and question boxes, in place of the browser's alert() and confirm(): they look like the rest
@@ -63,6 +64,8 @@ export function MessageHost() {
   const box = useBoxes((s) => s.queue[0]);
   const okRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // Tab stays in the message; focus goes back where it was when the last one closes.
+  const dialogBox = useDialogFocus<HTMLDivElement>(!!box);
   useEffect(() => {
     // Enter does the safe thing: the action for a message, Cancel for a question that removes something.
     if (box) setTimeout(() => (box.danger ? cancelRef.current : okRef.current)?.focus(), 0);
@@ -89,6 +92,7 @@ export function MessageHost() {
   return (
     <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) done(false); }}>
       <div
+        ref={dialogBox}
         role="alertdialog"
         aria-modal="true"
         aria-label={paras[0].split('\n')[0].slice(0, 120)}

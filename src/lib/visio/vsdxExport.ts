@@ -2,17 +2,17 @@
 
 import { conePoints } from '../cameraView';
 import type { ReactFlowInstance } from '@xyflow/react';
-import { displayColors, hiddenLayers } from '../display';
+import { displayColors } from '../display';
 import { DEFAULT_SETUP, pageBounds, PX_PER_IN, sheetSize } from '../pageSetup';
 import { editableCopy } from '../shapeCopy';
 import { realLength } from '../units';
 import { turnedBox } from '../rotation';
 import { expandFields } from '../headerFooter';
 import { allLinks, listLines, patternOf, type Crop, type TextLook } from '../types';
-import { resolveLink } from '../links';
+import { resolveLink, safeMailto } from '../links';
 import { realArea } from '../units';
 import type { AppNode, CableData, DeviceNode, Page, Project, StencilDef } from '../types';
-import { RD_SHAPE, writeVsdx, type VPage, type VPt, type VShape } from './vsdxWriter';
+import { cameraViewRows, RD_SHAPE, writeVsdx, type VPage, type VPt, type VShape } from './vsdxWriter';
 import { cableText, edgeRole, roleLabel } from '../cableRole';
 import { drawingCables, isRackOnly } from '../rackOnly';
 import { drawsAsSymbol, logicalKind, logicalSrc, symbolStencil } from '../logicalIcon';
@@ -107,6 +107,26 @@ function cropPicture(src: string, size: { w: number; h: number }, c: Crop, flipX
   });
 }
 
+/**
+ * An item's links as Visio hyperlinks: only what RackDraw itself opens (web and mail addresses, and pages of this
+ * client). file:, UNC (\\server\share), javascript: and other links are left out: Visio would open them on Ctrl+click
+ * (a UNC link even sends the user's Windows sign-in to that server). Mail links lose any query but subject and body.
+ */
+export function visioLinks(links: { label?: string; address: string }[], pages: { id: string; name: string }[]): { label?: string; address?: string; subAddress?: string }[] {
+  const out: { label?: string; address?: string; subAddress?: string }[] = [];
+  for (const l of links) {
+    const t = resolveLink(l.address);
+    if (t?.kind === 'page') {
+      const page = pages.find((p) => p.id === t.pageId);
+      if (page) out.push({ label: l.label, subAddress: page.name });
+    } else if (t?.kind === 'url') {
+      const url = safeMailto(t.url);
+      if (url) out.push({ label: l.label, address: url });
+    }
+  }
+  return out;
+}
+
 export async function exportVsdx(project: Project, ctx: ExportContext): Promise<Uint8Array> {
   clientFont = project.display?.font;
   const media: Record<string, Uint8Array> = {};
@@ -120,7 +140,6 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
     return mediaFor.get(key)!;
   };
   const colors = displayColors(project);
-  const hidden = hiddenLayers(project);
   const pages: VPage[] = [];
   // Layers: the same list on every page; shapes refer to them by index.
   const layerList = project.layers ?? [];
@@ -188,7 +207,6 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       const b = box(n.id);
       if (!b || !b.w || !b.h) continue;
       const layer = n.type === 'device' || n.type === 'shape' || n.type === 'measure' ? n.data.layer : undefined;
-      if (layer && hidden.has(layer)) continue;
       if (isRackOnly(n)) continue; // drawn in its rack only
       if (hiddenIn(project.display?.scenario, deviceChange(n))) continue; // not in this scenario (Review → Scenario)
       const f0 = front.length, t0 = texts.length, z0 = zones.length;
@@ -384,6 +402,7 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
             ] as [string, string | undefined][]).filter((x): x is [string, string] => !!x[1]),
             ...(d.extraFields ?? []).filter((f) => f.value).map((f) => [f.label || 'Field', f.value] as [string, string]),
             ...(d.notes ? [['Notes', d.notes] as [string, string]] : []),
+            ...cameraViewRows(d.cameraView),
           ];
           // Ports become Visio connection points (named after the port), so cables can be glued to them in Visio.
           // A turned device: the picture at its own size around the same centre, with Visio's Angle (counter-clockwise).
@@ -428,10 +447,8 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       const links = n.type === 'backdrop' ? [] : allLinks(n.data);
       const main = zones[z0] ?? front[f0];
       if (links.length && main) {
-        main.links = links.map((l) => {
-          const t = resolveLink(l.address);
-          return t?.kind === 'page' ? { label: l.label, subAddress: project.pages.find((p) => p.id === t.pageId)?.name ?? '' } : { label: l.label, address: t?.kind === 'url' ? t.url : l.address };
-        });
+        const safe = visioLinks(links, project.pages);
+        if (safe.length) main.links = safe;
       }
       // Everything drawn for an item on a layer (picture, label, info box) goes on that Visio layer.
       const li = layerIdx(layer);
@@ -523,7 +540,6 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
     const drawn = drawingCables(pg.nodes, pg.edges, ctx.stencilOf);
     for (const e of [...pg.edges.filter((x) => !drawn.hidden.has(x.id)), ...drawn.via]) {
       const d = (e.data ?? { cable: 'Cat6' }) as CableData;
-      if (d.layer && hidden.has(d.layer)) continue;
       const chg = cableChange(e, new Map(pg.nodes.map((x) => [x.id, x])));
       if (hiddenIn(project.display?.scenario, chg)) continue;
       const path = document.querySelector<SVGPathElement>(`.react-flow__edge[data-id="${CSS.escape(e.id)}"] path.react-flow__edge-path`);

@@ -1,6 +1,9 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
+import { modalOpen } from '@/lib/modal';
+import { stepIndex } from '@/lib/menuKeys';
 import { ask, notify } from '@/components/MessageHost';
 import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
 import { CommandSearch } from './CommandSearch';
@@ -14,9 +17,11 @@ import { DEFAULT_DISPLAY } from '@/lib/display';
 import { DEFAULT_SETUP, PAPER, sheetSize, type PaperSize } from '@/lib/pageSetup';
 import { openChangeLog, openFind, openHelp, openPortMap, openSwitchConfig, paletteAction } from '@/lib/events';
 import { downloadBlob, exportCsv, exportImage, exportPdf, renderCanvasPng, renderCanvasSvg, safeName, type PageRenderer } from '@/lib/export';
-import { contentSignature, desktop, fileOf, isProtected, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus, type UiScale } from '@/lib/fileSave';
+import { canvasSettled } from '@/lib/canvasSettle';
+import { contentSignature, desktop, fileOf, isProtected, linkedFileExists, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus, type UiScale } from '@/lib/fileSave';
 import { askPassword } from '../PasswordHost';
-import { buildWebPage, type WebHotspot, type WebPage } from '@/lib/webPage';
+import { buildWebPage, compactSvgDataUrl, type WebHotspot, type WebPage } from '@/lib/webPage';
+import { pageHasSheet } from '@/lib/docSet';
 import { resolveLink } from '@/lib/links';
 import { exportVsdx } from '@/lib/visio/vsdxExport';
 import { exportWordReport } from '@/lib/wordReport';
@@ -63,7 +68,7 @@ import { describeStep, type HistoryState } from '@/lib/history';
 import { setPref, usePref } from '@/lib/prefs';
 import { printProject, type PrintOptions } from '@/lib/print';
 import { activePage, allNodes } from '@/lib/project';
-import { SCALE_PRESETS, SET_SCALE_EVENT } from '@/lib/units';
+import { realLength, SCALE_PRESETS, SET_SCALE_EVENT, sizeAtScale } from '@/lib/units';
 import type { AppNode, CableColorBy, CalloutStyle, DeviceColorBy, LinePattern, Page, Project, ShapeKind, ShapeNode, ZoneNode, ZoneStyle } from '@/lib/types';
 import { allLinks, dashFor, FRAME_COLOR } from '@/lib/types';
 import { BORDER_DESIGNS, borderLayout } from '@/lib/borders';
@@ -82,7 +87,7 @@ import { FailureImpactDialog, showImpact } from '../FailureImpact';
 import { PrintDialog } from '../PrintDialog';
 import { ViewMenu } from '../ViewMenu';
 import { Icon } from './icons';
-import { Big, Check, Column, Drop, Group, Small, Swatches } from './parts';
+import { Big, Check, Column, Drop, Group, Small, Swatches, usePopupAria } from './parts';
 import { safeFitView } from '@/lib/fit';
 
 type Tab = 'home' | 'insert' | 'design' | 'data' | 'review' | 'view' | 'shape';
@@ -109,7 +114,8 @@ function contentBoundsOf(rf: ReturnType<typeof useReactFlow<AppNode>>, ids: stri
   // For a selection, only the labels / info boxes of the selected items count.
   const scope = onlyTheirs ? ids.map((id) => `.react-flow__node[data-id="${CSS.escape(id)}"]`) : ['.react-flow__viewport'];
   // Camera views reach well past their camera: the whole cone is in the picture.
-  const cones = onlyTheirs ? ids.map((id) => `.nc-camera-views path[data-camera="${CSS.escape(id)}"]:not(.nc-noprint)`) : ['.react-flow__viewport .nc-camera-views path:not(.nc-noprint)'];
+  // The Wi-Fi coverage map reaches past the plan too (whole drawing only).
+  const cones = onlyTheirs ? ids.map((id) => `.nc-camera-views path[data-camera="${CSS.escape(id)}"]:not(.nc-noprint)`) : ['.react-flow__viewport .nc-camera-views path:not(.nc-noprint)', '.react-flow__viewport .nc-wifi-map'];
   document.querySelectorAll([...scope.flatMap((s) => [`${s} .nc-infobox`, `${s} .nc-device-label`, `${s}.nc-measure, ${s} .nc-measure *`]), ...cones].join(', ')).forEach((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width) return;
@@ -156,11 +162,19 @@ function useDocument() {
     const bg = pg.backgroundId ? project.pages.find((x) => x.id === pg.backgroundId) : undefined;
     return [...pg.nodes.map((n) => n.id), ...(bg?.nodes ?? []).map((n) => `bg:${n.id}`)];
   };
+  // A Logical network page's items are drawn from the client's data (not stored on the page): what the canvas shows.
+  const logicalIds = (pg: Page) => (pg.kind === 'logical' ? rf.getNodes().filter((n) => n.id.startsWith('lv:') && n.id !== 'lv:empty').map((n) => n.id) : []);
   const renderPage: PageRenderer = async (pg, o) => {
-    if (!pg.nodes.length || pg.background) return null;
+    if (!pageHasSheet(pg)) return null;
     useDiagram.getState().setActivePage(pg.id);
-    await new Promise((r) => setTimeout(r, 700));
-    const bounds = contentBounds(withBackground(pg));
+    // Until the page is drawn and its cables have settled (it was a fixed 700 ms per page).
+    // A Logical network page has no stored items: wait for its drawn (lv:) ones instead.
+    await canvasSettled(() => (pg.kind === 'logical'
+      ? rf.getNodes().some((n) => n.id.startsWith('lv:')) && rf.getNodes().every((n) => n.hidden || !!n.measured?.width)
+      : pg.nodes.some((n) => rf.getInternalNode(n.id)) && pg.nodes.every((n) => { const i = rf.getInternalNode(n.id); return !i || i.hidden || !!i.measured?.width; })));
+    const ids = [...withBackground(pg), ...logicalIds(pg)];
+    if (!ids.length) return null;
+    const bounds = contentBounds(ids);
     return o?.svg ? renderCanvasSvg(bounds, o.transparent) : renderCanvasPng(bounds, o?.transparent);
   };
 
@@ -227,10 +241,13 @@ function useDocument() {
         const fields = reportFields(project).filter((f) => !['page', 'rack', 'connections', 'documentedPorts', 'notes', 'link', 'name'].includes(f.key));
         const pages: WebPage[] = [];
         for (const pg of project.pages) {
-          if (pg.background || !pg.nodes.length) continue;
+          if (!pageHasSheet(pg)) continue;
           useDiagram.getState().setActivePage(pg.id);
           await new Promise((r) => setTimeout(r, 800));
-          const shot = await renderCanvasSvg(contentBounds(withBackground(pg)));
+          const ids = [...withBackground(pg), ...logicalIds(pg)];
+          if (!ids.length) continue;
+          const shot = await renderCanvasSvg(contentBounds(ids));
+          shot.url = compactSvgDataUrl(shot.url);
           const byId = new Map(pg.nodes.map((n) => [n.id, n]));
           const hotspots: WebHotspot[] = [];
           for (const n of pg.nodes) {
@@ -261,13 +278,21 @@ function useDocument() {
           pages.push({ name: pg.name, image: shot.url, width: shot.width, height: shot.height, hotspots });
         }
         if (!pages.length) return notify('There is nothing to put on a web page yet.');
-        const html = buildWebPage({ name: project.name, site: project.site, date: new Date().toLocaleDateString() }, pages);
+        const html = buildWebPage({ name: project.name, site: project.site, date: project.titleBlock?.date || new Date().toLocaleDateString() }, pages);
         downloadBlob(`${safeName(project.name)}.html`, new Blob([html], { type: 'text/html' }));
       } finally {
         back();
       }
     }),
     vsdx: () => run(async () => {
+      // Items on hidden layers go into the drawing too, on their Visio layer (which is hidden there as well): for the
+      // export they are drawn on the canvas, then the layers are put back as they were.
+      const showAll = (project.layers ?? []).some((l) => !l.visible);
+      const setLayers = (layers: typeof project.layers) => useDiagram.setState((st) => {
+        const cp = st.projects[project.id];
+        return cp ? { projects: { ...st.projects, [project.id]: { ...cp, layers } } } : {};
+      });
+      if (showAll) setLayers((project.layers ?? []).map((l) => ({ ...l, visible: true })));
       try {
         const bytes = await exportVsdx(project, {
           rf,
@@ -276,6 +301,10 @@ function useDocument() {
         });
         downloadBlob(`${safeName(project.name)}.vsdx`, new Blob([bytes as BlobPart], { type: 'application/vnd.ms-visio.drawing' }));
       } finally {
+        if (showAll) {
+          const was = new Map((project.layers ?? []).map((l) => [l.id, l.visible]));
+          setLayers((useDiagram.getState().projects[project.id]?.layers ?? []).map((l) => ({ ...l, visible: was.get(l.id) ?? l.visible })));
+        }
         back();
       }
     }),
@@ -346,8 +375,8 @@ function HistoryMenu({ kind, disabled }: { kind: 'undo' | 'redo'; disabled: bool
     return st.future.map((_, i) => describeStep(states[i], states[i + 1])).slice(0, 30);
   };
   return (
-    <Drop width={260} trigger={(open) => (
-      <button className="-ml-1 flex h-6 w-3 items-center justify-center rounded text-[9px] text-white/80 hover:bg-white/15 disabled:opacity-40" onClick={open} disabled={disabled} title={kind === 'undo' ? 'Undo several steps' : 'Redo several steps'} aria-label={kind === 'undo' ? 'Undo list' : 'Redo list'}>▾</button>
+    <Drop width={260} trigger={(open, isOpen) => (
+      <button aria-haspopup="true" aria-expanded={isOpen} className="-ml-1 flex h-6 w-3 items-center justify-center rounded text-[9px] text-white/80 hover:bg-white/15 disabled:opacity-40" onClick={open} disabled={disabled} title={kind === 'undo' ? 'Undo several steps' : 'Redo several steps'} aria-label={kind === 'undo' ? 'Undo list' : 'Redo list'}>▾</button>
     )}>
       {(close) => {
         const steps = list();
@@ -408,12 +437,13 @@ export function Ribbon() {
   const hasSelection = view === 'diagram' && (page.nodes.some((n) => n.selected && n.type !== 'backdrop') || page.edges.some((e) => e.selected));
   const active: Tab = tab === 'shape' && !hasSelection ? 'home' : tab;
 
-  // Ctrl+P prints; Ctrl+F1 collapses the ribbon (as in Office).
+  // Ctrl+P prints; Ctrl+F1 collapses the ribbon (as in Office). Not behind a dialog (Print would stack on it).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setPrinting(true); }
-      if (mod && e.key === 'F1') { e.preventDefault(); setPref('ribbonCollapsed', !collapsed); }
+      const behind = modalOpen();
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); if (!behind) setPrinting(true); }
+      if (mod && e.key === 'F1') { e.preventDefault(); if (!behind) setPref('ribbonCollapsed', !collapsed); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -464,6 +494,16 @@ export function Ribbon() {
       </div>
     </>
   );
+  // Commands the tabs don't show as a control: Undo / Redo (Quick Access Toolbar) and every theme (most are only in
+  // the Themes drop-down), for this page or every page.
+  const extraCommands: Command[] = [
+    { where: 'qat', tabLabel: 'Quick Access', group: '', label: 'Undo', title: 'Undo the last change (Ctrl+Z)', kind: 'button', disabled: !canUndo, run: undo },
+    { where: 'qat', tabLabel: 'Quick Access', group: '', label: 'Redo', title: 'Redo what was undone (Ctrl+Y)', kind: 'button', disabled: !canRedo, run: redo },
+    ...THEMES.flatMap((t): Command[] => [
+      { where: 'design', tabLabel: 'Design', group: 'Themes', label: `${t.name} theme`, title: 'Apply the theme to this page', kind: 'button', disabled: false, run: () => useDiagram.getState().applyTheme(t.id, false) },
+      { where: 'design', tabLabel: 'Design', group: 'Themes', label: `${t.name} theme on every page`, title: 'Apply the theme to every page', kind: 'button', disabled: false, run: () => useDiagram.getState().applyTheme(t.id, true) },
+    ]),
+  ];
   // Run a command found by the search: go to its tab, show where it is, then use it.
   const runCommand = (c: Command) => {
     const where = (): ParentNode | null => c.where === 'file'
@@ -512,17 +552,30 @@ export function Ribbon() {
           <FileName />
         </div>
         {doc.busy && <span className="text-xs text-white/80">Working…</span>}
-        <CommandSearch open={searching} setOpen={setSearching} hidden={searchable} run={runCommand} />
+        <CommandSearch open={searching} setOpen={setSearching} hidden={searchable} run={runCommand} extra={extraCommands} />
       </div>
 
       {/* Tab row */}
-      <div className="flex h-9 items-center gap-0.5 bg-white px-1.5 text-[12.5px]" role="tablist">
+      {/* Arrow keys, Home and End move between the tabs (and show them), as in Office; Tab goes on to the ribbon. */}
+      <div className="flex h-9 items-center gap-0.5 bg-white px-1.5 text-[12.5px]" role="tablist" aria-label="Ribbon tabs"
+        onKeyDown={(e) => {
+          const tabs = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')];
+          const i = tabs.indexOf(e.target as HTMLElement);
+          if (i < 0) return;
+          const j = stepIndex(e.key, i, tabs.length, 'horizontal');
+          if (j === null) return;
+          e.preventDefault();
+          const next = tabs[j];
+          next.focus();
+          next.click();
+        }}>
         <button className="mr-1 rounded-md bg-[#3653a8] px-3.5 py-1 font-medium text-white shadow-sm transition-colors hover:bg-[#2d4a99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70" onClick={() => setFile(true)}>File</button>
         {TABS.map((t) => (
           <button
             key={t.id}
             role="tab"
             aria-selected={active === t.id && showBody}
+            tabIndex={active === t.id ? 0 : -1}
             onClick={() => { setTab(t.id); if (collapsed) setPeek(true); }}
             className={`relative rounded-md px-3 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 ${active === t.id && showBody ? 'font-semibold text-[#2f55c4] after:absolute after:inset-x-2.5 after:-bottom-[5px] after:h-[3px] after:rounded-full after:bg-[#2f55c4]' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
           >
@@ -533,6 +586,7 @@ export function Ribbon() {
           <button
             role="tab"
             aria-selected={active === 'shape'}
+            tabIndex={active === 'shape' ? 0 : -1}
             onClick={() => { setTab('shape'); if (collapsed) setPeek(true); }}
             className={`relative rounded-md px-3 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 ${active === 'shape' && showBody ? 'font-semibold text-amber-700 after:absolute after:inset-x-2.5 after:-bottom-[5px] after:h-[3px] after:rounded-full after:bg-amber-500' : 'text-amber-700 hover:bg-amber-50 hover:text-amber-900'}`}
             title="Commands for the selected shape"
@@ -602,8 +656,9 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
     if (Object.keys(d).length) useDiagram.getState().updateProject(d);
     onClose();
   };
-  // Esc closes this dialog only (the one on top).
+  // Esc closes this dialog only (the one on top); Tab stays inside it.
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLFormElement>();
   const field = 'rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500';
   const grouped = new Set(TEMPLATE_GROUPS.flatMap((g) => g.ids));
   const card = (id: string, title: string, sub: string, del?: () => void, project?: Template['project']) => (
@@ -613,12 +668,13 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
       <TemplateThumb project={project} label={title} />
       <div className="text-[13px] font-medium leading-tight text-gray-900">{title}</div>
       <div className="line-clamp-2 text-[11px] leading-snug text-gray-500">{sub}</div>
-      {del && <button type="button" className="absolute right-1 top-1 hidden rounded px-1 text-xs text-gray-400 hover:text-red-600 group-hover:block" onClick={async (e) => { e.stopPropagation(); if (await ask(`Delete the template "${title}"?`)) { del(); if (pick === id) setPick('blank'); } }} aria-label={`Delete template ${title}`}>✕</button>}
+      {del && <button type="button" className="absolute right-1 top-1 rounded px-1 text-xs text-gray-400 opacity-0 hover:text-red-600 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100" onClick={async (e) => { e.stopPropagation(); if (await ask(`Delete the template "${title}"?`)) { del(); if (pick === id) setPick('blank'); } }} aria-label={`Delete template ${title}`}>✕</button>}
     </div>
   );
   return (
     <div className="fixed inset-0 z-[2000] flex items-start justify-center bg-black/30 pt-16" onMouseDown={onClose}>
       <form
+        ref={dialogBox}
         role="dialog" aria-modal="true" aria-label="New client"
         className="w-[min(820px,94vw)] rounded-lg bg-white p-4 shadow-xl"
         onMouseDown={(e) => e.stopPropagation()}
@@ -671,7 +727,8 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
  * - No file: save a copy first, or delete it without one (gone for good).
  */
 async function closeClient(project: Project, onClose: () => void) {
-  const link = desktop() ? fileOf(project.id) : undefined;
+  // A file that has gone (moved, deleted, a USB stick or share that isn't there) is no copy at all.
+  const link = desktop() && (await linkedFileExists(project.id)) ? fileOf(project.id) : undefined;
   const saved = !!link?.sig && contentSignature(project) === link.sig;
   const name = project.name;
   const choice = link && saved
@@ -765,8 +822,9 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
   const restoreRef = useRef<HTMLInputElement>(null);
   const file = desktop() ? fileOf(project.id) : undefined;
   const [share, setShare] = useState<'contractor' | 'itglue' | null>(null);
-  // Esc closes this dialog only (the one on top).
+  // Esc closes this dialog only (the one on top); Tab stays inside it.
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const item = (icon: string, label: string, run: () => void, danger = false, title?: string) => (
     <button key={label} title={title} className={`flex w-full items-center gap-3 px-5 py-2 text-left text-sm hover:bg-white/15 ${danger ? 'text-red-200' : ''}`} onClick={run}>
       <Icon name={icon} size={18} className="shrink-0" /> {label}
@@ -779,7 +837,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
     </button>
   );
   return (
-    <div className="fixed inset-0 z-[1800] flex bg-white" role="dialog" aria-modal="true" aria-label="File">
+    <div ref={dialogBox} className="fixed inset-0 z-[1800] flex bg-white" role="dialog" aria-modal="true" aria-label="File">
       <nav className="flex w-56 shrink-0 flex-col bg-[#3955a3] py-3 text-white">
         <button className="mb-3 flex items-center gap-2 px-5 py-1 text-sm hover:bg-white/15" onClick={onClose}><Icon name="goBack" size={22} /> Back</button>
         {item('new', 'New client…', onNew)}
@@ -809,7 +867,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
 
 Nothing here is replaced: clients you already have stay as they are, and a client that is already here comes back as a copy named "(restored)".`)) return;
               const r = await restoreBackup(b);
-              notify(`Restored ${r.clients} client${r.clients === 1 ? '' : 's'}${r.copies ? ` (${r.copies} as copies)` : ''}, ${r.stencils} stencil${r.stencils === 1 ? '' : 's'} and ${r.templates} template${r.templates === 1 ? '' : 's'}.`);
+              notify(`Restored ${r.clients} client${r.clients === 1 ? '' : 's'}${r.copies ? ` (${r.copies} as copies)` : ''}, ${r.stencils} stencil${r.stencils === 1 ? '' : 's'} and ${r.templates} template${r.templates === 1 ? '' : 's'}.${r.skipped.length ? `\n\n${r.skipped.length} client${r.skipped.length === 1 ? ' was' : 's were'} damaged in the backup and could not be restored: ${r.skipped.join(', ')}.` : ''}${r.clients ? '\n\nRestored clients are not linked to their files: the first Save asks where to save, so a newer file is never overwritten.' : ''}`);
             } catch (err) {
               notify((err as Error).message);
             }
@@ -830,9 +888,9 @@ Nothing here is replaced: clients you already have stay as they are, and a clien
           {exp('pdf', 'PDF report', 'Every page, rack elevations and the device, connection and port tables, with the title block', 'pdf')}
           {exp('scenario', 'Proposal PDF (before and after)', 'Every page and rack as it is today, after the job, and the changes, then the quote tables: for client proposals', 'proposal')}
           {exp('image', 'PNG picture of this page', 'For Word documents and email', 'png')}
-          {exp('exportFile', 'SVG drawing of this page', 'Scalable vector picture for Office and Visio', 'svg')}
+          {exp('exportFile', 'SVG drawing of this page', 'The page as a print-resolution picture in an SVG file: opens in Office, Visio and browsers. For lines and text that stay sharp at any size, use the PDF report', 'svg')}
           {exp('image', 'Selection as PNG', 'Only the selected devices and the cables between them, for a ticket or email', 'selPng')}
-          {exp('exportFile', 'Selection as SVG', 'The selected items as a scalable picture', 'selSvg')}
+          {exp('exportFile', 'Selection as SVG', 'The selected items as a print-resolution picture in an SVG file (opens in Office and Visio)', 'selSvg')}
           {exp('exportFile', 'Web page (.html)', 'One file anyone can open in a browser: every page, zoom, device details on hover and click, search', 'web')}
           {exp('csv', 'CSV tables', 'Devices, connections, racks and port notes for Excel', 'csv')}
         </div>
@@ -1121,7 +1179,7 @@ function HomeTab() {
 
 function FmtBtn({ label, active, disabled, onClick, children }: { label: string; active?: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" className={`flex h-[22px] w-[24px] items-center justify-center rounded text-[12px] text-gray-800 hover:bg-blue-50 disabled:opacity-40 ${active ? 'bg-blue-100 ring-1 ring-blue-300' : ''}`} disabled={disabled} onClick={onClick} title={label} aria-label={label} aria-pressed={active}>
+    <button type="button" className={`flex h-[22px] w-[24px] items-center justify-center rounded text-[12px] text-gray-800 hover:bg-blue-50 disabled:opacity-40 ${active ? 'bg-blue-100 ring-1 ring-blue-300' : ''}`} disabled={disabled} onClick={onClick} title={label} aria-label={label} {...usePopupAria(active)}>
       {children}
     </button>
   );
@@ -1195,10 +1253,24 @@ function InsertTab() {
           try {
             const r = parseDxf(await f.text());
             const st = useDiagram.getState();
+            const had = activePage(st.projects[st.currentId]).scale;
+            // A page that already has a scale (walls drawn, cameras and cables measured) keeps it: the drawing is
+            // sized to it instead, so it lines up with what is there.
+            const fit = had && r.scale ? sizeAtScale(r.width * r.scale.perPx, r.height * r.scale.perPx, r.scale.unit, had) : null;
+            if (had && r.scale && fit) {
+              st.setBackdrop(r.dataUrl, r.width, r.height, fit);
+              return notify(`Inserted "${f.name}" (${r.entities} items, drawn in ${r.units}), sized to this page's drawing scale (100 = ${realLength(100, had)}), so it lines up with what is already drawn. The page scale is unchanged.`);
+            }
             st.setBackdrop(r.dataUrl, r.width, r.height);
-            // The picture was sized to fit the page: carry its real-world scale over to the page (Visio's drawing scale).
+            if (had) {
+              return notify(r.scale
+                ? `Inserted "${f.name}" (${r.entities} items), but at this page's drawing scale it would be too small or too large to use, so it was fitted to the page. The page scale is unchanged: untick Locked under the page's background (in the panel on the right) to resize it so it lines up.`
+                : `Inserted "${f.name}" (${r.entities} items). The file doesn't say what units it uses, so it was fitted to the page. The page scale is unchanged: untick Locked under the page's background (in the panel on the right) to resize it so it lines up with what is drawn.`);
+            }
+            // The picture was sized to fit the page: carry its real-world scale over to the page (Visio's drawing
+            // scale), in the same undo step as the picture (one Ctrl+Z takes both away).
             const bd = activePage(useDiagram.getState().projects[st.currentId]).nodes.find((n) => n.type === 'backdrop');
-            if (r.scale && bd?.width) st.setPageScale({ perPx: (r.scale.perPx * r.width) / bd.width, unit: r.scale.unit });
+            if (r.scale && bd?.width) { const scale = { perPx: (r.scale.perPx * r.width) / bd.width, unit: r.scale.unit }; st.editPage((pg) => ({ ...pg, scale }), false); }
             notify(r.scale
               ? `Inserted "${f.name}" (${r.entities} items, drawn in ${r.units}). The page scale is set from it, so dimension lines and cable lengths measure in ${r.scale.unit === 'ft' ? 'feet' : 'metres'}.`
               : `Inserted "${f.name}" (${r.entities} items). The file doesn't say what units it uses: use Design → Drawing Scale → Measure two points… on a known length (a door is about 3 ft / 0.9 m).`);
@@ -1314,7 +1386,7 @@ function DataGraphicsMenu() {
               {list.map((g, i) => (
                 <li key={`${g.field}${i}`} className="flex items-center gap-1">
                   <span className="flex-1 truncate">{label(g.field)}</span>
-                  <select className="rounded border border-gray-300 px-1 py-0.5" value={g.style} onChange={(e) => save(list.map((x, j) => (j === i ? { ...x, style: e.target.value as 'tag' | 'icon' } : x)))}>
+                  <select aria-label={`Show ${label(g.field)} as`} className="rounded border border-gray-300 px-1 py-0.5" value={g.style} onChange={(e) => save(list.map((x, j) => (j === i ? { ...x, style: e.target.value as 'tag' | 'icon' } : x)))}>
                     <option value="tag">Text tag</option><option value="icon">Icon</option>
                   </select>
                   <button className="px-1 text-gray-400 hover:text-red-600" onClick={() => save(list.filter((_, j) => j !== i))} aria-label={`Remove ${label(g.field)}`}>×</button>
@@ -1322,10 +1394,10 @@ function DataGraphicsMenu() {
               ))}
             </ul>
             <div className="flex items-center gap-1 border-t border-gray-100 pt-2">
-              <select className="min-w-0 flex-1 rounded border border-gray-300 px-1 py-0.5" value={field} onChange={(e) => setField(e.target.value)}>
+              <select aria-label="Field to show" className="min-w-0 flex-1 rounded border border-gray-300 px-1 py-0.5" value={field} onChange={(e) => setField(e.target.value)}>
                 {fields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
               </select>
-              <select className="rounded border border-gray-300 px-1 py-0.5" value={style} onChange={(e) => setStyle(e.target.value as 'tag' | 'icon')}>
+              <select aria-label="Show it as" className="rounded border border-gray-300 px-1 py-0.5" value={style} onChange={(e) => setStyle(e.target.value as 'tag' | 'icon')}>
                 <option value="tag">Text tag</option><option value="icon">Icon</option>
               </select>
               <button className="rounded bg-blue-600 px-2 py-0.5 text-white hover:bg-blue-700" onClick={() => save([...list.filter((g) => g.field !== field), { field, style }])}>Add</button>
@@ -1643,7 +1715,8 @@ const tint = (hex: string, amount: number) => {
 /** Home → Shape Style → Quick Styles (Visio): ready-made fill / line / text combinations in the theme's colours. */
 function QuickStyles({ disabled }: { disabled: boolean }) {
   const project = useCurrentProject();
-  const colors = (themeById(project.theme) ?? THEMES[0]).zones.slice(0, 6);
+  const pageTheme = useCurrentPage().theme;
+  const colors = (themeById(pageTheme ?? project.theme) ?? THEMES[0]).zones.slice(0, 6);
   const s = useDiagram.getState();
   const STYLES = [
     { name: 'Subtle', make: (c: string) => ({ fill: tint(c, 0.85), line: c, textColor: '#111827' }) },
@@ -2125,6 +2198,8 @@ function DeviceLook() {
 /** Design → Themes: a row of theme swatches; click applies to this page, the menu applies to every page. */
 function ThemeGallery() {
   const project = useCurrentProject();
+  // The theme in use on this page: its own (applied to this page only), else the client's.
+  const inUse = useCurrentPage().theme ?? project.theme;
   const { applyTheme } = useDiagram.getState();
   const swatch = (t: Theme, big: boolean) => (
     <span className={`grid ${big ? 'h-9 w-12' : 'h-6 w-8'} grid-cols-3 overflow-hidden rounded border`} style={{ borderColor: t.line, background: t.fill }}>
@@ -2135,18 +2210,18 @@ function ThemeGallery() {
   return (
     <div className="flex items-center gap-1 pt-1">
       {THEMES.slice(0, 4).map((t) => (
-        <button key={t.id} className={`flex flex-col items-center rounded p-0.5 text-[10px] hover:bg-blue-50 ${project.theme === t.id ? 'bg-blue-100' : ''}`} title={`${t.name}: apply to this page`} onClick={() => applyTheme(t.id, false)}>
+        <button key={t.id} className={`flex flex-col items-center rounded p-0.5 text-[10px] hover:bg-blue-50 ${inUse === t.id ? 'bg-blue-100' : ''}`} title={`${t.name}: apply to this page`} onClick={() => applyTheme(t.id, false)}>
           {swatch(t, true)}
           <span>{t.name}</span>
         </button>
       ))}
-      <Drop width={260} trigger={(open, isOpen) => <button className={`self-stretch rounded px-1 text-xs text-gray-600 hover:bg-gray-100 ${isOpen ? 'bg-gray-100' : ''}`} onClick={open} title="All themes">▾</button>}>
+      <Drop width={260} trigger={(open, isOpen) => <button aria-haspopup="true" aria-expanded={isOpen} aria-label="All themes" className={`self-stretch rounded px-1 text-xs text-gray-600 hover:bg-gray-100 ${isOpen ? 'bg-gray-100' : ''}`} onClick={open} title="All themes">▾</button>}>
         {(close) => (
           <div className="p-2">
             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Themes</div>
             <div className="grid grid-cols-3 gap-1">
               {THEMES.map((t) => (
-                <button key={t.id} className={`flex flex-col items-center rounded p-1 text-[11px] hover:bg-blue-50 ${project.theme === t.id ? 'bg-blue-100' : ''}`} onClick={() => { applyTheme(t.id, false); close(); }}>
+                <button key={t.id} className={`flex flex-col items-center rounded p-1 text-[11px] hover:bg-blue-50 ${inUse === t.id ? 'bg-blue-100' : ''}`} onClick={() => { applyTheme(t.id, false); close(); }}>
                   {swatch(t, true)}
                   {t.name}
                 </button>
@@ -2155,7 +2230,7 @@ function ThemeGallery() {
             <div className="mt-2 border-t border-gray-100 pt-1.5 text-[11px] text-gray-500">Apply to every page:</div>
             <div className="mt-1 flex flex-wrap gap-1">
               {THEMES.map((t) => (
-                <button key={t.id} className="rounded border border-gray-200 px-1.5 py-0.5 text-[11px] hover:bg-gray-50" onClick={() => { applyTheme(t.id, true); close(); }}>{t.name}</button>
+                <button key={t.id} aria-label={`${t.name} on every page`} title={`${t.name}: apply to every page`} className="rounded border border-gray-200 px-1.5 py-0.5 text-[11px] hover:bg-gray-50" onClick={() => { applyTheme(t.id, true); close(); }}>{t.name}</button>
               ))}
             </div>
             <p className="mt-2 text-[10px] text-gray-400">Recolours drawing shapes, callouts, zones and the background design (Design → Backgrounds); new ones use the theme. Devices and cables keep their colours.</p>
@@ -2170,6 +2245,8 @@ function DesignTab() {
   const rf = useReactFlow<AppNode>();
   const project = useCurrentProject();
   const s = useDiagram.getState();
+  // A change to how the drawing looks is one undo step (the snapshot holds the client's display settings).
+  const look = (patch: Parameters<typeof s.setDisplay>[0]) => { s.snapshot(); s.setDisplay(patch); };
   const d = project.display ?? DEFAULT_DISPLAY;
   const tb = project.titleBlock;
   const page = useCurrentPage();
@@ -2236,19 +2313,19 @@ function DesignTab() {
       </Group>
       <Group label="Connectors">
         <Column>
-          <Check label="Line jumps" checked={d.lineJumps !== false} onChange={(v) => s.setDisplay({ lineJumps: v })} title="Cables hop where they cross" />
+          <Check label="Line jumps" checked={d.lineJumps !== false} onChange={(v) => look({ lineJumps: v })} title="Cables hop where they cross" />
           <Drop width={200} trigger={(open) => <Small icon="connector" label="Jump Style ▾" onClick={open} disabled={d.lineJumps === false} title="How cables hop where they cross (like Visio's line jump style)" />}>
             {(close) => (
               <div className="py-1 text-xs">
                 {(['arc', 'gap', 'square'] as const).map((j) => (
-                  <button key={j} className={`flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-blue-50 ${(d.jumpStyle ?? 'arc') === j ? 'bg-blue-50' : ''}`} onClick={() => { s.setDisplay({ jumpStyle: j }); close(); }}>
+                  <button key={j} className={`flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-blue-50 ${(d.jumpStyle ?? 'arc') === j ? 'bg-blue-50' : ''}`} onClick={() => { look({ jumpStyle: j }); close(); }}>
                     <svg width="44" height="14" className="shrink-0"><path d={j === 'gap' ? 'M2 9 H16 M28 9 H42' : j === 'square' ? 'M2 9 H16 V3 H28 V9 H42' : 'M2 9 H16 A6 6 0 0 1 28 9 H42'} fill="none" stroke="#1f2937" strokeWidth="1.5" /><path d="M22 1 V13" stroke="#9ca3af" strokeWidth="1.5" /></svg>
                     <span className="capitalize">{j}</span>
                   </button>
                 ))}
                 <div className="mt-1 border-t border-gray-100 px-3 pb-0.5 pt-1 text-[10px] uppercase tracking-wide text-gray-400">Size</div>
                 {([['Small', 3.5], ['Medium', 5], ['Large', 8]] as const).map(([label, v]) => (
-                  <button key={label} className={`block w-full px-3 py-1 text-left hover:bg-blue-50 ${(d.jumpSize ?? 5) === v ? 'bg-blue-50' : ''}`} onClick={() => { s.setDisplay({ jumpSize: v }); close(); }}>{label}</button>
+                  <button key={label} className={`block w-full px-3 py-1 text-left hover:bg-blue-50 ${(d.jumpSize ?? 5) === v ? 'bg-blue-50' : ''}`} onClick={() => { look({ jumpSize: v }); close(); }}>{label}</button>
                 ))}
               </div>
             )}
@@ -2257,7 +2334,7 @@ function DesignTab() {
             {(close) => (
               <div className="py-1 text-xs">
                 {([['Square', 0], ['Rounded', 8], ['Very rounded', 18]] as const).map(([label, v]) => (
-                  <button key={label} className={`flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-blue-50 ${(d.cableCorners ?? 8) === v ? 'bg-blue-50' : ''}`} onClick={() => { s.setDisplay({ cableCorners: v }); close(); }}>
+                  <button key={label} className={`flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-blue-50 ${(d.cableCorners ?? 8) === v ? 'bg-blue-50' : ''}`} onClick={() => { look({ cableCorners: v }); close(); }}>
                     <svg width="22" height="16" className="shrink-0"><path d={v ? `M2 14 V${2 + v / 2} Q2 2 ${2 + v / 2} 2 H20` : 'M2 14 V2 H20'} fill="none" stroke="#1f2937" strokeWidth="1.5" /></svg>
                     {label}
                   </button>
@@ -2270,29 +2347,29 @@ function DesignTab() {
       <Group label="Data Colours">
         <Column>
           <label className="flex h-[22px] items-center gap-1 px-1 text-[11px]">Devices by
-            <select className={sel} value={d.deviceColor} onChange={(e) => s.setDisplay({ deviceColor: e.target.value as DeviceColorBy })}>
+            <select className={sel} value={d.deviceColor} onChange={(e) => look({ deviceColor: e.target.value as DeviceColorBy })}>
               {DEVICE_COLOR.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </label>
           <label className="flex h-[22px] items-center gap-1 px-1 text-[11px]">Cables by
-            <select className={sel} value={d.cableColor} onChange={(e) => s.setDisplay({ cableColor: e.target.value as CableColorBy })}>
+            <select className={sel} value={d.cableColor} onChange={(e) => look({ cableColor: e.target.value as CableColorBy })}>
               <option value="type">Cable type</option>
               <option value="vlan">VLAN</option>
             </select>
           </label>
-          <Check label="Legend" checked={d.showLegend} onChange={(v) => s.setDisplay({ showLegend: v })} />
-          <Check label="Redundancy" checked={d.showRedundancy !== false} onChange={(v) => s.setDisplay({ showRedundancy: v ? undefined : false })} />
-          <Check label="Camera views" checked={d.showCameraViews !== false} onChange={(v) => s.setDisplay({ showCameraViews: v ? undefined : false })} />
+          <Check label="Legend" checked={d.showLegend} onChange={(v) => look({ showLegend: v })} />
+          <Check label="Redundancy" checked={d.showRedundancy !== false} onChange={(v) => look({ showRedundancy: v ? undefined : false })} />
+          <Check label="Camera views" checked={d.showCameraViews !== false} onChange={(v) => look({ showCameraViews: v ? undefined : false })} />
         </Column>
       </Group>
       <Group label="Cable Text">
         <Column>
           <label className="flex h-[22px] items-center gap-1 px-1 text-[11px]" title="What every cable's tag shows: your typed label only, or what the cable is for (WAN uplink, Uplink, Access…, worked out from what it connects), its type, or both. A cable can have its own in Shape Data.">Show
-            <select className={sel} value={d.cableTag ?? 'label'} onChange={(e) => s.setDisplay({ cableTag: e.target.value as CableTag })}>
+            <select className={sel} value={d.cableTag ?? 'label'} onChange={(e) => look({ cableTag: e.target.value as CableTag })}>
               {CABLE_TAGS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             </select>
           </label>
-          <Check label="Port names at the ends" checked={!!d.cablePorts} onChange={(v) => s.setDisplay({ cablePorts: v || undefined })} />
+          <Check label="Port names at the ends" checked={!!d.cablePorts} onChange={(v) => look({ cablePorts: v || undefined })} />
         </Column>
       </Group>
       <Group label="Info Boxes">
@@ -2508,9 +2585,12 @@ function FocusPicker() {
 }
 
 /** View → Interface size: how large the ribbon, panes and text are (desktop app). Auto is smaller on laptops. */
+// The desktop app's answer, kept: the search box's hidden copy of the tabs then shows Interface size at once.
+let uiKnown: UiScale | null = null;
 function InterfaceSize() {
-  const [ui, setUi] = useState<UiScale | null>(null);
-  useEffect(() => { void desktop()?.uiScale?.().then(setUi); }, []);
+  const [ui, setUiState] = useState<UiScale | null>(uiKnown);
+  const setUi = (v: UiScale) => { uiKnown = v; setUiState(v); };
+  useEffect(() => { void desktop()?.uiScale?.().then((v) => v && setUi(v)); }, []);
   if (!ui) return null;
   const pct = (f: number) => `${Math.round(f * 100)}%`;
   const choose = async (v: string) => {

@@ -18,6 +18,7 @@ export function FindBar({ onClose, replaceMode }: { onClose: () => void; replace
   const [term, setTerm] = useState('');
   const [replacement, setReplacement] = useState('');
   const [matchCase, setMatchCase] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
   const [showReplace, setShowReplace] = useState(replaceMode);
   const [current, setCurrent] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
@@ -25,7 +26,7 @@ export function FindBar({ onClose, replaceMode }: { onClose: () => void; replace
   useEffect(() => setShowReplace((r) => r || replaceMode), [replaceMode]);
   useEffect(() => input.current?.focus(), [replaceMode]);
 
-  const hits = useMemo(() => findInProject(project, term, matchCase), [project, term, matchCase]);
+  const hits = useMemo(() => findInProject(project, term, matchCase, wholeWord), [project, term, matchCase, wholeWord]);
   // Several fields of one item can match; the list shows each field, navigation goes item by item.
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -54,13 +55,16 @@ export function FindBar({ onClose, replaceMode }: { onClose: () => void; replace
     show(items[i]);
   };
 
+  const [note, setNote] = useState('');
+  const left = (skipped: number) => (skipped ? `${skipped} field${skipped === 1 ? ' was' : 's were'} left as ${skipped === 1 ? 'it is' : 'they are'}: locked, text-locked or on a hidden or locked layer.` : '');
   const replaceOne = (h: FindHit) => {
-    replaceInHits([h], term, replacement, matchCase);
+    setNote(left(replaceInHits([h], term, replacement, matchCase, wholeWord).skipped));
   };
   const replaceAll = async () => {
     if (!hits.length) return;
-    if (!await ask(`Replace "${term}" with "${replacement}" in ${hits.length} field${hits.length === 1 ? '' : 's'}? You can undo this with Ctrl+Z.`)) return;
-    replaceInHits(hits, term, replacement, matchCase);
+    const sample = hits.slice(0, 3).map((h) => `  ${h.item} · ${h.label}: ${h.value}`).join('\n');
+    if (!await ask(`Replace "${term}" with "${replacement}" in ${hits.length} field${hits.length === 1 ? '' : 's'}?\n\n${sample}${hits.length > 3 ? `\n  …and ${hits.length - 3} more` : ''}\n\n${wholeWord ? '' : 'Tip: tick "Whole word" so a term like 10.0.0.1 isn\'t changed inside 10.0.0.15.\n'}You can undo this with Ctrl+Z.`)) return;
+    setNote(left(replaceInHits(hits, term, replacement, matchCase, wholeWord).skipped));
   };
 
   const field = 'min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500';
@@ -100,6 +104,8 @@ export function FindBar({ onClose, replaceMode }: { onClose: () => void; replace
       )}
       <div className="flex items-center gap-3 border-t border-gray-100 px-3 py-1 text-[11px] text-gray-600">
         <label className="flex items-center gap-1"><input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} /> Match case</label>
+        <label className="flex items-center gap-1" title="Only where the term stands on its own: 10.0.0.1 doesn't match inside 10.0.0.15"><input type="checkbox" checked={wholeWord} onChange={(e) => setWholeWord(e.target.checked)} /> Whole word</label>
+        {note && <span className="text-amber-700">{note}</span>}
         <span className="ml-auto text-gray-400">Searches every page of {project.name}</span>
       </div>
       {term && hits.length > 0 && (

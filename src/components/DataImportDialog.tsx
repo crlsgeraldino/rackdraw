@@ -1,9 +1,10 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
-import { FIELDS, MATCH_KEYS, autoMap, mappingFromNames, mappingToNames, planImport, type FieldKey, type Mapping, type Table } from '@/lib/dataImport';
+import { FIELDS, MATCH_KEYS, autoMap, autoMapCustom, detectDateOrder, localDateOrder, mappingFromNames, mappingToNames, missingColumns, planImport, type CustomColumn, type DateOrder, type FieldKey, type Mapping, type Table } from '@/lib/dataImport';
 import { STENCILS } from '@/lib/stencils';
 import type { DataLink } from '@/lib/types';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -12,22 +13,35 @@ const LABEL: Record<string, string> = Object.fromEntries(FIELDS.map((f) => [f.ke
 
 export function DataImportDialog({ fileName, table, link, onClose }: { fileName: string; table: Table; link?: DataLink; onClose: () => void }) {
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const project = useCurrentProject();
-  const custom = useDiagram((s) => s.customStencils);
+  const customStencils = useDiagram((s) => s.customStencils);
   const [mapping, setMapping] = useState<Mapping>(() => (link ? mappingFromNames(link.columns, table.headers) : autoMap(table.headers)));
+  // The client's own fields (Define Shape Data, My fields), each from the column with its name.
+  const [custom, setCustom] = useState<CustomColumn[]>(() => autoMapCustom(project, table.headers, mapping, link?.columns));
+  // Refresh: columns the link used that the sheet no longer has (renamed or deleted).
+  const missing = useMemo(() => (link ? missingColumns(link.columns, table.headers) : []), [link, table.headers]);
   const firstMatch = (m: Mapping) => (MATCH_KEYS.find((k) => m[k] >= 0) ?? 'name') as FieldKey;
   const [matchKey, setMatchKey] = useState<FieldKey>(() => (link && mapping[link.matchKey as FieldKey] >= 0 ? (link.matchKey as FieldKey) : firstMatch(mapping)));
   const [createMissing, setCreateMissing] = useState(link?.createMissing ?? false);
   const [stencilId, setStencilId] = useState('workstation');
-  const stencils = [...Object.values(custom), ...STENCILS];
+  const stencils = [...Object.values(customStencils), ...STENCILS];
 
-  const plan = useMemo(() => (mapping[matchKey] >= 0 ? planImport(project, table, mapping, matchKey, createMissing) : null), [project, table, mapping, matchKey, createMissing]);
+  // Dates like 02/03/2026: the sheet's other dates decide (31/12/2026 means day first), else this computer's way.
+  const dates = useMemo(() => {
+    const cols = [mapping.purchaseDate, mapping.warrantyEnd, mapping.endOfLife, ...custom.filter((c) => c.def?.type === 'date').map((c) => c.col)].filter((i) => i >= 0);
+    return detectDateOrder(table.rows.flatMap((r) => cols.map((i) => r[i] ?? '')));
+  }, [table, mapping, custom]);
+  const [dateOrder, setDateOrder] = useState<DateOrder | null>(null);
+  const order = dateOrder ?? dates.order ?? localDateOrder();
+  const plan = useMemo(() => (mapping[matchKey] >= 0 ? planImport(project, table, mapping, matchKey, createMissing, { dateOrder: order, custom }) : null), [project, table, mapping, matchKey, createMissing, order, custom]);
   const setCol = (k: FieldKey, i: number) => setMapping((m) => ({ ...m, [k]: i }));
+  const setCustomCol = (label: string, i: number) => setCustom((cs) => cs.map((c) => (c.label === label ? { ...c, col: i } : c)));
 
   const apply = () => {
     if (!plan) return;
     const res = useDiagram.getState().applyImport(plan, stencilId, {
-      fileName, columns: mappingToNames(mapping, table.headers), matchKey, createMissing, lastApplied: Date.now(),
+      fileName, columns: mappingToNames(mapping, table.headers, custom), matchKey, createMissing, lastApplied: Date.now(),
     });
     notify(`Updated ${res.updated} device${res.updated === 1 ? '' : 's'}${res.created ? `, added ${res.created}` : ''}.${plan.skipped.length ? `\n${plan.skipped.length} row${plan.skipped.length === 1 ? '' : 's'} skipped.` : ''}\n\nUse Data → Refresh after you edit the sheet. Undo reverts this import.`);
     onClose();
@@ -37,7 +51,7 @@ export function DataImportDialog({ fileName, table, link, onClose }: { fileName:
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex h-[620px] max-h-full w-[980px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Import data" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex h-[620px] max-h-full w-[980px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Import data" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">{link ? 'Refresh data' : 'Import data'}</h2>
@@ -65,6 +79,40 @@ export function DataImportDialog({ fileName, table, link, onClose }: { fileName:
               </tbody>
             </table>
 
+            {custom.length > 0 && (
+              <>
+                <h3 className="mb-1 mt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Your fields</h3>
+                <table className="w-full">
+                  <tbody>
+                    {custom.map((c) => (
+                      <tr key={c.label}>
+                        <td className="py-0.5 pr-2 text-xs text-gray-600">{c.label}</td>
+                        <td className="py-0.5">
+                          <select className="w-full rounded border border-gray-300 px-1 py-0.5 text-xs" value={c.col} onChange={(e) => setCustomCol(c.label, Number(e.target.value))} aria-label={`Column for ${c.label}`}>
+                            <option value={-1}>— not imported —</option>
+                            {table.headers.map((h, i) => <option key={i} value={i}>{h}</option>)}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+
+            {(dates.ambiguous > 0 || dateOrder) && (
+              <>
+                <h3 className="mb-1 mt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Dates like 02/03/2026 are</h3>
+                <select className="w-full rounded border border-gray-300 px-1.5 py-1 text-sm" value={order} onChange={(e) => setDateOrder(e.target.value as DateOrder)} aria-label="Date order">
+                  <option value="dmy">Day / month / year (2 March)</option>
+                  <option value="mdy">Month / day / year (February 3)</option>
+                </select>
+                {!dates.order && !dateOrder && (
+                  <p className="mt-1 text-[10px] text-amber-700">{dates.ambiguous} date{dates.ambiguous === 1 ? '' : 's'} in this sheet could be read either way. Check that this is how the sheet writes them.</p>
+                )}
+              </>
+            )}
+
             <h3 className="mb-1 mt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Match rows to devices by</h3>
             <select className="w-full rounded border border-gray-300 px-1.5 py-1 text-sm" value={matchKey} onChange={(e) => setMatchKey(e.target.value as FieldKey)}>
               {MATCH_KEYS.map((k) => <option key={k} value={k} disabled={mapping[k] < 0}>{LABEL[k]}{mapping[k] < 0 ? ' (column not mapped)' : ''}</option>)}
@@ -90,11 +138,17 @@ export function DataImportDialog({ fileName, table, link, onClose }: { fileName:
               <p className="text-gray-500">Map a column for “{LABEL[matchKey]}” to match rows to devices.</p>
             ) : (
               <>
+                {missing.length > 0 && (
+                  <p className="mb-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                    This sheet no longer has {missing.map((x) => `“${x.column}” (${x.field})`).join(', ')}. Pick the column{missing.length === 1 ? '' : 's'} again on the left, or {missing.length === 1 ? 'it is' : 'they are'} not imported.
+                  </p>
+                )}
                 <div className="mb-2 flex flex-wrap gap-2 text-xs">
                   <span className="rounded bg-blue-50 px-2 py-1 text-blue-700"><b>{plan.updates.length}</b> to update</span>
                   {createMissing && <span className="rounded bg-green-50 px-2 py-1 text-green-700"><b>{plan.creates.length}</b> to add</span>}
                   <span className="rounded bg-gray-100 px-2 py-1 text-gray-600"><b>{plan.unchanged}</b> already up to date</span>
                   {plan.skipped.length > 0 && <span className="rounded bg-amber-50 px-2 py-1 text-amber-700"><b>{plan.skipped.length}</b> skipped</span>}
+                  {plan.unreadable.length > 0 && <span className="rounded bg-amber-50 px-2 py-1 text-amber-700"><b>{plan.unreadable.length}</b> cell{plan.unreadable.length === 1 ? '' : 's'} not understood</span>}
                 </div>
                 <div className="flex-1 overflow-y-auto rounded border border-gray-200">
                   <table className="w-full text-xs">
@@ -103,9 +157,9 @@ export function DataImportDialog({ fileName, table, link, onClose }: { fileName:
                     </thead>
                     <tbody>
                       {plan.updates.slice(0, 300).flatMap((u) => u.changes.map((c, i) => (
-                        <tr key={`${u.nodeId}-${c.field}`} className="border-t border-gray-100">
+                        <tr key={`${u.nodeId}-${c.field}-${c.label ?? ''}`} className="border-t border-gray-100">
                           <td className="px-2 py-0.5 font-medium">{i === 0 ? u.name : ''}</td>
-                          <td className="px-2 py-0.5 text-gray-500">{LABEL[c.field]}</td>
+                          <td className="px-2 py-0.5 text-gray-500">{c.label ?? LABEL[c.field]}</td>
                           <td className="px-2 py-0.5 text-gray-400 line-through">{c.from}</td>
                           <td className="px-2 py-0.5 text-blue-700">{c.to}</td>
                         </tr>
@@ -120,6 +174,12 @@ export function DataImportDialog({ fileName, table, link, onClose }: { fileName:
                         <tr key={`skip-${s.row}`} className="border-t border-gray-100 text-amber-700">
                           <td className="px-2 py-0.5">Row {s.row}</td>
                           <td className="px-2 py-0.5" colSpan={3}>Skipped: {s.reason}</td>
+                        </tr>
+                      ))}
+                      {plan.unreadable.slice(0, 200).map((u, i) => (
+                        <tr key={`bad-${u.row}-${i}`} className="border-t border-gray-100 text-amber-700">
+                          <td className="px-2 py-0.5">Row {u.row}</td>
+                          <td className="px-2 py-0.5" colSpan={3}>{u.field}: “{u.value}” can&apos;t be read, so it is left as it is</td>
                         </tr>
                       ))}
                     </tbody>

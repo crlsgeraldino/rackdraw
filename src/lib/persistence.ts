@@ -5,7 +5,8 @@
  *
  * The store used to write everything to IndexedDB after every change (each drag frame, each keystroke), turning the
  * whole state into JSON every time and ignoring failures. Now:
- *  - changes are coalesced: one write at most every SAVE_DELAY ms, and never two writes at once;
+ *  - changes are coalesced: one write SAVE_DELAY ms after the edits pause (at least every MAX_WAIT ms while they go
+ *    on), and never two writes at once; clients that didn't change aren't turned into JSON again;
  *  - a failed write (disk full, storage blocked…) is reported to the user and retried, never silently dropped;
  *  - pending changes are flushed when the window is hidden or closed (Electron asks for a flush before closing);
  *  - if the saved data can't be read, saving is blocked so the unreadable data is never overwritten by an empty
@@ -17,6 +18,8 @@ import type { PersistStorage, StorageValue } from 'zustand/middleware';
 import { create } from 'zustand';
 
 const SAVE_DELAY = 400;
+/** Longest a change waits while edits keep coming (typing): it is written at least this often. */
+const MAX_WAIT = 2000;
 
 /**
  * Where the workspace is stored: 'netcraft' (the app's original name), or a new key after "Start with an empty
@@ -53,9 +56,69 @@ export function describe(e: unknown) {
   return err?.message || String(e);
 }
 
+/** When the oldest change not yet written was made (for MAX_WAIT). */
+let firstPending = 0;
+
+/**
+ * A debounce with a maximum wait: each change pushes the write back to SAVE_DELAY ms after it, but never more than
+ * MAX_WAIT ms after the first change still waiting. (It used to write every SAVE_DELAY ms while typing went on, turning
+ * the whole workspace into JSON several times a second on big clients.)
+ */
 function schedule(delay = SAVE_DELAY) {
-  if (timer) return;
-  timer = setTimeout(() => { timer = null; void flushSave(); }, delay);
+  const now = Date.now();
+  if (timer) clearTimeout(timer);
+  else firstPending = now;
+  const wait = Math.max(0, Math.min(delay, firstPending + MAX_WAIT - now));
+  timer = setTimeout(() => { timer = null; void flushSave(); }, wait);
+}
+
+/*
+ * The JSON of each client (and of each of its pages and racks), remembered by object identity: the store never
+ * changes a client in place (every edit makes a new object), so an unchanged client is the same object and its JSON
+ * is reused. Only the edited client, and in it only the edited page, is turned into JSON again. The text written is
+ * exactly what JSON.stringify gives. The final save (window hidden or closing) starts from nothing, to be safe.
+ */
+let jsonCache = new WeakMap<object, string>();
+const TOKEN = `__rackdraw_json_${Math.random().toString(36).slice(2)}_`;
+const TOKEN_RE = new RegExp(`"${TOKEN}(\\d+)__"`, 'g');
+
+function cachedJson(v: object, parts: (holder: unknown) => boolean): string {
+  let json = jsonCache.get(v);
+  if (json === undefined) {
+    json = stringifyWith(v, parts);
+    jsonCache.set(v, json);
+  }
+  return json;
+}
+
+/** JSON.stringify, with the objects held by a holder that `parts` picks taken from (or added to) the cache. */
+function stringifyWith(value: unknown, parts: (holder: unknown) => boolean, inner: (holder: unknown) => boolean = () => false): string {
+  const pieces: string[] = [];
+  const text = JSON.stringify(value, function (this: unknown, _k: string, v: unknown) {
+    if (v && typeof v === 'object' && parts(this)) {
+      pieces.push(cachedJson(v, inner));
+      return `${TOKEN}${pieces.length - 1}__`;
+    }
+    return v;
+  });
+  if (!pieces.length || text === undefined) return text;
+  return text.replace(TOKEN_RE, (_m, i: string) => pieces[+i]);
+}
+
+/** The stored workspace as JSON (the same text as JSON.stringify(value)). */
+export function serializeWorkspace(value: unknown): string {
+  const projects = (value as { state?: { projects?: unknown } } | null)?.state?.projects;
+  if (!projects || typeof projects !== 'object') return JSON.stringify(value);
+  const isProjects = (h: unknown) => h === projects;
+  // Inside a client: the entries of its pages and racks lists.
+  const isPartList = (h: unknown) => Array.isArray(h) && partLists.has(h);
+  const partLists = new WeakSet<object>();
+  for (const p of Object.values(projects as Record<string, unknown>)) {
+    const q = p as { pages?: unknown; racks?: unknown } | null;
+    if (Array.isArray(q?.pages)) partLists.add(q.pages);
+    if (Array.isArray(q?.racks)) partLists.add(q.racks);
+  }
+  return stringifyWith(value, isProjects, isPartList);
 }
 
 /**
@@ -80,7 +143,7 @@ function writeOnce(): Promise<boolean> {
   let ok = true;
   const run = (async () => {
     try {
-      await idbSet(job.name, JSON.stringify(job.value));
+      await idbSet(job.name, serializeWorkspace(job.value));
       try { localStorage.removeItem(job.name); } catch { /* not needed */ }
       useSaveStatus.setState({ state: latest ? 'pending' : 'saved', error: undefined, lastSaved: Date.now() });
     } catch (e) {
@@ -101,6 +164,7 @@ export const addBeforeFinalSave = (f: () => void) => { beforeFinal.push(f); };
 /** Saves everything now, after letting `addBeforeFinalSave` hooks record their last changes. */
 export function finalSave(): Promise<boolean> {
   for (const f of beforeFinal) { try { f(); } catch { /* a hook must never stop the save */ } }
+  jsonCache = new WeakMap();
   return flushSave();
 }
 

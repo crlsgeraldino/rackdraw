@@ -88,6 +88,7 @@ const GOES_ON = /^(?:at|in|on|with|for|from|by|behind|under|near|inside|outside|
 const PLACE_LABEL = /^(?:alarm|door|gate|lock|safe|key ?box|garage|keypad|lockbox)$/i;
 // Not a secret but a word about it ("Password: required", "password is set", "PIN: none").
 const NOT_SECRET = /^(?:required|set|changed|unknown|blank|empty|none|n\/a|na|tbd|expired|rotated|managed|stored|saved|kept|reset|default|policy|same|enabled|disabled|on|off|see|ask|in|per)\b/i;
+const CODE_VERB = /\b(disarm|arm|combo|combination|unlock)\b([ \t]*[:=#]?[ \t]*)(?:\d[\d-]{2,}\d|\d{4,})(?:[ \t]*(?:then|and|or|,|\/)[ \t]*(?:\d[\d-]{2,}\d|\d{4,}))*\b/gi;
 export const scrubSecrets = (s: string): string => s
   .replace(URL_USERINFO, '$1$2:(removed)@')
   // "user admin / pass Hunter2": the second half is a label of its own (handled below), not the password.
@@ -115,7 +116,9 @@ export const scrubSecrets = (s: string): string => s
     if (!n) return `${label}${sep}${scrubSecrets(value)}`;
     // The rest of the clause may hold more ("Alarm: 4512 / gate #9911 / wifi pass: Summer2024").
     return `${label}${sep || ': '}(removed)${scrubSecrets(words.slice(n - 1).join(''))}`;
-  });
+  })
+  // A code given by what it does ("Disarm 1234 then 5678", "combo 12-34-56"), with the codes that follow it.
+  .replace(CODE_VERB, (m, verb: string, sep: string) => `${verb}${sep}(removed)`);
 /** Circuit ids, account and customer numbers, serials, service tags, licence keys and asset tags typed after their
  *  label ("Circuit ID: CKT-998877"). Not an interface ("Serial0/0/0") or a breaker ("circuit 20A"). */
 const LABELLED_ID = /\b(circuit(?:\s*id)?|ckt(?:\s*id)?|cid|account(?:\s*(?:no\.?|number|#))?|acct(?:\s*#)?|customer\s*(?:#|no\.?|number|id)|serial(?:\s*(?:no\.?|number|#))?|s\/?n|service\s*tag|asset(?:\s*tag)?|licen[cs]e(?:\s*key)?)(?![a-z])(\s*(?:[:#=-]\s*)?)((?=[\w./-]*\d)[A-Z0-9][\w./-]{2,})/gi;

@@ -283,13 +283,17 @@ Text/CSV and pick UTF-8, or accented letters show wrongly.
 /**
  * A CSV cell for IT Glue: quoted only when needed. A cell a spreadsheet would read as a formula gets a quote mark in
  * front ("=cmd", "+SUM(1)", "-2+3", "@x"); numbers and phone numbers keep their sign ("+1 (555) 010-0100", "-5"), and a
- * note that starts with a bullet ("- check the UPS") is text. The organization must match IT Glue's, so it only gets the
- * mark when it starts with "=" or "@" (a name like "+Plus Dental" is kept as typed).
+ * note that starts with a bullet ("- check the UPS") is text. A bullet or organization that could still run something
+ * (a function call "- HYPERLINK(…)", a DDE "|", "=", "!" or "@") gets the mark. The organization must match IT
+ * Glue's, so otherwise it only gets the mark when it starts with "=" or "@" (a name like "+Plus Dental" is kept).
  */
+const RUNS = /[(|=!@]/;
 const cell = (v: string, i: number) => {
   const number = /^[+-]?\d[\d\s().-]*$/.test(v) && !/\d\s*-\s*\d+\s*[*/+]/.test(v);
-  const bullet = /^-\s+[A-Za-z(]/.test(v) && !/[|=]/.test(v);
-  const formula = i === 0 ? /^[=@\t\r]/.test(v) : /^[=+\-@\t\r]/.test(v) && !number && !bullet;
+  const bullet = /^-\s+[A-Za-z]/.test(v) && !RUNS.test(v);
+  const formula = i === 0
+    ? /^[=@\t\r]/.test(v) || (/^[+-]/.test(v) && !number && RUNS.test(v))
+    : /^[=+\-@\t\r]/.test(v) && !number && !bullet;
   const s = formula ? `'${v}` : v;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };

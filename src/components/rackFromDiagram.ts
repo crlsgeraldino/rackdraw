@@ -7,6 +7,7 @@
  */
 import { mountableGear, unsizedGear } from '@/lib/autoRack';
 import { activePage } from '@/lib/project';
+import { backIds } from '@/lib/backView';
 import type { DeviceNode } from '@/lib/types';
 import { getStencil, useDiagram } from '@/store/useDiagramStore';
 import { askChoice } from './ChoiceHost';
@@ -17,7 +18,9 @@ export async function rackFromDiagram(): Promise<string> {
   const p = s.projects[s.currentId];
   const racks = p.racks ?? [];
   const inRack = new Set(racks.flatMap((r) => r.items.map((it) => it.nodeId)).filter(Boolean));
-  const free = activePage(p).nodes.filter((n): n is DeviceNode => n.type === 'device' && !inRack.has(n.id));
+  // A shape's back view placed as its own device is part of its front device (the store skips it too).
+  const backs = backIds(s.customStencils);
+  const free = activePage(p).nodes.filter((n): n is DeviceNode => n.type === 'device' && !inRack.has(n.id) && !backs.has(n.data.stencilId));
   const unsized = unsizedGear(free, getStencil);
   const names = (ds: DeviceNode[]) => ds.slice(0, 6).map((d) => `"${d.data.name}"`).join(', ') + (ds.length > 6 ? ` and ${ds.length - 6} more` : '');
   const skipped = unsized.length
@@ -40,6 +43,7 @@ export async function rackFromDiagram(): Promise<string> {
     if (!choice) return '';
     if (choice === 'add') into = target.id;
   }
-  useDiagram.getState().buildRackFromDiagram(undefined, into);
+  const n = useDiagram.getState().buildRackFromDiagram(undefined, into);
+  if (!n) return skipped || "Nothing was mounted: there wasn't room for this page's equipment, or it is already in a rack.";
   return skipped;
 }

@@ -2,15 +2,15 @@
 
 import { modalOpen } from '@/lib/modal';
 import { ask } from '@/components/MessageHost';
-import { rackInScenario } from '@/lib/scenario';
+import { deviceChange, rackInScenario } from '@/lib/scenario';
 import { fmtRuntime, rackPower, upsRating } from '@/lib/rackPower';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { activePage, allDevices } from '@/lib/project';
 import { openPortMap } from '@/lib/events';
 import { isShelfDevice, isSmallGear, rackable, rackKitFor, rackUnitsOf } from '@/lib/autoRack';
 import { shelfAt } from '@/lib/rackShelf';
-import { inletsOf, powerLoads, powerSources, sourceOf, validCords } from '@/lib/powerCords';
-import { ACCESSORIES, RACK_SIZES, RACK_TYPES, fits, findFreeU, freeSide, rackLabel, usedUnits } from '@/lib/rack';
+import { inletsOf, powerLoads, powerSources, sourceOf, staleCords, validCords } from '@/lib/powerCords';
+import { ACCESSORIES, RACK_SIZES, RACK_TYPES, equipmentUnits, fits, fitsInJob, findFreeU, freeSide, hasNoRear, nextRackName, rackLabel, usedUnits } from '@/lib/rack';
 import { groupLibraries } from '@/lib/libraries';
 import { patchRows, rackCables, rackPortStates } from '@/lib/rackPatching';
 import { isPassThrough, pathLength, pathText, tracePath } from '@/lib/trace';
@@ -90,7 +90,7 @@ function SideList({ rack }: { rack: Rack | undefined }) {
         {racks.map((r) => (
           <button key={r.id} onClick={() => selectRack(r.id)} className={`flex w-full items-center justify-between rounded px-2 py-1 text-left ${r.id === rack?.id ? 'bg-blue-50 font-medium text-blue-700' : 'hover:bg-gray-50'}`}>
             <span className="truncate">{r.name}</span>
-            <span className="text-[10px] text-gray-400">{usedUnits(r)}/{r.units}U</span>
+            <span className="text-[10px] text-gray-400">{equipmentUnits(r)}/{r.units}U</span>
           </button>
         ))}
       </div>
@@ -110,7 +110,7 @@ function SideList({ rack }: { rack: Rack | undefined }) {
         </form>
       ) : (
         <>
-          <button onClick={() => { setAdding(true); setName(`Rack ${String.fromCharCode(65 + racks.length)}`); }} className="mb-1 w-full rounded border border-dashed border-blue-400 bg-blue-50 px-2 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100">+ Add rack</button>
+          <button onClick={() => { setAdding(true); setName(nextRackName(racks)); }} className="mb-1 w-full rounded border border-dashed border-blue-400 bg-blue-50 px-2 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100">+ Add rack</button>
           <BuildFromDiagram className="mb-3 w-full rounded border border-emerald-300 bg-emerald-50 px-2 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100" />
         </>
       )}
@@ -226,6 +226,11 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
   // Small equipment goes on a shelf: the one under the pointer, or a new 1U shelf in a free unit.
   const shelfPayload = (p: Payload) => isShelfDevice(p.type === 'node' ? stencil(devices.get(p.nodeId)?.data.stencilId ?? '') : p.type === 'stencil' ? stencil(p.stencilId) : undefined);
   const shelfOk = (u: number) => !!shelfAt(rack, u) || fits(rack, u, 1, 'full');
+  // Room is checked on the rack as stored (what the drop will check), where a planned device may take a retired one's
+  // units: the scenario being viewed may hide equipment that is still there.
+  const changeOf = (id: string | undefined) => (id ? deviceChange(devices.get(id)) : undefined);
+  const roomFor = (u: number, height: number, depth: RackDepth, mine: string | undefined, ignoreId?: string, zeroU?: 'left' | 'right') =>
+    fitsInJob(stored, u, height, depth, changeOf(mine), (x) => changeOf(x.nodeId), ignoreId, zeroU);
 
   const onDragOver = (face: 'front' | 'rear') => (e: React.DragEvent) => {
     if (!payload || !e.dataTransfer.types.includes(DND)) return;
@@ -235,7 +240,7 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
     const zero = payload.type === 'accessory' ? ACCESSORIES[payload.index].zeroU : undefined;
     // Zero-U items go up the side channel, the whole height of the rack.
     if (zero) { const side = freeSide(rack, depthFor(face, payload), zero); setPreview({ face, p: { u: 1, height: rack.units, valid: !!side, zeroU: side ?? zero } }); return; }
-    setPreview({ face, p: { u, height: shelf ? 1 : payload.height, valid: shelf ? shelfOk(u) : fits(rack, u, payload.height, depthFor(face, payload)) } });
+    setPreview({ face, p: { u, height: shelf ? 1 : payload.height, valid: shelf ? shelfOk(u) : roomFor(u, payload.height, depthFor(face, payload), payload.type === 'node' ? payload.nodeId : undefined) } });
   };
   const onDrop = (face: 'front' | 'rear') => (e: React.DragEvent) => {
     e.preventDefault();
@@ -353,7 +358,7 @@ function Elevations({ rack: stored, hotCable }: { rack: Rack; hotCable: string |
       moved = true;
       target = u;
       setDragging(it);
-      setPreview({ face, p: { u, height: it.height, valid: it.shelf ? shelfOk(u) : fits(rack, u, it.height, it.depth, it.id, it.zeroU), zeroU: it.zeroU } });
+      setPreview({ face, p: { u, height: it.height, valid: it.shelf ? shelfOk(u) : roomFor(u, it.height, it.depth, it.nodeId, it.id, it.zeroU), zeroU: it.zeroU } });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -556,7 +561,7 @@ function ItemProps({ rack, item, onHot }: { rack: Rack; item: RackItem; onHot: (
       ) : item.kind === 'device' ? (
         <p className="mb-2 text-xs text-red-600">This device was removed from the diagram.</p>
       ) : (
-        <Field label="Label"><input className={inputCls} value={item.label ?? ''} onChange={(e) => updateRackItem(rack.id, item.id, { label: e.target.value })} /></Field>
+        <Field label="Label"><input className={inputCls} value={item.label ?? ''} onFocus={armSnapshot} onChange={(e) => updateRackItem(rack.id, item.id, { label: e.target.value })} /></Field>
       )}
 
       <div className="flex gap-2">
@@ -745,8 +750,9 @@ function RackPowerCords({ rack, watts, circuitW }: { rack: Rack; watts: (nodeId:
   const { plugInRack, snapshot, updateRack } = useDiagram.getState();
   const sources = powerSources(rack, devices, stencil);
   if (!sources.length) return <p className="mt-2 text-[11px] text-gray-500">Power cords: add a PDU (accessories) or a UPS to plug the equipment in.</p>;
-  const loads = powerLoads(rack, devices, stencil, watts, circuitW);
+  const loads = powerLoads(rack, devices, stencil, watts, circuitW, rack.feedVolts);
   const cords = validCords(rack, devices, stencil);
+  const stale = staleCords(rack, devices, stencil);
   return (
     <div className="mt-3">
       <div className="flex items-center text-[11px] uppercase tracking-wide text-gray-500">
@@ -765,6 +771,7 @@ function RackPowerCords({ rack, watts, circuitW }: { rack: Rack; watts: (nodeId:
               <dd title={s.assumed ? (s.kind === 'ups' ? 'UPS rating assumed: set it on the UPS' : 'PDU rating assumed (15 A at 120 V): set the rack circuit') : undefined}>
                 <span className="inline-block h-1.5 w-10 overflow-hidden rounded bg-gray-200 align-middle"><span className={`block h-full ${pct > 1 ? 'bg-red-500' : pct > 0.8 ? 'bg-amber-500' : 'bg-green-500'}`} style={{ width: `${Math.min(100, pct * 100)}%` }} /></span>
                 <span className="ml-1.5">{s.loadW} / {s.capacityW} W{s.assumed && <span className="text-gray-400"> *</span>}</span>
+                <span className="ml-1.5 text-gray-500" title={`Current at ${s.volts} V${rack.feedVolts ? '' : ' (set the rack circuit for its own voltage)'}; outlets with a cord in them`}>· {s.amps} A · {s.outletsUsed}/{s.outlets} outlets</span>
               </dd>
             </Fragment>
           );
@@ -772,6 +779,12 @@ function RackPowerCords({ rack, watts, circuitW }: { rack: Rack; watts: (nodeId:
       </dl>
       {loads.unplugged.length > 0 && <p className="mt-1 text-[11px] text-amber-700">⚠ Not plugged in: {loads.unplugged.join(', ')}</p>}
       {loads.warnings.map((w, i) => <p key={i} className="text-[11px] text-amber-700">⚠ {w}</p>)}
+      {stale.length > 0 && (
+        <p className="mt-1 text-[11px] text-amber-700">
+          ⚠ {stale.length} power cord{stale.length === 1 ? ' no longer fits' : 's no longer fit'} (a power supply or outlet was removed, or it would make a loop) and {stale.length === 1 ? 'is' : 'are'} ignored.{' '}
+          <button className="underline hover:text-amber-900" onClick={() => { snapshot(); updateRack(rack.id, { power: cords }); }}>Remove {stale.length === 1 ? 'it' : 'them'}</button>
+        </p>
+      )}
       <p className="mt-1 text-[10px] text-gray-400">Cords are drawn on the back of the rack. Select a device to choose the outlet of each power supply.</p>
     </div>
   );
@@ -780,13 +793,17 @@ function RackPowerCords({ rack, watts, circuitW }: { rack: Rack; watts: (nodeId:
 function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => void }) {
   const { updateRack, deleteRack, snapshot } = useDiagram.getState();
   const [err, setErr] = useState('');
-  const used = usedUnits(rack);
+  // Blanking panels fill gaps equipment can still go into: counted as free, as the Racks Overview does.
+  const used = equipmentUnits(rack);
+  const blanks = usedUnits(rack) - used;
+  const open = useMemo(() => ({ ...rack, items: rack.items.filter((it) => it.kind !== 'blank') }), [rack]);
+  const rearOnly = hasNoRear(rack) ? rack.items.filter((it) => it.depth === 'rear') : [];
   const project = useCurrentProject();
   const custom = useDiagram((s) => s.customStencils);
   const pw = useMemo(() => rackPower(project, rack, (id) => findStencil(id, custom)), [project, rack, custom]);
   const deviceCount = rack.items.filter((it) => it.kind === 'device').length;
   const largestFree = (() => {
-    for (let h = rack.units; h >= 1; h--) if (findFreeU(rack, h, 'full') !== null) return h;
+    for (let h = rack.units; h >= 1; h--) if (findFreeU(open, h, 'full') !== null) return h;
     return 0;
   })();
 
@@ -804,6 +821,7 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
         </select>
       </Field>
       {err && <p className="mb-2 text-xs text-red-600">{err}</p>}
+      {rearOnly.length > 0 && <p className="mb-2 text-xs text-amber-700">A {rack.type === 'wall' ? 'wall-mount' : 'relay rack'} has no rear rails: {rearOnly.length} item{rearOnly.length === 1 ? ' is' : 's are'} mounted at the back. Move {rearOnly.length === 1 ? 'it' : 'them'} to the front, or pick an enclosed or 4-post rack.</p>}
       <div className="grid grid-cols-2 gap-2">
         <Field label="Type">
           <select className={inputCls} value={rack.type ?? 'cabinet'} onChange={(e) => { snapshot(); updateRack(rack.id, { type: e.target.value === 'cabinet' ? undefined : (e.target.value as RackType) }); }}>
@@ -811,7 +829,7 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
           </select>
         </Field>
         <Field label="Depth (in)">
-          <input className={inputCls} type="number" min={4} max={60} placeholder={rack.type === '2-post' ? '—' : 'e.g. 36'} value={rack.depthIn ?? ''} onFocus={armSnapshot}
+          <input className={inputCls} type="number" min={4} max={60} disabled={hasNoRear(rack)} title={hasNoRear(rack) ? 'A relay rack or wall-mount has no depth: equipment hangs from the front rails' : undefined} placeholder={hasNoRear(rack) ? '—' : 'e.g. 36'} value={hasNoRear(rack) ? '' : rack.depthIn ?? ''} onFocus={armSnapshot}
             onChange={(e) => { const n = Number(e.target.value); updateRack(rack.id, { depthIn: e.target.value && Number.isFinite(n) && n > 0 ? n : undefined }); }} />
         </Field>
       </div>
@@ -825,7 +843,7 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
 
       <dl className="mt-3 grid grid-cols-2 gap-x-2 gap-y-1 rounded border border-gray-200 p-2 text-xs">
         <dt className="text-gray-500">Used</dt><dd>{used}U of {rack.units}U</dd>
-        <dt className="text-gray-500">Free</dt><dd>{rack.units - used}U (largest {largestFree}U)</dd>
+        <dt className="text-gray-500">Free</dt><dd>{rack.units - used}U (largest {largestFree}U){blanks > 0 && <span className="text-gray-400"> · {blanks}U behind blanking panels</span>}</dd>
         <dt className="text-gray-500">Devices</dt><dd>{deviceCount}</dd>
       </dl>
 
@@ -865,7 +883,8 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
         </Field>
       </div>
       <label className="mb-1 flex items-center gap-1.5 text-xs text-gray-700"><input type="checkbox" className="accent-blue-600" checked={!!rack.redundantFeeds} onChange={(e) => { snapshot(); updateRack(rack.id, { redundantFeeds: e.target.checked || undefined }); }} /> A + B feeds (each carries the whole rack)</label>
-      {pw.warnings.map((w, i) => <p key={i} className="text-[11px] text-amber-700">⚠ {w}</p>)}
+      {/* The cords' own warnings show with the cords, below. */}
+      {pw.warnings.filter((w) => !pw.cords?.warnings.includes(w)).map((w, i) => <p key={i} className="text-[11px] text-amber-700">⚠ {w}</p>)}
       <RackPowerCords rack={rack} watts={(id) => pw.items.find((x) => x.nodeId === id)?.w ?? 0} circuitW={pw.circuit?.continuousW} />
       <p className="mt-1 text-[10px] text-gray-400">
         Adds each device&apos;s Power (W) and Weight, or a typical figure for built-in equipment{pw.typicalCount ? ` (${pw.typicalCount} typical)` : ''}, plus the PoE switches deliver. Heat = W × 3.412.{pw.ups.some((u) => u.assumed) ? ' * UPS rating assumed: set it on the UPS.' : ''}

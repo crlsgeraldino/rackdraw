@@ -16,6 +16,11 @@ export interface Command {
   kind: CommandKind;
   disabled: boolean;
   checked?: boolean;
+  /**
+   * Commands that aren't a ribbon control in sight (Undo / Redo on the Quick Access Toolbar, every theme in the
+   * Themes drop-down): run directly.
+   */
+  run?: () => void;
 }
 
 export interface Control { el: HTMLElement; kind: CommandKind; label: string; title: string; disabled: boolean; checked?: boolean; group: string }

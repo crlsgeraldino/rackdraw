@@ -34,12 +34,15 @@ test('every background design draws on the page, follows the theme, and the PDF 
       await shot(page, name);
     }
 
-    // Wave, then a theme: the design takes the theme's colour.
+    // Wave, then a theme on every page: the design (a client-wide setting) takes the client theme's colour.
+    // A theme applied to one page only recolours that page's shapes.
     await page.getByRole('button', { name: 'Backgrounds', exact: true }).click();
     await page.getByRole('button', { name: 'Background: Wave' }).click();
     const fill = () => sheet.locator('svg polygon').first().getAttribute('fill');
     const blue = await fill();
-    await page.getByTitle('Forest: apply to this page').click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'All themes' }).click();
+    await page.getByRole('button', { name: 'Forest on every page' }).click();
     await expect.poll(fill).not.toBe(blue);
     await shot(page, 'Wave-forest');
     // A picked colour, then Theme again.

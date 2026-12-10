@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { ask } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { CHANGE_KINDS, changeKindLabel, changeLogCsv, changeTime, diffProjects, type ChangeEntry, type ChangeKind } from '@/lib/changeLog';
@@ -98,6 +99,7 @@ export function ChangeLogDialog({ onClose }: { onClose: () => void }) {
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -128,7 +130,7 @@ export function ChangeLogDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex h-[min(720px,92vh)] w-[min(900px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Change log" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex h-[min(720px,92vh)] w-[min(900px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Change log" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Change log — {project.name}</h2>
@@ -196,7 +198,7 @@ export function ChangeLogDialog({ onClose }: { onClose: () => void }) {
           <button
             type="button" disabled={!shown.length}
             className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40"
-            onClick={() => downloadBlob(`${safeName(project.name)} change log.csv`, new Blob(['﻿' + changeLogCsv(shown)], { type: 'text/csv;charset=utf-8' }))}
+            onClick={() => downloadBlob(`${safeName(project.name)} change log.csv`, new Blob(['\ufeff' + changeLogCsv(shown)], { type: 'text/csv;charset=utf-8' }))}
           >
             CSV{shown.length !== log.length ? ' (filtered)' : ''}
           </button>

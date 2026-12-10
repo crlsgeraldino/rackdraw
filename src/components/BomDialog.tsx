@@ -2,7 +2,7 @@
 
 import { notify } from '@/components/MessageHost';
 import { useMemo, useRef, useState } from 'react';
-import { billOfMaterials, ON_SITE_SECTION, onSiteQty, type BomRow, type OnSite } from '@/lib/bom';
+import { billOfMaterials, ON_SITE_SECTION, onSiteQty, onSiteRunsKey, type BomRow, type OnSite } from '@/lib/bom';
 import { writeDocx } from '@/lib/docx';
 import { downloadBlob, safeName } from '@/lib/export';
 import { setPref } from '@/lib/prefs';
@@ -12,12 +12,13 @@ import { writeXlsx } from '@/lib/xlsx';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { onSiteFromCurrent } from '@/lib/scenario';
 import { useEscape } from '@/lib/useEscape';
-import { csvOf } from '@/lib/csv';
+import { useDialogFocus } from '@/lib/useDialogFocus';
+import { csvOf, tsvOf } from '@/lib/csv';
 
 const CAP_HEADER = ['Device', 'Model', 'Ports', 'Used', 'Free', 'PoE ports', 'PoE W', 'PoE budget W', 'Check'];
 type Tab = 'bom' | 'quote' | 'capacity';
 
-/** A price cell: edits locally, saves to the price book on Enter / leaving the cell. */
+/** A price cell: edits locally, saves to the price book on Enter / leaving the cell; Escape undoes the typing (a second one closes the dialog). */
 function PriceInput({ value, onSave, label }: { value?: number; onSave: (v?: number) => void; label: string }) {
   const [text, setText] = useState<string | null>(null);
   const commit = () => {
@@ -34,7 +35,7 @@ function PriceInput({ value, onSave, label }: { value?: number; onSave: (v?: num
       value={text ?? (value === undefined ? '' : String(value))}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.preventDefault(); setText(null); } }}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape' && text !== null) { e.preventDefault(); setText(null); } }}
     />
   );
 }
@@ -42,6 +43,7 @@ function PriceInput({ value, onSave, label }: { value?: number; onSave: (v?: num
 /** Data → Bill of Materials: what to order, what it costs (price book, labor, markup, tax), and port capacity. */
 export function BomDialog({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const project = useCurrentProject();
   const updateProject = useDiagram((s) => s.updateProject);
   const { prices, book, savePrice } = usePriceBook();
@@ -61,6 +63,8 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
     const next: OnSite = { ...qs.onSite };
     for (const r of rows) {
       const v = have(r);
+      // A count typed by hand no longer says which cable runs are installed (Quote what's planned recorded that).
+      delete next[onSiteRunsKey(r.key)];
       if (v === 'all' || v >= r.qty) next[r.key] = 'all';
       else if (v > 0) next[r.key] = v;
       else delete next[r.key];
@@ -76,11 +80,11 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
   const toExcel = () => downloadBlob(`${file}.xlsx`, new Blob([writeXlsx(tab === 'capacity' ? 'Port capacity' : 'Quote', header, rows) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const toCsv = () => {
     const csv = csvOf([header, ...rows]);
-    downloadBlob(`${file}.csv`, new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    downloadBlob(`${file}.csv`, new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
   };
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText([header, ...rows].map((r) => r.map((c) => String(c ?? '').replace(/[\t\n]+/g, ' ')).join('\t')).join('\n'));
+      await navigator.clipboard.writeText(tsvOf([header, ...rows]));
     } catch {
       notify('Copying was blocked by the system. Click inside RackDraw and press Copy again, or use CSV / Excel.');
       return;
@@ -152,7 +156,7 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[92vh] w-[min(1060px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Bill of materials">
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1060px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Bill of materials">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Bill of materials &amp; quote</h2>
           <span className="ml-3 text-xs text-gray-500">Counted from every page and rack of {project.name}. Prices are kept in your price book and used for every client.</span>
@@ -210,7 +214,8 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
                               <td className="w-10 py-1 pr-3 text-xs text-gray-500">{r.unit}</td>
                               <td className={`py-1 pr-3 ${order ? 'text-gray-800' : 'text-gray-400'}`}>{r.item}</td>
                               <td className="py-1 pr-3 text-xs text-gray-500">
-                                {r.detail}
+                                {/* A bulk cable line partly on site describes what is supplied (its runs and feet), as the quote does. */}
+                                {(have > 0 && r.runs !== undefined && q.lines.find((l) => l.key === r.key)?.detail) || r.detail}
                                 {have > 0 && r.qty > 1 && (
                                   <span className="ml-1 whitespace-nowrap">
                                     {r.detail ? '· ' : ''}client has{' '}

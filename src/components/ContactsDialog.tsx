@@ -6,11 +6,13 @@
  * the codes themselves.
  */
 import { useState } from 'react';
-import { accessLines, ACCESS_FIELDS, CONTACT_HEADER, contactTable, newContact, type Contact, type SiteAccess } from '@/lib/clientInfo';
+import { ACCESS_FIELDS, CONTACT_HEADER, newContact, type Contact, type SiteAccess } from '@/lib/clientInfo';
 import { csvOf } from '@/lib/csv';
-import { downloadBlob, safeName } from '@/lib/export';
+import { downloadBlob, reportAccessLines, reportContacts, safeName } from '@/lib/export';
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
+import { ask } from './MessageHost';
 
 const box = 'w-full rounded border border-gray-300 px-1.5 py-1 text-sm outline-none focus:border-blue-500';
 
@@ -30,22 +32,30 @@ export function ContactsDialog({ onClose }: { onClose: () => void }) {
   const project = useCurrentProject();
   const updateProject = useDiagram((s) => s.updateProject);
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const contacts = project.contacts ?? [];
   const access = project.access ?? {};
-  const saveContacts = (list: Contact[]) => updateProject({ contacts: list.length ? list : undefined });
+  // One undo step per saved change (a box left, a contact added or deleted).
+  const saveContacts = (list: Contact[]) => { useDiagram.getState().snapshot(); updateProject({ contacts: list.length ? list : undefined }); };
+  const removeContact = async (c: Contact) => {
+    if ((c.name.trim() || c.phone || c.email) && !(await ask(`Delete the contact "${c.name.trim() || c.phone || c.email}"? You can undo this with Ctrl+Z.`))) return;
+    saveContacts(contacts.filter((x) => x.id !== c.id));
+  };
   const setContact = (id: string, patch: Partial<Contact>) => saveContacts(contacts.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   const setAccess = (key: keyof SiteAccess, v: string) => {
     const next: SiteAccess = { ...access, [key]: v.trim() ? v : undefined };
+    useDiagram.getState().snapshot();
     updateProject({ access: Object.values(next).some(Boolean) ? next : undefined });
   };
   const csv = () => {
-    const rows = [CONTACT_HEADER, ...contactTable(contacts), [], ['Site access', ''], ...accessLines(access)];
+    // Alarm and lockbox codes are taken out (lib/redact.ts), as in the reports: the file may be shared.
+    const rows = [CONTACT_HEADER, ...reportContacts(project), [], ['Site access', ''], ...reportAccessLines(project)];
     downloadBlob(`${safeName(project.name)}-contacts.csv`, new Blob(['\ufeff' + csvOf(rows)], { type: 'text/csv;charset=utf-8' }));
   };
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[92vh] w-[min(1000px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Contacts and site access">
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1000px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Contacts and site access">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Contacts &amp; site access</h2>
           <span className="ml-3 text-xs text-gray-500">Printed in the PDF and Word reports.</span>
@@ -70,7 +80,7 @@ export function ContactsDialog({ onClose }: { onClose: () => void }) {
                     <td className="pb-1 pr-1"><Draft label="Email" type="email" value={c.email} placeholder="jane@acme.com" onSave={(v) => setContact(c.id, { email: v || undefined })} /></td>
                     <td className="pb-1 pr-1 pt-1.5 text-center"><input type="checkbox" aria-label="Call after hours" checked={!!c.afterHours} onChange={(e) => setContact(c.id, { afterHours: e.target.checked || undefined })} /></td>
                     <td className="pb-1 pr-1"><Draft label="Notes" value={c.notes} placeholder="Approves purchases over $500" onSave={(v) => setContact(c.id, { notes: v || undefined })} /></td>
-                    <td className="pb-1 pt-1"><button className="rounded px-1 text-gray-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${c.name || 'contact'}`} onClick={() => saveContacts(contacts.filter((x) => x.id !== c.id))}>✕</button></td>
+                    <td className="pb-1 pt-1"><button className="rounded px-1 text-gray-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${c.name || 'contact'}`} onClick={() => void removeContact(c)}>✕</button></td>
                   </tr>
                 ))}
               </tbody>

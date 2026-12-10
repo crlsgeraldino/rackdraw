@@ -51,7 +51,9 @@ describe('network scan import', () => {
     const angry = 'IP,Ping,Hostname,Ports,MAC Address,MAC Vendor\n10.0.0.9,2 ms,printer1,9100,[n/a],[n/a]\n10.0.0.10,[n/a],[n/s],[n/s],[n/a],[n/a]';
     const g = parseScan(angry);
     assert.deepEqual(g.hosts[0].ports, [9100]);
-    assert.equal(g.hosts[1].name, undefined);
+    // The second address didn't answer (Ping [n/a], nothing else known): "Export all" lists it, the import leaves it out.
+    assert.equal(g.hosts.length, 1);
+    assert.equal(g.skipped, 1);
     const bare = '192.168.5.10\tlaptop-7\n192.168.5.11\tcam-lobby\nnot an ip\tx';
     const b = parseScan(bare);
     assert.deepEqual(b.hosts.map((h) => h.ip), ['192.168.5.10', '192.168.5.11']);

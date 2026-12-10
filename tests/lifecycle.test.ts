@@ -39,7 +39,7 @@ describe('lifecycle dates', () => {
       dev('isp', 'internet', { circuit: { carrier: 'ISP', contractEnd: '2026-12-15' } }),
     ]);
     const rules = lifecycleProblems(p, today).map((x) => `${x.deviceId}:${x.rule}:${x.severity}`).sort();
-    assert.deepEqual(rules, ['isp:Circuit contract:info', 'old:End of life:warning', 'old:Out of warranty:warning', 'soon:Warranty ending:info']);
+    assert.deepEqual(rules, ['isp:Circuit contract:warning', 'old:End of life:warning', 'old:Out of warranty:warning', 'soon:Warranty ending:warning']);
   });
 });
 

@@ -1,9 +1,10 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
-import { circuitRows, LIFE_STATES, lifecycleRows, SOON_DAYS, whenText, type LifeState } from '@/lib/lifecycle';
+import { circuitRows, LIFE_STATES, lifecycleRows, SOON_DAYS, unreadableDates, whenText, type LifeState } from '@/lib/lifecycle';
 import { FORECAST_HEADER, forecastRows, replacementForecast, type Forecast } from '@/lib/forecast';
 import { money, parsePrice, QUOTE_DEFAULTS } from '@/lib/quote';
 import { writeXlsx } from '@/lib/xlsx';
@@ -28,25 +29,33 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
   const renewals = useMemo(() => renewalRows(project), [project]);
   const { prices, savePrice } = usePriceBook();
   const forecast = useMemo(() => replacementForecast(project, getStencil, prices), [project, prices]);
-  const [filter, setFilter] = useState<Filter>(() => (rows.some((r) => r.state === 'expired' || r.state === 'soon') ? 'attention' : 'all'));
+  // A typed date that can't be read needs attention too (it would otherwise drop out of both filters).
+  const attention = (r: (typeof rows)[number]) => r.state === 'expired' || r.state === 'soon' || unreadableDates(r).length > 0;
+  const [filter, setFilter] = useState<Filter>(() => (rows.some(attention) ? 'attention' : 'all'));
   const currency = project.quote?.currency ?? QUOTE_DEFAULTS.currency;
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const rank: Record<LifeState, number> = { expired: 0, soon: 1, ok: 2, unknown: 3 };
+  const byUrgency = (a: (typeof rows)[number], b: (typeof rows)[number]) => rank[a.state] - rank[b.state] || (a.warrantyDays ?? 1e9) - (b.warrantyDays ?? 1e9) || a.device.localeCompare(b.device);
   const shown = rows
-    .filter((r) => (filter === 'attention' ? r.state === 'expired' || r.state === 'soon' : filter === 'nodate' ? !r.warrantyEnd && !r.endOfLife : true))
-    .sort((a, b) => rank[a.state] - rank[b.state] || (a.warrantyDays ?? 1e9) - (b.warrantyDays ?? 1e9) || a.device.localeCompare(b.device));
+    .filter((r) => (filter === 'attention' ? attention(r) : filter === 'nodate' ? !r.warrantyEnd && !r.endOfLife : true))
+    .sort(byUrgency);
   const count = (s: LifeState) => rows.filter((r) => r.state === s).length;
   const monthly = circuits.reduce((t, c) => t + (c.monthlyCost ?? 0), 0);
 
-  const devRows = shown.map((r) => [r.device, r.model, r.serial, r.purchase, r.warrantyEnd, whenText(r.warrantyDays), r.endOfLife, whenText(r.eolDays), LIFE_STATES.find((x) => x.value === r.state)!.label]);
+  // CSV / Excel hold every device, whatever the filter shows (a file of 2 out of 39 devices looked like the whole list).
+  const devRows = [...rows].sort(byUrgency).map((r) => {
+    const bad = unreadableDates(r);
+    return [r.device, r.model, r.serial, r.purchase, r.warrantyEnd, bad.includes('warranty') ? "can't read this date" : whenText(r.warrantyDays), r.endOfLife, bad.includes('end of life') ? "can't read this date" : whenText(r.eolDays), LIFE_STATES.find((x) => x.value === r.state)!.label];
+  });
   const cirRows = circuits.map((c) => [c.device, c.carrier ?? '', c.circuitId ?? '', c.kind ?? '', c.bandwidth ?? '', c.staticIps ?? '', c.supportPhone ?? '', c.accountNumber ?? '', c.contractEnd ?? '', c.monthlyCost ?? '']);
   const [header, data] = tab === 'devices' ? [DEV_HEADER, devRows] : tab === 'circuits' ? [CIR_HEADER, cirRows] : tab === 'renewals' ? [RENEWAL_HEADER, renewalTable(renewals)] : [FORECAST_HEADER, forecastRows(forecast)];
   const file = `${safeName(project.name)}-${tab === 'devices' ? 'lifecycle' : tab === 'circuits' ? 'circuits' : tab === 'renewals' ? 'renewals' : 'replacement-forecast'}`;
   const toExcel = () => downloadBlob(`${file}.xlsx`, new Blob([writeXlsx(tab === 'devices' ? 'Lifecycle' : tab === 'circuits' ? 'Circuits' : tab === 'renewals' ? 'Renewals' : 'Replacement forecast', header, data) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const toCsv = () => downloadBlob(`${file}.csv`, new Blob(['﻿' + csvOf([header, ...data])], { type: 'text/csv;charset=utf-8' }));
+  const toCsv = () => downloadBlob(`${file}.csv`, new Blob(['\ufeff' + csvOf([header, ...data])], { type: 'text/csv;charset=utf-8' }));
   const goTo = (deviceId: string) => {
     const pg = project.pages.find((x) => x.nodes.some((n) => n.id === deviceId));
     if (!pg) return;
@@ -62,7 +71,7 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[92vh] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Lifecycle, circuits and renewals">
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Lifecycle, circuits and renewals">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Lifecycle, circuits &amp; renewals</h2>
           <span className="ml-3 text-xs text-gray-500">Set the dates and circuit details in Shape Data. &quot;Soon&quot; means within {SOON_DAYS} days.</span>
@@ -73,8 +82,8 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
             <button key={t} role="tab" aria-selected={tab === t} className={`rounded px-3 py-1 text-sm ${tab === t ? 'bg-blue-50 font-medium text-blue-800' : 'text-gray-600 hover:bg-gray-50'}`} onClick={() => setTab(t)}>{label}</button>
           ))}
           <div className="ml-auto flex gap-1.5">
-            <button className={btn} onClick={toCsv}>CSV</button>
-            <button className="rounded-md bg-blue-600 px-2.5 py-1 text-sm font-medium text-white hover:bg-blue-700" onClick={toExcel}>Excel</button>
+            <button className={btn} onClick={toCsv} title={tab === 'devices' ? 'Every device, whatever the filter shows' : undefined}>CSV</button>
+            <button className="rounded-md bg-blue-600 px-2.5 py-1 text-sm font-medium text-white hover:bg-blue-700" onClick={toExcel} title={tab === 'devices' ? 'Every device, whatever the filter shows' : undefined}>Excel</button>
           </div>
         </div>
 
@@ -93,14 +102,16 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
                   <tbody>
                     {shown.map((r) => {
                       const st = LIFE_STATES.find((x) => x.value === r.state)!;
+                      const bad = unreadableDates(r);
+                      const unreadable = <span className="ml-1.5 font-sans font-medium text-red-700" title="This date can't be read. Type it as YYYY-MM-DD (e.g. 2026-12-31) in Shape Data or the Device Table.">(can&apos;t read this date)</span>;
                       return (
                         <tr key={r.deviceId} className="border-b border-gray-100">
                           <td className="py-1 pr-3"><span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: st.color }} title={st.label} /><span className="font-medium text-gray-800">{r.device}</span></td>
                           <td className="py-1 pr-3 text-xs text-gray-600">{r.model}</td>
                           <td className="py-1 pr-3 font-mono text-xs text-gray-600">{r.serial}</td>
                           <td className="py-1 pr-3 font-mono text-xs">{r.purchase}</td>
-                          <td className="py-1 pr-3 font-mono text-xs">{r.warrantyEnd}{r.warrantyDays !== undefined && <span className="ml-1.5 font-sans text-gray-500">({whenText(r.warrantyDays)})</span>}</td>
-                          <td className="py-1 pr-3 font-mono text-xs">{r.endOfLife}{r.eolDays !== undefined && <span className="ml-1.5 font-sans text-gray-500">({whenText(r.eolDays)})</span>}</td>
+                          <td className="py-1 pr-3 font-mono text-xs">{r.warrantyEnd}{r.warrantyDays !== undefined && <span className="ml-1.5 font-sans text-gray-500">({whenText(r.warrantyDays)})</span>}{bad.includes('warranty') && unreadable}</td>
+                          <td className="py-1 pr-3 font-mono text-xs">{r.endOfLife}{r.eolDays !== undefined && <span className="ml-1.5 font-sans text-gray-500">({whenText(r.eolDays)})</span>}{bad.includes('end of life') && unreadable}</td>
                           <td className="py-1 text-right"><button className="rounded px-1.5 text-xs text-blue-700 hover:bg-blue-50" onClick={() => goTo(r.deviceId)}>Show</button></td>
                         </tr>
                       );
@@ -108,7 +119,7 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
                   </tbody>
                 </table>
               ) : (
-                <p className="text-sm text-gray-500">{filter === 'attention' ? `Nothing expires within ${SOON_DAYS} days.` : filter === 'nodate' ? 'Every device has a warranty or end-of-life date.' : 'No devices yet.'}</p>
+                <p className="text-sm text-gray-500">{filter === 'attention' ? `Nothing expires within ${SOON_DAYS} days, and every date can be read.` : filter === 'nodate' ? 'Every device has a warranty or end-of-life date.' : 'No devices yet.'}</p>
               )}
             </>
           )}

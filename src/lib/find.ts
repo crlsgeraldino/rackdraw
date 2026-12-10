@@ -82,12 +82,17 @@ function edgeFields(e: CableEdge, byId: Map<string, AppNode>) {
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-export const matcher = (term: string, matchCase: boolean) => new RegExp(escape(term), matchCase ? 'g' : 'gi');
+/**
+ * The search as a pattern. Whole word: the term is not part of a longer word, number or address ("10.0.0.1" does not
+ * match inside "10.0.0.15" or "110.0.0.1"), so renumbering can't corrupt other values.
+ */
+export const matcher = (term: string, matchCase: boolean, wholeWord = false) =>
+  new RegExp(wholeWord ? `(?<![\\w.:-])${escape(term)}(?![\\w:-]|\\.\\w)` : escape(term), matchCase ? 'g' : 'gi');
 
 /** Finds `term` in every text field of every page (devices, ports, zones, notes, shapes, cables). */
-export function findInProject(p: Project, term: string, matchCase: boolean): FindHit[] {
+export function findInProject(p: Project, term: string, matchCase: boolean, wholeWord = false): FindHit[] {
   if (!term) return [];
-  const re = matcher(term, matchCase);
+  const re = matcher(term, matchCase, wholeWord);
   const hits: FindHit[] = [];
   const test = (v: string) => {
     re.lastIndex = 0;
@@ -117,8 +122,8 @@ function setPath(data: Record<string, unknown>, path: string[], value: string): 
 }
 
 /** Applies replacements to the given hits (all hits from `findInProject`, or just one). Returns new pages. */
-export function replaceHits(pages: Page[], hits: FindHit[], term: string, replacement: string, matchCase: boolean): Page[] {
-  const re = matcher(term, matchCase);
+export function replaceHits(pages: Page[], hits: FindHit[], term: string, replacement: string, matchCase: boolean, wholeWord = false): Page[] {
+  const re = matcher(term, matchCase, wholeWord);
   const byItem = new Map<string, FindHit[]>();
   for (const h of hits) byItem.set(`${h.pageId}|${h.kind}|${h.id}`, [...(byItem.get(`${h.pageId}|${h.kind}|${h.id}`) ?? []), h]);
   const apply = (pageId: string, kind: 'node' | 'edge', id: string, data: Record<string, unknown>) => {

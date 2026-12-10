@@ -5,9 +5,9 @@ import { applyScanRows, type ScanRow } from '@/lib/scanImport';
 import type { WallMaterial } from '@/lib/wifi';
 import { addEdge, type Connection, type EdgeChangeset, type NodeChangeset } from '@xyflow/react';
 import { isPassThrough } from '@/lib/trace';
-import { isShelfDevice, mountInto, planRacks, rackUnitsOf } from '@/lib/autoRack';
+import { isShelfDevice, isSmallGear, mountInto, planRacks, rackUnitsOf } from '@/lib/autoRack';
 import { placeOnShelf, shelfWidth } from '@/lib/rackShelf';
-import { plugInAll } from '@/lib/powerCords';
+import { plugInAll, poweredInLoop, validCords } from '@/lib/powerCords';
 import { backIds, backOf, backPortId, deviceName, withBack } from '@/lib/backView';
 import { labelledCables } from '@/lib/labels';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
@@ -16,21 +16,23 @@ import { persist } from 'zustand/middleware';
 import { describe, rackdrawStorage, reportLoadError, useSaveStatus, WORKSPACE_KEY } from '@/lib/persistence';
 import { sanitizeProject, sanitizeStencil, sanitizeStencils } from '@/lib/sanitize';
 import type { BackupFile } from '@/lib/backup';
-import type { ImportPlan } from '@/lib/dataImport';
+import { applyImportChanges, stencilForType, type ImportPlan } from '@/lib/dataImport';
 import { pack, unpack, usedPool } from '@/lib/blobPool';
 import { DEFAULT_DISPLAY } from '@/lib/display';
 import { DEFAULT_LIBRARY, libraryOf, resolveLibrary, sameLibrary } from '@/lib/libraries';
 import { STENCIL_MAP, STENCILS } from '@/lib/stencils';
-import { activePage, allDevices, migrateProject, newPage } from '@/lib/project';
-import { findFreeU, fits, isFullSpan, MIN_ZERO_U, resizeRack } from '@/lib/rack';
+import { activePage, allDevices, deviceNames, migrateProject, newPage, uniqueName } from '@/lib/project';
+import { deviceChange } from '@/lib/scenario';
+import { findFreeU, fits, fitsInJob, isFullSpan, MIN_ZERO_U, nextRackName, resizeRack } from '@/lib/rack';
 import { alignPositions, distributePositions, isLocked, movable, orderZ, type AlignMode, type DistributeAxis } from '@/lib/arrange';
 import { replaceHits, type FindHit } from '@/lib/find';
 import { themeById } from '@/lib/themes';
 import { projectFromTemplate, templateFromProject, type Template } from '@/lib/templates';
 import { guideZoom, snapToGuides, SNAP_PX, useGuides } from '@/lib/guides';
-import { getPref } from '@/lib/prefs';
+import { getPref, setPref } from '@/lib/prefs';
 import { PAGE_LINK } from '@/lib/links';
-import { isWall, snapIntoWall, wallsAround } from '@/lib/floorplan';
+import { isWall, itemsInWall, snapIntoWall, wallsAround } from '@/lib/floorplan';
+import { turnedView } from '@/lib/cameraView';
 import { intersectAll, subtractAll, unionAll, type Ring } from '@/lib/polybool';
 import { normDeg, turnedBox } from '@/lib/rotation';
 import { mapPorts } from '@/lib/changeShape';
@@ -43,8 +45,28 @@ interface Snapshot {
   activePageId: string;
   /** The client's layers (deleting a layer is undone with its items' layer ids). */
   layers?: Layer[];
-  /** The client's theme and page look, for steps that change them (applying a theme). */
-  look?: { theme?: string; display?: DisplaySettings };
+  /** Everything else about the client that the user edits (theme, page look, title block, compliance, renewals,
+   *  contacts, site access, field definitions, VLAN plan, quote settings...): undo covers the whole client. */
+  client?: Partial<Project>;
+}
+
+/** Project fields undo never puts back: identity, timestamps, the change log (a record, not content), and the parts
+ *  a snapshot keeps on its own (pages, racks, layers, the open page). */
+const NOT_UNDONE = new Set(['id', 'createdAt', 'updatedAt', 'changeLog', 'pages', 'racks', 'activePageId', 'layers', 'nodes', 'edges']);
+/** The client fields a snapshot keeps (by reference: the store never mutates them). */
+function clientOf(p: Project): Partial<Project> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(p)) if (!NOT_UNDONE.has(k)) out[k] = v;
+  return out as Partial<Project>;
+}
+/** Whether a project's client fields are still the ones a snapshot kept. */
+function sameClient(p: Project, c: Partial<Project> | undefined) {
+  if (!c) return true;
+  const now = clientOf(p) as Record<string, unknown>;
+  const was = c as Record<string, unknown>;
+  const keys = new Set([...Object.keys(now), ...Object.keys(was)]);
+  for (const k of keys) if (now[k] !== was[k]) return false;
+  return true;
 }
 
 /** What a change may touch: the active page's nodes/edges, or project-level pages/racks. */
@@ -179,7 +201,7 @@ interface DiagramState {
 
   // clipboard and Arrange (active page selection)
   /** Copies the selected items (and cables between them); returns what was copied, or null if nothing was selected. */
-  copySelected: () => Clipboard | null;
+  copySelected: (onlyMovable?: boolean) => Clipboard | null;
   /** Copies, then deletes the selection (locked items are copied but stay). */
   cutSelected: () => Clipboard | null;
   /** Pastes items onto the active page, offset a little each time; `clip` defaults to the last copy. Returns how many. */
@@ -260,7 +282,9 @@ interface DiagramState {
   /** Changes devices and cables on any pages of the client in one undo step (Device Table edits and pastes). */
   editItems: (edits: ItemEdit[]) => void;
   /** Replaces `term` in the given Find hits (undoable). Returns how many fields changed. */
-  replaceInHits: (hits: FindHit[], term: string, replacement: string, matchCase: boolean) => number;
+  /** Replaces in the hits the user may change (not locked items, text-locked shapes or locked/hidden layers); returns
+   *  how many fields changed and how many were left alone. */
+  replaceInHits: (hits: FindHit[], term: string, replacement: string, matchCase: boolean, wholeWord?: boolean) => { replaced: number; skipped: number };
   updateTitleBlock: (patch: Partial<TitleBlock>) => void;
   /** Adds change-log entries to a client (not an undo step). */
   appendChangeLog: (projectId: string, entries: ChangeEntry[]) => void;
@@ -274,7 +298,7 @@ interface DiagramState {
   updateProject: (patch: Partial<Pick<Project, 'name' | 'site' | 'address' | 'contact' | 'notes' | 'quote' | 'vlans' | 'compliance' | 'renewals' | 'contacts' | 'access'>>) => void;
   deleteProject: (id: string) => void;
   /** File → Restore from backup: adds the backup's clients (same id → a copy), stencils, templates and versions. */
-  restoreBackup: (b: BackupFile) => { clients: number; copies: number; stencils: number; templates: number };
+  restoreBackup: (b: BackupFile) => { clients: number; copies: number; stencils: number; templates: number; ids: Map<string, string>; skipped: string[] };
   importProject: (p: Project, stencils?: StencilDef[]) => void;
 
   /**
@@ -441,6 +465,36 @@ function unghost(pages: Page[], racks: Rack[]): Page[] {
   });
 }
 
+/**
+ * Mounted devices that changed shape (Change Shape, or a new stencil picked in Edit shape) take the new shape's rack
+ * height: where they are if it fits there, else in the highest free units; a shape that isn't rack equipment any more
+ * (a laptop) comes out of the rack. Devices on a shelf stay on it.
+ */
+function refitRacks(racks: Rack[] | undefined, stencilOf: Map<string, StencilDef | undefined>): Rack[] | undefined {
+  if (!racks?.length || !stencilOf.size) return racks;
+  let changed = false;
+  const out = racks.map((r) => {
+    let rack = r;
+    for (const it of r.items) {
+      if (!it.nodeId || !stencilOf.has(it.nodeId) || it.shelf || it.kind !== 'device') continue;
+      const st = stencilOf.get(it.nodeId);
+      const units = rackUnitsOf(st);
+      if (units === it.height || (!units && isSmallGear(st))) continue;
+      changed = true;
+      const others = { ...rack, items: rack.items.filter((x) => x.id !== it.id) };
+      const at = units ? (fits(others, it.u, units, it.depth) ? it.u : findFreeU(others, units, it.depth)) : null;
+      if (at === null) {
+        const ids = new Set(others.items.map((x) => x.id));
+        rack = { ...others, ...(rack.power ? { power: rack.power.filter((c) => ids.has(c.from) && ids.has(c.to)) } : {}) };
+      } else {
+        rack = { ...rack, items: rack.items.map((x) => (x.id === it.id ? { ...x, u: at, height: units } : x)) };
+      }
+    }
+    return rack;
+  });
+  return changed ? out : racks;
+}
+
 function blankProject(name: string): Project {
   const now = Date.now();
   const page = newPage('Network');
@@ -474,7 +528,9 @@ const lookOf = (d: Record<string, unknown>): TextLook => Object.fromEntries(LOOK
 let lastDuplicate: Map<string, { x: number; y: number }> | null = null;
 
 /** Last copy, and how many times it has been pasted (each paste lands a little further down-right). */
-let clipboard: { clip: Clipboard; pasted: number } | null = null;
+let clipboard: { clip: Clipboard; pasted: number; key?: string } | null = null;
+/** A clipboard's contents as text, to tell the same copy pasted again (from the system clipboard) from a new one. */
+const clipKey = (c: Clipboard) => { try { return JSON.stringify([c.nodes, c.edges]); } catch { return ''; } };
 
 /** Data fields shared by all node kinds (group, lock, link). */
 const extras = (n: AppNode) => n.data as { group?: string; locked?: boolean; link?: string };
@@ -489,6 +545,8 @@ const HISTORY_LIMIT = 100;
  * for every field merely clicked into, and wiped Redo; it is pushed only once the client really changes.
  */
 let pendingStep: { id: string; snap: Snapshot } | null = null;
+/** The last undo step taken (see `step` in the store): what kind of edit, when, and the history right after it. */
+let lastStep: { tag: string; at: number; past: unknown } | null = null;
 const first = blankProject('New client');
 
 /** Size of a node on the canvas: as measured by React Flow, else its set size. */
@@ -513,7 +571,9 @@ function zoneMembers(z: AppNode, nodes: AppNode[]) {
 function turnDevice(n: AppNode, rotation: number, stencil?: StencilDef): AppNode {
   if (n.type !== 'device') return n;
   const r = normDeg(rotation);
-  const out: AppNode = { ...n, data: { ...n.data, rotation: r || undefined } };
+  // A camera's view (its cone on floor plans) turns with its icon.
+  const view = turnedView(n, r - normDeg(n.data.rotation ?? 0), stencil);
+  const out: AppNode = { ...n, data: { ...n.data, rotation: r || undefined, ...(view ? { cameraView: view } : {}) } };
   // Icons turn inside their square; other devices' boxes become the box around the turned drawing.
   if (!stencil || stencil.style === 'icon') return out;
   const bw = stencil.width * stencil.scale, bh = stencil.height * stencil.scale;
@@ -617,7 +677,8 @@ export const useDiagram = create<DiagramState>()(
     (set, get) => {
       const cur = () => get().projects[get().currentId];
       const page = () => activePage(cur());
-      const theme = () => themeById(cur().theme);
+      // A theme applied to one page (Design → Themes → this page) wins over the client's theme there.
+      const theme = () => themeById(page().theme ?? cur().theme);
 
       /** Applies a change: nodes/edges go to the active page, pages/racks to the project. */
       const commit = (patch: Patch) => {
@@ -634,18 +695,34 @@ export const useDiagram = create<DiagramState>()(
           },
         });
       };
-      const snap = (look = false): Snapshot => {
+      const snap = (): Snapshot => {
         const p = cur();
-        return { pages: p.pages, racks: p.racks ?? [], activePageId: p.activePageId, layers: p.layers ?? [], ...(look ? { look: { theme: p.theme, display: p.display } } : {}) };
+        return { pages: p.pages, racks: p.racks ?? [], activePageId: p.activePageId, layers: p.layers ?? [], client: clientOf(p) };
+      };
+      /**
+       * One undo step for an action that may run many times in a row (typing a name, dragging a slider) or right after
+       * its caller took a snapshot: a step is added unless the last one was this same kind of edit a moment ago, or
+       * any step was taken in this same instant (so a caller's own snapshot isn't doubled).
+       */
+      const step = (tag: string) => {
+        const now = Date.now();
+        const last = lastStep;
+        if (last && last.past === get().past && (now - last.at < 30 || (last.tag === tag && now - last.at < 1500))) {
+          lastStep = { ...last, tag, at: now };
+          return;
+        }
+        get().snapshot();
+        lastStep = { tag, at: now, past: get().past };
       };
       /** The page a step changed (the first whose drawing differs), so undo and redo show it. */
       const changedPage = (a: Snapshot['pages'], b: Snapshot['pages']) => {
         const before = new Map(b.map((pg) => [pg.id, pg]));
         return a.find((pg) => before.get(pg.id) !== pg && (before.get(pg.id)?.nodes !== pg.nodes || before.get(pg.id)?.edges !== pg.edges))?.id;
       };
-      /** Undo / redo one step, with the theme and page look when the step changed them. The selection stays what it
+      /** Undo / redo one step, with everything else about the client the step changed. The selection stays what it
        *  is now (the device being edited stays selected, its panel open); what was selected when the step was
-       *  recorded isn't selected again. */
+       *  recorded isn't selected again. The scenario being viewed (Review -> Scenario) is a way of looking, not an
+       *  edit: it stays as it is. */
       const restore = (s: Snapshot) => {
         const now = new Set(cur().pages.flatMap((pg) => [...pg.nodes, ...pg.edges]).filter((x) => x.selected).map((x) => x.id));
         const unselect = <T extends { id: string; selected?: boolean }>(xs: T[]) => (xs.some((x) => !!x.selected !== now.has(x.id)) ? xs.map((x) => (!!x.selected !== now.has(x.id) ? { ...x, selected: now.has(x.id) } : x)) : xs);
@@ -653,8 +730,17 @@ export const useDiagram = create<DiagramState>()(
           const nodes = unselect(pg.nodes), edges = unselect(pg.edges);
           return nodes === pg.nodes && edges === pg.edges ? pg : { ...pg, nodes, edges };
         });
-        commit({ ...s, pages });
-        if (s.look) { const p = cur(); set({ projects: { ...get().projects, [p.id]: { ...p, theme: s.look.theme, display: s.look.display } } }); }
+        commit({ pages, racks: s.racks, activePageId: s.activePageId, layers: s.layers ?? [] });
+        if (s.client) {
+          const p = cur();
+          const next: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(p)) if (NOT_UNDONE.has(k)) next[k] = v;
+          Object.assign(next, s.client);
+          const scenario = p.display?.scenario;
+          const was = next.display as DisplaySettings | undefined;
+          if (scenario !== was?.scenario) next.display = { ...DEFAULT_DISPLAY, ...was, scenario };
+          set({ projects: { ...get().projects, [p.id]: next as unknown as Project } });
+        }
       };
       /**
        * Items the user can act on: not on a hidden or locked layer. Select All, Delete, nudging and the Arrange
@@ -667,6 +753,12 @@ export const useDiagram = create<DiagramState>()(
         return (x: { source?: string; target?: string; data?: Record<string, unknown> }) =>
           !(typeof x.data?.layer === 'string' && blocked.has(x.data.layer)) && x.data?.showOn !== 'rack'
           && !(x.source !== undefined && (rackOnly.has(x.source) || rackOnly.has(x.target ?? '')));
+      };
+      /** A mounted device's place in a job (Planned = new, Retired = goes), for sharing rack units in a proposal. */
+      const changeOfNode = (id: string | undefined) => {
+        if (!id) return undefined;
+        for (const pg of cur().pages) { const n = pg.nodes.find((x) => x.id === id); if (n) return deviceChange(n); }
+        return undefined;
       };
       /** Selected items on layers that were just hidden or locked are deselected. */
       const deselectBlocked = () => {
@@ -820,6 +912,7 @@ export const useDiagram = create<DiagramState>()(
         snapshot: () => {
           pendingStep = null; // this step covers it
           set({ past: [...get().past.slice(-HISTORY_LIMIT + 1), snap()], future: [] });
+          lastStep = { tag: '', at: Date.now(), past: get().past };
         },
         armSnapshot: () => {
           pendingStep = { id: get().currentId, snap: snap() };
@@ -830,7 +923,7 @@ export const useDiagram = create<DiagramState>()(
           if (!past.length) return;
           const prev = past[past.length - 1];
           // Redo goes back to the page this step changed, whichever page is open when it's pressed.
-          const now = snap(!!prev.look);
+          const now = snap();
           const page = changedPage(now.pages, prev.pages);
           set({ past: past.slice(0, -1), future: [page ? { ...now, activePageId: page } : now, ...future] });
           restore(prev);
@@ -840,7 +933,7 @@ export const useDiagram = create<DiagramState>()(
           const { past, future } = get();
           if (!future.length) return;
           const next = future[0];
-          const now = snap(!!next.look);
+          const now = snap();
           const page = changedPage(next.pages, now.pages);
           set({ past: [...past, page ? { ...now, activePageId: page } : now], future: future.slice(1) });
           restore(page ? { ...next, activePageId: page } : next);
@@ -895,12 +988,13 @@ export const useDiagram = create<DiagramState>()(
             // Clicking a member of an already-selected group deselects the others; "selected" wins.
             for (const c of arr) if (c.type === 'select' && groupOf.has(c.id)) selected.set(groupOf.get(c.id)!, c.selected || !!selected.get(groupOf.get(c.id)!));
             if (moved.size || selected.size) {
+              const ok = reachable();
               nodes = nodes.map((n) => {
                 const g = groupOf.get(n.id);
                 if (!g) return n;
                 const d = moved.get(g);
                 let next = n;
-                if (d && !touched.has(n.id) && (d.dx || d.dy)) next = { ...next, position: { x: n.position.x + d.dx, y: n.position.y + d.dy } };
+                if (d && !touched.has(n.id) && (d.dx || d.dy) && !isLocked(n) && ok(n)) next = { ...next, position: { x: n.position.x + d.dx, y: n.position.y + d.dy } };
                 if (selected.has(g) && n.selected !== selected.get(g)) next = { ...next, selected: selected.get(g) };
                 return next;
               });
@@ -918,11 +1012,13 @@ export const useDiagram = create<DiagramState>()(
             // Zones are containers (like Visio's): dragging one moves what sits inside it.
             // Membership is fixed when the drag starts, so a zone doesn't pick up what it passes over.
             const follow = new Map(dragged);
+            // Walls carry the doors and windows set into them.
             for (const z of before) {
-              const d = z.type === 'zone' ? dragged.get(z.id) : undefined;
+              const d = z.type === 'zone' || isWall(z) ? dragged.get(z.id) : undefined;
               if (!d) continue;
               let members = zoneDrag.get(z.id);
-              if (!members) zoneDrag.set(z.id, (members = zoneMembers(z, before).map((m) => m.id)));
+              // Locked items, and items on hidden or locked layers, stay where they are (Lock: "can't be moved").
+              if (!members) { const ok = reachable(); zoneDrag.set(z.id, (members = isWall(z) ? itemsInWall(z, before) : zoneMembers(z, before).filter((m) => !isLocked(m) && ok(m)).map((m) => m.id))); }
               if (d.dx || d.dy) for (const m of members) if (!dragged.has(m) && !follow.has(m)) follow.set(m, d);
             }
             nodes = nodes.map((n) => {
@@ -939,8 +1035,18 @@ export const useDiagram = create<DiagramState>()(
           commit(removed ? { nodes, edges, racks: pruneRacks(cur().racks, allWith(nodes)) } : { nodes, edges });
         },
         onEdgesChange: (changes) => {
-          if (changes.toArray().some((c) => c.type === 'remove')) snapshotRemoveOnce();
-          commit({ edges: changes.applyTo(page().edges) });
+          const pg = page();
+          let edges = changes.applyTo(pg.edges);
+          if (changes.toArray().some((c) => c.type === 'remove')) {
+            // The Delete key (through the canvas) keeps a cable between two locked items, as Delete on the ribbon does.
+            const lockedIds = new Set(pg.nodes.filter((n) => isLocked(n)).map((n) => n.id));
+            const left = new Set(edges.map((e) => e.id));
+            const keep = pg.edges.filter((e) => !left.has(e.id) && lockedIds.has(e.source) && lockedIds.has(e.target));
+            if (keep.length) { const now = new Map(edges.map((e) => [e.id, e])); const kept = new Set(keep); edges = pg.edges.filter((e) => left.has(e.id) || kept.has(e)).map((e) => (kept.has(e) ? { ...e, selected: false } : now.get(e.id) ?? e)); }
+            if (edges.length === pg.edges.length && keep.length) { commit({ edges }); return; }
+            snapshotRemoveOnce();
+          }
+          commit({ edges });
         },
         onConnect: (c) => {
           if (c.source === c.target && c.sourceHandle === c.targetHandle) return;
@@ -972,12 +1078,11 @@ export const useDiagram = create<DiagramState>()(
           const s = findStencil(stencilId, get().customStencils);
           if (!s) return;
           get().snapshot();
-          const count = page().nodes.filter((n) => n.type === 'device' && n.data.stencilId === stencilId).length;
           const node: AppNode = {
             id: `n-${uid()}`,
             type: 'device',
             position,
-            data: { stencilId, name: count ? `${deviceName(s)} ${count + 1}` : deviceName(s), ...s.defaults, layer: activeLayer(cur()) } as DeviceData,
+            data: { stencilId, name: uniqueName(deviceName(s), deviceNames(cur())), ...s.defaults, layer: activeLayer(cur()) } as DeviceData,
           };
           commit({ nodes: [...page().nodes.map((n) => ({ ...n, selected: false })), { ...node, selected: true }] });
         },
@@ -1097,7 +1202,22 @@ export const useDiagram = create<DiagramState>()(
           const pts = sel.flatMap((n) => {
             if (n.type === 'measure') return [n.position, { x: n.position.x + n.data.dx, y: n.position.y + n.data.dy }];
             const m = nodeSize(n);
-            return [n.position, { x: n.position.x + m.w, y: n.position.y + m.h }];
+            if (n.type !== 'device') return [n.position, { x: n.position.x + m.w, y: n.position.y + m.h }];
+            // On the canvas, the name's real box (it may sit beside the device, or be wider than estimated).
+            const el = typeof document !== 'undefined' ? document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(n.id)}"]`) : null;
+            const lab = el?.querySelector<HTMLElement>('.nc-device-label');
+            if (el && lab) {
+              const r = el.getBoundingClientRect(), l = lab.getBoundingClientRect();
+              const k = r.width ? m.w / r.width : 1;
+              const lx = n.position.x + (l.left - r.left) * k, ly = n.position.y + (l.top - r.top) * k;
+              return [n.position, { x: n.position.x + m.w, y: n.position.y + m.h }, { x: lx, y: ly }, { x: lx + l.width * k, y: ly + l.height * k }];
+            }
+            // A device's name sits under it and can be wider than the picture ("Internet", "ISP modem"): the zone
+            // goes round the name too (an estimate of the label's width at the usual 12 px).
+            const name = n.data.name ?? '';
+            const lw = Math.max(m.w, name.length * 6.8 + 8);
+            const cx = n.position.x + m.w / 2;
+            return [{ x: cx - lw / 2, y: n.position.y }, { x: cx + lw / 2, y: n.position.y + m.h + (name ? 4 : 0) }];
           });
           const x0 = Math.min(...pts.map((p) => p.x)), y0 = Math.min(...pts.map((p) => p.y));
           const x1 = Math.max(...pts.map((p) => p.x)), y1 = Math.max(...pts.map((p) => p.y));
@@ -1345,6 +1465,11 @@ export const useDiagram = create<DiagramState>()(
           if (!set.size) return;
           get().snapshot();
           commit({ nodes: page().nodes.map((n) => (set.has(n.id) && n.type === 'device' ? { ...n, data: { ...n.data, ...patch } } : n)) });
+          if (patch.stencilId) {
+            const st = findStencil(patch.stencilId, get().customStencils);
+            const racks = refitRacks(cur().racks, new Map(ids.map((id) => [id, st])));
+            if (racks !== cur().racks) commit({ racks: racks!, pages: unghost(cur().pages, racks!) });
+          }
         },
         mapDevices: (ids, fn) => {
           const set = new Set(ids);
@@ -1372,16 +1497,22 @@ export const useDiagram = create<DiagramState>()(
 
         deleteSelected: () => {
           const pg = page();
-          get().snapshot();
           const ok = reachable();
           const nodes = pg.nodes.filter((n) => !n.selected || isLocked(n) || !ok(n));
           const ids = new Set(nodes.map((n) => n.id));
-          commit({ nodes, edges: pg.edges.filter((e) => (!e.selected || !ok(e)) && ids.has(e.source) && ids.has(e.target)), racks: pruneRacks(cur().racks, allWith(nodes)) });
+          // A cable between two locked items is part of locked work: it stays.
+          const lockedIds = new Set(pg.nodes.filter((n) => isLocked(n)).map((n) => n.id));
+          const edges = pg.edges.filter((e) => (!e.selected || !ok(e) || (lockedIds.has(e.source) && lockedIds.has(e.target))) && ids.has(e.source) && ids.has(e.target));
+          // Nothing to delete: no empty undo step.
+          if (nodes.length === pg.nodes.length && edges.length === pg.edges.length) return;
+          get().snapshot();
+          commit({ nodes, edges, racks: pruneRacks(cur().racks, allWith(nodes)) });
         },
 
-        copySelected: () => {
+        copySelected: (onlyMovable?: boolean) => {
           const pg = page();
-          const nodes = pg.nodes.filter((n) => n.selected && n.type !== 'backdrop');
+          const ok = reachable();
+          const nodes = pg.nodes.filter((n) => n.selected && n.type !== 'backdrop' && (!onlyMovable || (!isLocked(n) && ok(n))));
           if (!nodes.length) return null;
           const ids = new Set(nodes.map((n) => n.id));
           const clip: Clipboard = {
@@ -1389,16 +1520,21 @@ export const useDiagram = create<DiagramState>()(
             nodes: structuredClone(nodes),
             edges: structuredClone(pg.edges.filter((e) => ids.has(e.source) && ids.has(e.target))),
           };
-          clipboard = { clip, pasted: 0 };
+          clipboard = { clip, pasted: 0, key: clipKey(clip) };
           return clip;
         },
         cutSelected: () => {
-          const clip = get().copySelected();
+          // Locked items stay where they are, so they aren't copied either (pasting would duplicate them).
+          const clip = get().copySelected(true);
           if (clip) get().deleteSelected();
           return clip;
         },
         paste: (given) => {
-          if (given && given !== clipboard?.clip) clipboard = { clip: given, pasted: 0 };
+          // The same copy pasted again (the system clipboard gives a new object every time) steps on from the last one.
+          if (given && given !== clipboard?.clip) {
+            const key = clipKey(given);
+            clipboard = key && key === clipboard?.key ? { clip: given, pasted: clipboard.pasted, key } : { clip: given, pasted: 0, key };
+          }
           if (!clipboard) return 0;
           const { clip } = clipboard;
           if (!clip.nodes.length) return 0;
@@ -1411,13 +1547,20 @@ export const useDiagram = create<DiagramState>()(
             if (!groups.has(g)) groups.set(g, `g-${uid()}`);
             return groups.get(g)!;
           };
+          // A layer this client doesn't have (copied from another client) is dropped: the item would be on no layer
+          // the user can see or manage.
+          const layerIds = new Set((cur().layers ?? []).map((l) => l.id));
+          const keepLayer = <D,>(d: D): D => {
+            const l = (d as { layer?: unknown }).layer;
+            return typeof l === 'string' && !layerIds.has(l) ? { ...d, layer: undefined } : d;
+          };
           const nodes = clip.nodes.map((n) => {
             const copy = structuredClone(n);
             const g = extras(n).group;
-            const data = g ? { ...copy.data, group: newGroup(g) } : copy.data;
+            const data = keepLayer(g ? { ...copy.data, group: newGroup(g) } : copy.data);
             return { ...copy, id: ids.get(n.id)!, position: { x: n.position.x + step, y: n.position.y + step }, selected: true, data: retarget(data, ids) } as AppNode;
           });
-          const edges = clip.edges.map((e) => ({ ...structuredClone(e), id: `e-${uid()}`, source: ids.get(e.source)!, target: ids.get(e.target)!, selected: false }));
+          const edges = clip.edges.map((e) => { const c = structuredClone(e); return { ...c, data: c.data && keepLayer(c.data), id: `e-${uid()}`, source: ids.get(e.source)!, target: ids.get(e.target)!, selected: false }; });
           commit({
             nodes: [...page().nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), ...nodes],
             edges: [...page().edges.map((e) => (e.selected ? { ...e, selected: false } : e)), ...edges],
@@ -1527,14 +1670,16 @@ export const useDiagram = create<DiagramState>()(
           const n = pg.nodes.find((x) => x.selected && x.type !== 'backdrop');
           if (e && !n) {
             const d = (e.data ?? { cable: 'Cat6' }) as CableData;
-            formatClip = { kind: 'cable', patch: { cable: d.cable, color: d.color, route: d.route, arrows: d.arrows, weight: d.weight }, look: lookOf(d) };
+            // The look only: the cable's type (Cat6, Fiber SM…) is data the BOM and cable schedule count.
+            formatClip = { kind: 'cable', patch: { color: d.color, route: d.route, arrows: d.arrows, weight: d.weight }, look: lookOf(d) };
           } else if (n?.type === 'shape') {
             const d = n.data;
             formatClip = { kind: 'shape', patch: { fill: d.fill, stroke: d.stroke, textColor: d.textColor, fontSize: d.fontSize, dashed: d.dashed, linePattern: d.linePattern, fillTransparency: d.fillTransparency, gradient: d.gradient, lineWidth: d.lineWidth, shadow: d.shadow, rounding: d.rounding, align: d.align, valign: d.valign }, look: lookOf(d) };
           } else if (n?.type === 'device') {
             const d = n.data;
             const infoBox = d.infoBox ? { ...d.infoBox, offset: undefined } : undefined;
-            formatClip = { kind: 'device', patch: { labelFields: d.labelFields, infoBox, status: d.status }, look: lookOf(d) };
+            // Not the status (Planned / Retired): that is data, and changes the BOM and quote.
+            formatClip = { kind: 'device', patch: { labelFields: d.labelFields, infoBox }, look: lookOf(d) };
           } else if (n?.type === 'zone') {
             formatClip = { kind: 'zone', patch: { color: n.data.color }, look: lookOf(n.data) };
           } else if (n?.type === 'note') {
@@ -1596,7 +1741,8 @@ export const useDiagram = create<DiagramState>()(
           let pages = p.pages;
           let targetId: string;
           if ('newName' in target) {
-            const np = newPage(target.newName.trim() || `Page ${pages.length + 1}`, here.kind);
+            // A Logical page is drawn by the app: the partner page is a normal network page.
+            const np = newPage(uniqueName(target.newName.trim() || `Page ${pages.length + 1}`, pages.map((x) => x.name)), here.kind === 'logical' ? 'network' : here.kind);
             pages = [...pages, np];
             targetId = np.id;
           } else {
@@ -1825,6 +1971,8 @@ export const useDiagram = create<DiagramState>()(
             return [out];
           });
           commit({ nodes, edges });
+          const racks = refitRacks(cur().racks, new Map(sel.map((n) => [n.id, st])));
+          if (racks !== cur().racks) commit({ racks: racks!, pages: unghost(cur().pages, racks!) });
           return dropped;
         },
         changeShapeKind: (kind) => {
@@ -1840,6 +1988,10 @@ export const useDiagram = create<DiagramState>()(
           if (!moving.length) return;
           get().snapshot();
           const ids = new Set(moving.map((n) => n.id));
+          // A zone carries what is inside it, as when it is dragged.
+          for (const z of moving) if (z.type === 'zone') for (const m of zoneMembers(z, pg.nodes)) if (!isLocked(m) && ok(m)) ids.add(m.id);
+          // A wall takes the doors and windows set into it along.
+          for (const w of moving) if (isWall(w)) for (const id of itemsInWall(w, pg.nodes)) ids.add(id);
           commit({ nodes: pg.nodes.map((n) => (ids.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n)) });
         },
         movePageTo: (id, index) => {
@@ -1964,11 +2116,22 @@ export const useDiagram = create<DiagramState>()(
             });
           commit({ pages, activePageId: pageId });
         },
-        replaceInHits: (hits, term, replacement, matchCase) => {
-          if (!hits.length || !term) return 0;
-          get().snapshot();
-          commit({ pages: replaceHits(cur().pages, hits, term, replacement, matchCase) });
-          return hits.length;
+        replaceInHits: (hits, term, replacement, matchCase, wholeWord) => {
+          if (!hits.length || !term) return { replaced: 0, skipped: 0 };
+          const ok = reachable();
+          const items = new Map<string, AppNode | CableEdge>(cur().pages.flatMap((pg) => [...pg.nodes.map((n) => [`${pg.id}|node|${n.id}`, n] as const), ...pg.edges.map((e) => [`${pg.id}|edge|${e.id}`, e] as const)]));
+          const may = hits.filter((h) => {
+            const x = items.get(`${h.pageId}|${h.kind}|${h.id}`) as { data?: Record<string, unknown>; type?: string } | undefined;
+            if (!x) return false;
+            if (!ok(x as { data?: Record<string, unknown> })) return false;
+            if (h.kind === 'node' && (isLocked(x as AppNode) || x.data?.lockText)) return false;
+            return true;
+          });
+          if (may.length) {
+            get().snapshot();
+            commit({ pages: replaceHits(cur().pages, may, term, replacement, matchCase, wholeWord) });
+          }
+          return { replaced: may.length, skipped: hits.length - may.length };
         },
         appendChangeLog: (projectId, entries) => {
           const p = get().projects[projectId];
@@ -1985,6 +2148,7 @@ export const useDiagram = create<DiagramState>()(
           set({ projects: { ...get().projects, [p.id]: { ...p, changeLog: undefined, updatedAt: Date.now() } } });
         },
         updateTitleBlock: (patch) => {
+          step(`title-block:${Object.keys(patch).sort().join()}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, titleBlock: { show: false, ...p.titleBlock, ...patch }, updatedAt: Date.now() } } });
         },
@@ -2031,20 +2195,14 @@ export const useDiagram = create<DiagramState>()(
           get().snapshot();
           const custom = get().customStencils;
           const all = [...Object.values(custom), ...STENCILS];
-          const pickStencil = (type: string) => {
-            const t = type.trim().toLowerCase();
-            const hit = t && (all.find((s) => s.name.toLowerCase() === t) ?? all.find((s) => s.name.toLowerCase().includes(t) || t.includes(s.name.toLowerCase())));
-            return hit ? hit.id : defaultStencilId;
-          };
+          const pickStencil = (type: string) => stencilForType(type, all, defaultStencilId);
           const byId = new Map(plan.updates.map((u) => [u.nodeId, u]));
           let pages = cur().pages.map((pg) => ({
             ...pg,
             nodes: pg.nodes.map((n) => {
               const u = byId.get(n.id);
               if (!u || n.type !== 'device') return n;
-              const data = { ...n.data };
-              for (const c of u.changes) (data as Record<string, unknown>)[c.field] = c.field === 'powerW' || c.field === 'weightLb' ? Number(c.to) : c.to;
-              return { ...n, data };
+              return { ...n, data: applyImportChanges(n.data, u.changes) };
             }),
           }));
           // New devices go on the active page, in a grid below what is already there.
@@ -2093,12 +2251,14 @@ export const useDiagram = create<DiagramState>()(
         },
 
         addLayer: (name) => {
+          get().snapshot();
           const layer: Layer = { id: `l-${uid()}`, name, visible: true };
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: [...(p.layers ?? []), layer], updatedAt: Date.now() } } });
           return layer.id;
         },
         renameLayer: (id, name) => {
+          step(`layer-name:${id}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: (p.layers ?? []).map((l) => (l.id === id ? { ...l, name } : l)) } } });
         },
@@ -2110,16 +2270,19 @@ export const useDiagram = create<DiagramState>()(
           commit({ pages, layers: (cur().layers ?? []).filter((l) => l.id !== id) });
         },
         toggleLayer: (id) => {
+          get().snapshot();
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: (p.layers ?? []).map((l) => (l.id === id ? { ...l, visible: !l.visible } : l)) } } });
           deselectBlocked();
         },
         updateLayer: (id, patch) => {
+          step(`layer:${id}:${Object.keys(patch).sort().join()}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: (p.layers ?? []).map((l) => (l.id === id ? { ...l, ...patch } : l)), updatedAt: Date.now() } } });
           deselectBlocked();
         },
         setActiveLayer: (id) => {
+          step('active-layer');
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, layers: (p.layers ?? []).map((l) => ({ ...l, active: l.id === id ? true : undefined })) } } });
         },
@@ -2127,7 +2290,9 @@ export const useDiagram = create<DiagramState>()(
           const pg = page();
           const z = pg.nodes.find((n) => n.id === id);
           if (!z) return;
-          get().selectIds(zoneMembers(z, pg.nodes).map((m) => m.id));
+          // Only what the user can reach: never items on hidden or locked layers (Delete would then remove them unseen).
+          const ok = reachable();
+          get().selectIds(zoneMembers(z, pg.nodes).filter((m) => ok(m) && !m.hidden).map((m) => m.id));
         },
         fitZoneToContents: (id) => {
           const pg = page();
@@ -2160,12 +2325,15 @@ export const useDiagram = create<DiagramState>()(
           const t = themeById(themeId);
           if (!t) return;
           // Undo brings back the theme and a background colour picked by hand, as well as the colours.
-          set({ past: [...get().past.slice(-HISTORY_LIMIT + 1), snap(true)], future: [] });
+          get().snapshot();
           const active = cur().activePageId;
           const recolor = (nodes: AppNode[]) => {
             let z = 0;
             return nodes.map((n): AppNode => {
               if (n.type === 'zone') return { ...n, data: { ...n.data, color: t.zones[z++ % t.zones.length] } };
+              // Lines drawn with the Line tool take the theme's line colour (new ones do too); walls and dimension
+              // lines keep theirs.
+              if (n.type === 'measure') return n.data.variant === 'line' ? { ...n, data: { ...n.data, color: t.line } } : n;
               if (n.type !== 'shape') return n;
               const d = n.data;
               if (d.kind === 'callout') return { ...n, data: { ...d, fill: t.calloutFill, stroke: t.calloutLine, textColor: t.text } };
@@ -2174,14 +2342,24 @@ export const useDiagram = create<DiagramState>()(
               return { ...n, data: { ...d, fill: d.fill === 'transparent' ? d.fill : t.fill, stroke: d.stroke === 'transparent' ? d.stroke : t.line, textColor: t.text } };
             });
           };
-          commit({ pages: cur().pages.map((pg) => (allPages || pg.id === active ? { ...pg, nodes: recolor(pg.nodes) } : pg)) });
+          // One page: the theme is that page's own (its new shapes use it); the client's theme, the background
+          // design (a client-wide setting) and the other pages stay as they were. Every page: the client's theme,
+          // and no page keeps a theme of its own.
+          if (!allPages) {
+            commit({ pages: cur().pages.map((pg) => (pg.id === active ? { ...pg, theme: themeId, nodes: recolor(pg.nodes) } : pg)) });
+            return;
+          }
+          commit({ pages: cur().pages.map((pg) => { const { theme: _own, ...rest } = pg; void _own; return { ...rest, nodes: recolor(pg.nodes) }; }) });
           const p = cur();
           // The background design takes the new theme's colour (a colour picked in Backgrounds gives way to it).
           const display = p.display?.backgroundColor ? { ...p.display, backgroundColor: undefined } : p.display;
           set({ projects: { ...get().projects, [p.id]: { ...p, theme: themeId, display } } });
         },
         setFieldDefs: (defs, renamed) => {
-          if (renamed && renamed.from.trim() && renamed.from !== renamed.to) {
+          // One undo step: a rename's own step (mapAllDevices takes it) covers the definitions too.
+          const renaming = !!renamed && !!renamed.from.trim() && renamed.from !== renamed.to;
+          if (!renaming) get().snapshot();
+          if (renamed && renaming) {
             const from = renamed.from.trim().toLowerCase();
             get().mapAllDevices((d) => (d.extraFields?.some((f) => f.label.trim().toLowerCase() === from)
               ? { extraFields: d.extraFields.map((f) => (f.label.trim().toLowerCase() === from ? { ...f, label: renamed.to } : f)) }
@@ -2191,14 +2369,19 @@ export const useDiagram = create<DiagramState>()(
           set({ projects: { ...get().projects, [p.id]: { ...p, fieldDefs: defs.length ? defs : undefined, updatedAt: Date.now() } } });
         },
         setHeaderFooter: (hf) => {
+          step('header-footer');
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, headerFooter: hf ?? undefined, updatedAt: Date.now() } } });
         },
         saveReports: (reports) => {
+          get().snapshot();
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, reports, updatedAt: Date.now() } } });
         },
         setDisplay: (patch) => {
+          // Switching the scenario being viewed is a way of looking, not an edit.
+          const keys = Object.keys(patch).filter((k) => k !== 'scenario');
+          if (keys.length) step(`display:${keys.sort().join()}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, display: { ...DEFAULT_DISPLAY, ...p.display, ...patch } } } });
         },
@@ -2211,7 +2394,14 @@ export const useDiagram = create<DiagramState>()(
           const pg = newPage(name, kind);
           commit({ pages: [...cur().pages, pg], activePageId: pg.id });
         },
-        renamePage: (id, name) => commit({ pages: cur().pages.map((p) => (p.id === id ? { ...p, name } : p)) }),
+        renamePage: (id, name) => {
+          if (cur().pages.find((p) => p.id === id)?.name === name) return;
+          // Page links and off-page references find a page by its name: two pages never share one ("Network 2").
+          const taken = cur().pages.filter((p) => p.id !== id).map((p) => p.name);
+          const unique = name.trim() ? uniqueName(name, taken) : name;
+          step(`page-name:${id}`);
+          commit({ pages: cur().pages.map((p) => (p.id === id ? { ...p, name: unique } : p)) });
+        },
         duplicatePage: (id) => {
           const src = cur().pages.find((p) => p.id === id);
           if (!src) return;
@@ -2239,6 +2429,9 @@ export const useDiagram = create<DiagramState>()(
         deletePage: (id) => {
           const p = cur();
           if (p.pages.length <= 1) return;
+          // The last page that prints can't go (a client with only background pages has nothing to show).
+          const target = p.pages.find((x) => x.id === id);
+          if (target && !target.background && p.pages.filter((x) => !x.background).length <= 1) return;
           get().snapshot();
           const pages = p.pages.filter((x) => x.id !== id).map((x) => (x.backgroundId === id ? { ...x, backgroundId: undefined } : x));
           const idx = p.pages.findIndex((x) => x.id === id);
@@ -2273,6 +2466,7 @@ export const useDiagram = create<DiagramState>()(
           const i = pages.findIndex((p) => p.id === id);
           const j = i + dir;
           if (i < 0 || j < 0 || j >= pages.length) return;
+          get().snapshot();
           [pages[i], pages[j]] = [pages[j], pages[i]];
           commit({ pages });
         },
@@ -2320,18 +2514,22 @@ export const useDiagram = create<DiagramState>()(
           if (p) get().autoVersion(id);
         },
         updateProject: (patch) => {
+          step(`project:${Object.keys(patch).sort().join()}`);
           const p = cur();
           set({ projects: { ...get().projects, [p.id]: { ...p, ...patch, updatedAt: Date.now() } } });
         },
         restoreBackup: (b) => {
           const projects = { ...get().projects };
           const ids = new Map<string, string>();
+          const skipped: string[] = [];
           let copies = 0;
           for (const [oldId, raw] of Object.entries(b.projects ?? {})) {
             let p: Project;
             try {
               p = sanitizeProject(raw).project;
             } catch {
+              const nm = (raw as { name?: unknown } | null)?.name;
+              skipped.push(typeof nm === 'string' && nm.trim() ? nm.trim().slice(0, 80) : `(client ${skipped.length + 1})`);
               continue;
             }
             const clash = !!projects[oldId];
@@ -2367,7 +2565,7 @@ export const useDiagram = create<DiagramState>()(
           }
           set({ projects, customStencils, templates, versions });
           return {
-            clients: ids.size, copies, stencils: newStencils, templates: newTemplates,
+            clients: ids.size, copies, stencils: newStencils, templates: newTemplates, ids, skipped,
           };
         },
         deleteProject: (id) => {
@@ -2376,6 +2574,11 @@ export const useDiagram = create<DiagramState>()(
           const versions = { ...get().versions };
           delete versions[id];
           set({ versions });
+          // Its file link and password memory go too: a client restored later with this id must not write to the old file.
+          const links = getPref('fileLinks');
+          if (links[id]) { const l = { ...links }; delete l[id]; setPref('fileLinks', l); }
+          const prot = getPref('protectedClients');
+          if (prot[id]) { const pr = { ...prot }; delete pr[id]; setPref('protectedClients', pr); }
           if (!Object.keys(rest).length) {
             const p = blankProject('New client');
             rest[p.id] = p;
@@ -2461,7 +2664,10 @@ export const useDiagram = create<DiagramState>()(
             devices = res.left;
           }
           // One rack per Location (MDF, IDF-1…) when the devices say where they are; otherwise a single rack.
-          const { racks: built, mounted: n } = planRacks(name || `Rack ${String.fromCharCode(65 + racks.length)}`, devices, getStencil, cables);
+          const { racks: planned, mounted: n } = planRacks(name || nextRackName(racks), devices, getStencil, cables);
+          // Every new rack gets a name of its own ("MDF rack" again becomes "MDF rack 2").
+          const built: Rack[] = [];
+          for (const r of planned) built.push({ ...r, name: nextRackName([...racks, ...built], r.name) });
           count += n;
           if (!count) return 0;
           get().snapshot();
@@ -2476,6 +2682,7 @@ export const useDiagram = create<DiagramState>()(
           // Shrinking a rack must not cut off mounted equipment (zero-U items the whole height of it shrink with it).
           if (patch.units !== undefined && r.items.some((it) => !isFullSpan(r, it) && it.u + it.height - 1 > patch.units!)) return false;
           const items = patch.units !== undefined ? resizeRack(r, patch.units).items : r.items;
+          step(`rack:${id}:${Object.keys(patch).sort().join()}`);
           commit({ racks: racks.map((x) => (x.id === id ? { ...x, ...patch, items } : x)) });
           return true;
         },
@@ -2488,7 +2695,7 @@ export const useDiagram = create<DiagramState>()(
         placeRackItem: (rackId, item) => {
           const racks = cur().racks ?? [];
           const r = racks.find((x) => x.id === rackId);
-          if (!r || !fits(r, item.u, item.height, item.depth, undefined, item.zeroU)) return false;
+          if (!r || !fitsInJob(r, item.u, item.height, item.depth, changeOfNode(item.nodeId), (it) => changeOfNode(it.nodeId), undefined, item.zeroU)) return false;
           // A device can only be mounted once across all racks.
           if (item.nodeId && racks.some((x) => x.items.some((it) => it.nodeId === item.nodeId))) return false;
           get().snapshot();
@@ -2510,7 +2717,7 @@ export const useDiagram = create<DiagramState>()(
           }
           const moved = next.u !== it.u || next.height !== it.height || next.depth !== it.depth || next.zeroU !== it.zeroU;
           if (moved && it.shelf) return get().putOnShelf(rackId, it.nodeId!, next.u);
-          if (moved && !fits(r, next.u, next.height, next.depth, itemId, next.zeroU)) return false;
+          if (moved && !fitsInJob(r, next.u, next.height, next.depth, changeOfNode(it.nodeId), (x) => changeOfNode(x.nodeId), itemId, next.zeroU)) return false;
           if (moved) get().snapshot();
           // What stands on a shelf moves with it.
           const follow = (y: RackItem) => (y.shelf?.id === itemId ? { ...y, u: next.u, height: next.height, depth: next.depth } : y);
@@ -2588,7 +2795,6 @@ export const useDiagram = create<DiagramState>()(
           const slot = end === 'to' ? Number(target.slot) : String(target.slot);
           if (c[k1] === target.item && c[k2] === slot) return false;
           if (end === 'to' ? target.item === c.from : target.item === c.to) return false; // into itself
-          get().snapshot();
           const old = { item: c[k1], slot: c[k2] };
           const power = (r.power ?? []).map((x) => {
             if (x.id === cordId) return { ...x, [k1]: target.item, [k2]: slot };
@@ -2596,6 +2802,17 @@ export const useDiagram = create<DiagramState>()(
             if (x[k1] === target.item && x[k2] === slot) return { ...x, [k1]: old.item, [k2]: old.slot };
             return x;
           });
+          // Refused when the move (or the cord it swaps over) would leave a cord that doesn't work: into itself, a loop
+          // of PDUs feeding each other, an inlet or outlet that isn't there. Every cord that worked must still work.
+          const devs = new Map(cur().pages.flatMap((pg) => pg.nodes).filter((n): n is DeviceNode => n.type === 'device').map((n) => [n.id, n]));
+          const custom = get().customStencils;
+          const stencilOf = (id: string) => findStencil(id, custom);
+          const was = validCords(r, devs, stencilOf), now = validCords({ ...r, power }, devs, stencilOf);
+          const after = new Set(now.map((x) => x.id));
+          if (!after.has(cordId) || was.some((x) => !after.has(x.id))) return false;
+          const looped = poweredInLoop(was);
+          if ([...poweredInLoop(now)].some((id) => !looped.has(id))) return false;
+          get().snapshot();
           commit({ racks: racks.map((x) => (x.id === rackId ? { ...x, power } : x)) });
           return true;
         },
@@ -2705,13 +2922,13 @@ export const useDiagram = create<DiagramState>()(
           // Put the new device on the diagram below everything else so it doesn't cover existing work.
           const nodes = page().nodes;
           const bottom = nodes.reduce((m, n) => Math.max(m, n.position.y + (n.measured?.height ?? 100)), 0);
-          const count = nodes.filter((n) => n.type === 'device' && n.data.stencilId === stencilId).length;
           const node: AppNode = {
             id: nodeId,
             type: 'device',
             position: { x: 0, y: nodes.length ? bottom + 80 : 0 },
             data: {
-              stencilId, name: count ? `${deviceName(s)} ${count + 1}` : deviceName(s), location: r.name, ...s.defaults,
+              // No Location of its own: it is wherever its rack is (lib/sites.ts), and follows the rack if that changes.
+              stencilId, name: uniqueName(deviceName(s), deviceNames(cur())), ...s.defaults,
               // Patch panels added in the rack view belong in the rack, not on the diagram.
               ...(isPassThrough({ data: { stencilId, name: s.name } } as DeviceNode, s) ? { showOn: 'rack' } : {}),
             } as DeviceData,
@@ -2841,7 +3058,7 @@ useDiagram.subscribe((s, prev) => {
     else {
       const b = pendingStep.snap;
       const same = <T,>(x: T[] | undefined, y: T[] | undefined) => x === y || (!x?.length && !y?.length);
-      if (p.pages !== b.pages || !same(p.racks, b.racks) || !same(p.layers, b.layers)) {
+      if (p.pages !== b.pages || !same(p.racks, b.racks) || !same(p.layers, b.layers) || !sameClient(p, b.client)) {
         pendingStep = null;
         useDiagram.setState({ past: [...s.past.slice(-HISTORY_LIMIT + 1), b], future: [] });
       }

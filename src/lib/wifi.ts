@@ -59,7 +59,7 @@ const nodeBox = (n: AppNode): Box => ({ x: n.position.x, y: n.position.y, w: n.w
 export function wifiModel(page: Page, stencil: (id: string) => StencilDef | undefined): WifiModel | null {
   if (!page.scale) return null;
   const metresPerPx = page.scale.unit === 'm' ? page.scale.perPx : page.scale.perPx * 0.3048;
-  const aps: WifiAp[] = [], walls: WifiWall[] = [], openings: WifiOpening[] = [], rooms: Box[] = [];
+  const aps: WifiAp[] = [], walls: WifiWall[] = [], openings: WifiOpening[] = [], zones: Box[] = [];
   for (const n of page.nodes) {
     if (n.type === 'device' && isAccessPoint(n, stencil(n.data.stencilId))) {
       // Its own size when resized, else its shape's natural size (not the size on screen, which may not be known).
@@ -75,10 +75,61 @@ export function wifiModel(page: Page, stencil: (id: string) => StencilDef | unde
       // A turned door's box is the same size the other way round, about the same centre.
       openings.push(turned ? { x: b.x + b.w / 2 - b.h / 2, y: b.y + b.h / 2 - b.w / 2, w: b.h, h: b.w, kind: n.data.kind } : { ...b, kind: n.data.kind });
     } else if (n.type === 'zone') {
-      rooms.push(nodeBox(n));
+      const b = nodeBox(n);
+      if (b.w > 0 && b.h > 0) zones.push(b);
     }
   }
-  return { aps, walls, openings, rooms, metresPerPx };
+  return { aps, walls, openings, rooms: floorZones(zones, walls, aps, 0.5 / metresPerPx), metresPerPx };
+}
+
+const overlaps = (a: Box, b: Box, gap = 0) => a.x - gap <= b.x + b.w && b.x - gap <= a.x + a.w && a.y - gap <= b.y + b.h && b.y - gap <= a.y + a.h;
+
+/**
+ * The zones that are floor: those in the plan, not a legend or a group box drawn off to the side. Zones touching each
+ * other (within `gap` px) form one area; an area counts when it holds an access point or reaches the walls. With no
+ * walls and no access point in any zone there is nothing to tell them apart, and every zone counts.
+ */
+export function floorZones(zones: Box[], walls: WifiWall[], aps: { x: number; y: number }[], gap = 0): Box[] {
+  if (zones.length < 2) return zones;
+  // Areas of touching zones (union-find).
+  const parent = zones.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < zones.length; i++) for (let j = i + 1; j < zones.length; j++) if (overlaps(zones[i], zones[j], gap)) parent[find(i)] = find(j);
+  const wallBox = walls.length ? (() => {
+    const xs = walls.flatMap((w) => [w.x1, w.x2]), ys = walls.flatMap((w) => [w.y1, w.y2]);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  })() : null;
+  const anchored = new Set<number>();
+  zones.forEach((z, i) => {
+    if ((wallBox && overlaps(z, wallBox, gap)) || aps.some((a) => a.x >= z.x && a.x <= z.x + z.w && a.y >= z.y && a.y <= z.y + z.h)) anchored.add(find(i));
+  });
+  return anchored.size ? zones.filter((_, i) => anchored.has(find(i))) : zones;
+}
+
+/** The area (px²) the boxes cover together: a room drawn inside a building outline counts once. */
+export function unionArea(boxes: Box[]): number {
+  const xs = [...new Set(boxes.flatMap((b) => [b.x, b.x + b.w]))].sort((a, b) => a - b);
+  let total = 0;
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const x0 = xs[i], x1 = xs[i + 1];
+    const spans = boxes.filter((b) => b.x <= x0 && b.x + b.w >= x1).map((b) => [b.y, b.y + b.h]).sort((a, b) => a[0] - b[0]);
+    let len = 0, end = -Infinity;
+    for (const [a, b] of spans) {
+      if (b <= end) continue;
+      len += b - Math.max(a, end);
+      end = b;
+    }
+    total += len * (x1 - x0);
+  }
+  return total;
+}
+
+/** The floor area in m²: the rooms' (overlaps counted once), else the walls' outline; 0 with neither. */
+export function floorArea(m: WifiModel): number {
+  if (m.rooms.length) return unionArea(m.rooms) * m.metresPerPx ** 2;
+  const b = floorBounds(m);
+  return b ? b.w * b.h * m.metresPerPx ** 2 : 0;
 }
 
 /** Where segment p→q crosses segment a→b (0..1 along p→q), or null. */
@@ -98,12 +149,21 @@ export function rssiAt(m: WifiModel, ap: WifiAp, x: number, y: number): number {
   const band = BANDS.find((b) => b.value === ap.band) ?? BANDS[1];
   const d = Math.max(1, Math.hypot(x - ap.x, y - ap.y) * m.metresPerPx);
   let loss = band.loss1m + 10 * EXPONENT * Math.log10(d);
+  const hits: { t: number; loss: number }[] = [];
   for (const w of m.walls) {
     const t = cross(ap.x, ap.y, x, y, w.x1, w.y1, w.x2, w.y2);
     if (t === null) continue;
     const cx = ap.x + (x - ap.x) * t, cy = ap.y + (y - ap.y) * t;
     const o = m.openings.find((b) => cx >= b.x - 2 && cx <= b.x + b.w + 2 && cy >= b.y - 2 && cy <= b.y + b.h + 2);
-    loss += o ? OPENING_LOSS[o.kind][ap.band] : lossOf(w.material, ap.band);
+    hits.push({ t, loss: o ? OPENING_LOSS[o.kind][ap.band] : lossOf(w.material, ap.band) });
+  }
+  // Where two wall segments meet (a corner, or one wall drawn in pieces), a ray through the joint crosses both at the
+  // same spot: that is one wall crossed, not two (the heavier of the two counts).
+  const len = Math.hypot(x - ap.x, y - ap.y);
+  hits.sort((a, b) => a.t - b.t);
+  for (let i = 0; i < hits.length; i++) {
+    if (i && (hits[i].t - hits[i - 1].t) * len < 0.5) { loss += Math.max(0, hits[i].loss - hits[i - 1].loss); hits[i] = { ...hits[i], loss: Math.max(hits[i].loss, hits[i - 1].loss) }; continue; }
+    loss += hits[i].loss;
   }
   return ap.eirp - loss;
 }

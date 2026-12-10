@@ -56,6 +56,9 @@ export function publishRoute(id: string, raw: Pt[] | null) {
   changed();
 }
 
+/** For cables that subscribe themselves (they re-render only when their own lanes or hops change). */
+export const subscribeRoutes = subscribe;
+
 /** Changes when any cable's raw route changes (re-work out lanes). */
 export function useRoutesVersion() {
   return useSyncExternalStore(subscribe, () => version, () => 0);
@@ -101,38 +104,99 @@ function firstAbove(vs: Vertical[], v: number) {
   while (lo < hi) { const m = (lo + hi) >> 1; if (vs[m].x > v) hi = m; else lo = m + 1; }
   return lo;
 }
-let drawnIndex: { rev: number; vs: Vertical[] } | null = null;
-/** The drawn cables' verticals, built once per change and shared by every cable. */
-function drawnVerticals() {
-  if (!drawnIndex || drawnIndex.rev !== drawnVersion) drawnIndex = { rev: drawnVersion, vs: verticalsOf(drawn.entries()) };
-  return drawnIndex.vs;
+/** Height of a band of the verticals index. */
+const ROW = 64;
+/**
+ * The verticals that span each horizontal band (sorted by x), so a horizontal segment only looks at the verticals
+ * passing its own height: on a big page a long run used to look at every vertical between its ends (f15).
+ */
+function rowsOf(vs: Vertical[]): Map<number, Vertical[]> {
+  const rows = new Map<number, Vertical[]>();
+  for (const v of vs) {
+    for (let r = Math.floor(v.y0 / ROW), r1 = Math.floor(v.y1 / ROW); r <= r1; r++) {
+      const list = rows.get(r);
+      if (list) list.push(v); else rows.set(r, [v]);
+    }
+  }
+  return rows;
 }
-/** Line jumps of cable `id` over every other drawn cable (same result as findJumps with all the others). */
-export function jumpsFor(id: string, pts: Pt[]): Map<number, number[]> {
-  return jumpsOver(pts, drawnVerticals(), id);
+let drawnIndex: { rev: number; rows: Map<number, Vertical[]> } | null = null;
+/** The drawn cables' verticals by band, built once per change and shared by every cable. */
+function drawnRows() {
+  if (!drawnIndex || drawnIndex.rev !== drawnVersion) drawnIndex = { rev: drawnVersion, rows: rowsOf(verticalsOf(drawn.entries())) };
+  return drawnIndex.rows;
+}
+/**
+ * Line jumps of cable `id` over every other drawn cable (same result as findJumps with all the others), for hops of
+ * radius `r` on a cable with corners rounded by `corner`.
+ */
+export function jumpsFor(id: string, pts: Pt[], r = JUMP_R, corner = 8): Map<number, number[]> {
+  return jumpsOver(pts, drawnRows(), id, r, corner);
 }
 
-/** Hop radius, and how close to a corner or end a hop may sit. */
+/*
+ * For the cables on the canvas: while a page is being drawn, cables publish their routes in between other cables
+ * reading the shared indexes, and each read rebuilt them (thousands of rebuilds when opening a big page: f15). The
+ * live versions rebuild at most every SETTLE_MS; a cable that read an index older than the latest routes is told
+ * again once things settle, so every cable ends with the same result as with fresh indexes. `rev` says which routes
+ * an index reflects (what a cable remembers its result by).
+ */
+const SETTLE_MS = 50;
+let stalePending = false;
+function staleServed() {
+  if (stalePending) return;
+  stalePending = true;
+  setTimeout(() => { stalePending = false; listeners.forEach((l) => l()); }, SETTLE_MS);
+}
+let drawnBuiltAt = -Infinity, laneBuiltAt = -Infinity;
+/** jumpsFor, with the live index; `rev` is the drawn routes' version it reflects. */
+export function liveJumpsRev(): number {
+  const now = Date.now();
+  if (!drawnIndex || (drawnIndex.rev !== drawnVersion && now - drawnBuiltAt >= SETTLE_MS)) {
+    drawnRows();
+    drawnBuiltAt = now;
+  } else if (drawnIndex.rev !== drawnVersion) staleServed();
+  return drawnIndex!.rev;
+}
+/** Line jumps from the live index (call liveJumpsRev first). */
+export const liveJumpsFor = (id: string, pts: Pt[], r = JUMP_R, corner = 8) => jumpsOver(pts, drawnIndex?.rows ?? new Map(), id, r, corner);
+/** laneIndex, rebuilt at most every SETTLE_MS (see above), with the routes' version it reflects. */
+export function liveLaneIndex(): { rev: number; idx: LaneIndex } {
+  const now = Date.now();
+  if (!routesIndex || (routesIndex.rev !== version && now - laneBuiltAt >= SETTLE_MS)) {
+    laneIndex();
+    laneBuiltAt = now;
+  } else if (routesIndex.rev !== version) staleServed();
+  return routesIndex!;
+}
+
+/** Default hop radius. */
 export const JUMP_R = 5;
-const MARGIN = JUMP_R + 8;
 
 /**
  * Where this cable's horizontal segments cross other cables' vertical segments: segment index → x positions
  * (sorted along the direction of travel). Crossings too close to a corner are skipped so hops stay clean.
  */
-export function findJumps(pts: Pt[], others: Pt[][]): Map<number, number[]> {
-  return jumpsOver(pts, verticalsOf(others.map((o, i) => [String(i), o] as [string, Pt[]])), null);
+export function findJumps(pts: Pt[], others: Pt[][], r = JUMP_R, corner = 8): Map<number, number[]> {
+  return jumpsOver(pts, verticalsOf(others.map((o, i) => [String(i), o] as [string, Pt[]])), null, r, corner);
 }
 
-/** Where `pts` crosses the given verticals (sorted by x), leaving out cable `skip`'s own. */
-function jumpsOver(pts: Pt[], verticals: Vertical[], skip: string | null): Map<number, number[]> {
+/**
+ * Where `pts` crosses the given verticals (sorted by x, or by band), leaving out cable `skip`'s own. A hop keeps clear
+ * of the segment's rounded corners (`corner`), and hops never overlap: with big hops over cables running close
+ * together, a crossing too near the previous hop gets none (overlapping arcs drew loops).
+ */
+function jumpsOver(pts: Pt[], all: Vertical[] | Map<number, Vertical[]>, skip: string | null, r = JUMP_R, corner = 8): Map<number, number[]> {
   const out = new Map<number, number[]>();
-  if (!verticals.length) return out;
+  if (Array.isArray(all) ? !all.length : !all.size) return out;
+  const MARGIN = r + Math.max(8, corner) + 2;
   for (let k = 1; k < pts.length; k++) {
     const a = pts[k - 1], b = pts[k];
     if (Math.abs(a.y - b.y) > 0.5) continue;
     const x0 = Math.min(a.x, b.x) + MARGIN, x1 = Math.max(a.x, b.x) - MARGIN;
     if (x1 <= x0) continue;
+    // Only verticals reaching this height can be crossed (y0 < a.y < y1): those of its band.
+    const verticals = Array.isArray(all) ? all : all.get(Math.floor(a.y / ROW)) ?? [];
     const xs: number[] = [];
     for (let i = firstAbove(verticals, x0); i < verticals.length && verticals[i].x < x1; i++) {
       const v = verticals[i];
@@ -142,7 +206,7 @@ function jumpsOver(pts: Pt[], verticals: Vertical[], skip: string | null): Map<n
     // One hop per crossing point, and none overlapping each other.
     const sorted = [...new Set(xs)].sort((p, q) => (b.x > a.x ? p - q : q - p));
     const kept: number[] = [];
-    for (const x of sorted) if (!kept.length || Math.abs(x - kept[kept.length - 1]) >= JUMP_R * 2 + 2) kept.push(x);
+    for (const x of sorted) if (!kept.length || Math.abs(x - kept[kept.length - 1]) >= r * 2 + 3) kept.push(x);
     out.set(k, kept);
   }
   return out;

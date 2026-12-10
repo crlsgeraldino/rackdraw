@@ -35,6 +35,16 @@ const pad = (b: Box, d: number): Box => ({ left: b.left - d, top: b.top - d, rig
 const overlaps = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 const inside = (b: Box, x: number, y: number) => x > b.left && x < b.right && y > b.top && y < b.bottom;
 
+/** Indices [from, to) of the sorted values strictly between lo and hi. */
+function openRange(v: ArrayLike<number>, lo: number, hi: number): [number, number] {
+  let a = 0, b = v.length;
+  while (a < b) { const m = (a + b) >> 1; if (v[m] > lo) b = m; else a = m + 1; }
+  const from = a;
+  b = v.length;
+  while (a < b) { const m = (a + b) >> 1; if (v[m] < hi) a = m + 1; else b = m; }
+  return [from, Math.max(from, a)];
+}
+
 /** Where a cable leaving `p` on `side` clears its own device (or just steps out if it has none). */
 function exitPoint(p: Pt, side: Side, b: Box): Pt {
   if (side === 'top') return { x: p.x, y: Math.min(p.y - CLEARANCE, b.top) };
@@ -72,10 +82,13 @@ export function simplify(points: Pt[]): Pt[] {
   return out;
 }
 
-/** Binary min-heap of [cost, state]. */
+/** Binary min-heap of [cost, state] (swaps without temporary arrays: it runs for every step of every route). */
 class Heap {
   private c: number[] = [];
   private s: number[] = [];
+  /** What the last pop() took off. */
+  cost = 0;
+  state = 0;
   get size() { return this.c.length; }
   push(cost: number, state: number) {
     const { c, s } = this;
@@ -84,13 +97,14 @@ class Heap {
     while (i > 0) {
       const p = (i - 1) >> 1;
       if (c[p] <= c[i]) break;
-      [c[p], c[i]] = [c[i], c[p]]; [s[p], s[i]] = [s[i], s[p]];
+      const tc = c[p]; c[p] = c[i]; c[i] = tc;
+      const ts = s[p]; s[p] = s[i]; s[i] = ts;
       i = p;
     }
   }
-  pop(): [number, number] {
+  pop() {
     const { c, s } = this;
-    const top: [number, number] = [c[0], s[0]];
+    this.cost = c[0]; this.state = s[0];
     const lc = c.pop()!, ls = s.pop()!;
     if (c.length) {
       c[0] = lc; s[0] = ls;
@@ -101,11 +115,11 @@ class Heap {
         if (l < c.length && c[l] < c[m]) m = l;
         if (r < c.length && c[r] < c[m]) m = r;
         if (m === i) break;
-        [c[m], c[i]] = [c[i], c[m]]; [s[m], s[i]] = [s[i], s[m]];
+        const tc = c[m]; c[m] = c[i]; c[i] = tc;
+        const ts = s[m]; s[m] = s[i]; s[i] = ts;
         i = m;
       }
     }
-    return top;
   }
 }
 
@@ -152,14 +166,29 @@ export function routeOrthogonal(
   if (W * H * 4 > MAX_POINTS) return null;
 
   const idx = (i: number, j: number) => j * W + i;
+  // Grid points inside an obstacle, and steps between neighbours whose midpoint is inside one: each obstacle is drawn
+  // onto the grid once (every grid point and every search step used to be tested against every obstacle, which made
+  // Tidy and opening big pages slow). Same strict "inside" test as before, so the routes are unchanged.
   const blocked = new Uint8Array(W * H);
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (used.some((o) => inside(o, xs[i], ys[j]))) blocked[idx(i, j)] = 1;
+  const midX = new Float64Array(Math.max(0, W - 1)), midY = new Float64Array(Math.max(0, H - 1));
+  for (let i = 0; i + 1 < W; i++) midX[i] = (xs[i] + xs[i + 1]) / 2;
+  for (let j = 0; j + 1 < H; j++) midY[j] = (ys[j] + ys[j + 1]) / 2;
+  const stepH = new Uint8Array(Math.max(0, W - 1) * H); // (i,j) ↔ (i+1,j) at j*(W-1)+i
+  const stepV = new Uint8Array(W * Math.max(0, H - 1)); // (i,j) ↔ (i,j+1) at j*W+i
+  for (const o of used) {
+    const [x0, x1] = openRange(xs, o.left, o.right), [y0, y1] = openRange(ys, o.top, o.bottom);
+    const [mx0, mx1] = openRange(midX, o.left, o.right), [my0, my1] = openRange(midY, o.top, o.bottom);
+    for (let j = y0; j < y1; j++) {
+      for (let i = x0; i < x1; i++) blocked[j * W + i] = 1;
+      for (let i = mx0; i < mx1; i++) stepH[j * (W - 1) + i] = 1;
+    }
+    for (let j = my0; j < my1; j++) for (let i = x0; i < x1; i++) stepV[j * W + i] = 1;
+  }
   // Can we step from a grid point to its neighbour in direction d without crossing a device?
   const canStep = (i: number, j: number, d: number) => {
     const ni = i + DIRS[d].x, nj = j + DIRS[d].y;
     if (ni < 0 || nj < 0 || ni >= W || nj >= H || blocked[idx(ni, nj)]) return false;
-    const mx = (xs[i] + xs[ni]) / 2, my = (ys[j] + ys[nj]) / 2;
-    return !used.some((o) => inside(o, mx, my));
+    return nj === j ? !stepH[j * (W - 1) + Math.min(i, ni)] : !stepV[Math.min(j, nj) * W + i];
   };
 
   const si = xs.indexOf(Math.round(sa.x * 2) / 2), sj = ys.indexOf(Math.round(sa.y * 2) / 2);
@@ -177,7 +206,8 @@ export function routeOrthogonal(
   heap.push(0, start);
   let best = -1, bestCost = Infinity;
   while (heap.size) {
-    const [cost, st] = heap.pop();
+    heap.pop();
+    const cost = heap.cost, st = heap.state;
     if (cost > dist[st] || cost >= bestCost) continue;
     const d = st % 4, p = (st - d) / 4, i = p % W, j = (p - i) / W;
     if (i === ti && j === tj) {

@@ -88,7 +88,7 @@ describe('cutover plan', () => {
     const q = p();
     q.pages[0].edges.push(cab('pp', 'PP10', 'fw', 'HA', { change: 'remove' }), cab('pp', 'PP10', 'fw', 'HA', { change: 'new', cable: 'Cat6A' }));
     for (const port of ['PP12', 'PP2', 'PP11']) q.pages[0].edges.push(cab('pc', 'NIC', 'pp', port, { change: 'new' }));
-    q.pages[0].nodes.push(dev('ups', 'ups-1u', { name: 'New UPS', status: 'planned' }), dev('srv', 'server-1u', { name: 'File server' }));
+    q.pages[0].nodes.push(dev('ups', 'ups', { name: 'New UPS', status: 'planned' }), dev('srv', 'server-1u', { name: 'File server' }));
     q.racks![0].items.push({ id: 'i-ups', kind: 'device', nodeId: 'ups', u: 1, height: 1, depth: 'full' }, { id: 'i-srv', kind: 'device', nodeId: 'srv', u: 10, height: 1, depth: 'full' });
     q.racks![0].power!.push({ id: 'c2', from: 'i-srv', inlet: 'PSU', to: 'i-ups', outlet: 2 });
     const plan = cutoverPlan(q, st);

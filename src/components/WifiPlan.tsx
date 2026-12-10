@@ -1,10 +1,11 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { Panel, ViewportPortal } from '@xyflow/react';
 import { useEffect, useMemo, useState } from 'react';
 import { isWall } from '@/lib/floorplan';
-import { BANDS, coverageGrid, coverageStats, signalColour, suggestAps, TARGETS, WALL_MATERIALS, wifiModel, type Band, type WallMaterial } from '@/lib/wifi';
+import { BANDS, coverageGrid, coverageStats, floorBounds, signalColour, suggestAps, TARGETS, unionArea, WALL_MATERIALS, wifiModel, type Band, type WallMaterial } from '@/lib/wifi';
 import type { DeviceNode, MeasureNode } from '@/lib/types';
 import { getStencil, useCurrentPage, useDiagram } from '@/store/useDiagramStore';
 
@@ -44,10 +45,13 @@ export function WifiOverlay() {
   return (
     <>
       <ViewportPortal>
+        {/* Over the page background (a CAD or PDF plan: a backdrop node at z −10, earlier in the viewport, so the tie
+            goes to the map), under everything drawn (rooms at −1, items sent to back at −9 or above). The class lets
+            PNG / SVG exports take in the whole map. */}
         {/* eslint-disable-next-line @next/next/no-img-element -- a picture made here (data: URL), nothing to optimise */}
         <img
-          src={img.url} alt="" aria-hidden className="pointer-events-none absolute"
-          style={{ left: img.x, top: img.y, width: img.w, height: img.h, zIndex: -20, imageRendering: 'auto' }}
+          src={img.url} alt="" aria-hidden className="nc-wifi-map pointer-events-none absolute"
+          style={{ left: img.x, top: img.y, width: img.w, height: img.h, zIndex: -10, imageRendering: 'auto' }}
         />
       </ViewportPortal>
       <Panel position="bottom-left">
@@ -111,11 +115,24 @@ export function WifiDialog({ onClose }: { onClose: () => void }) {
   const [people, setPeople] = useState(page.wifi?.people ? String(page.wifi.people) : '');
   const [placed, setPlaced] = useState('');
 
+  // The number of people is kept however the dialog closes (Esc, ×, Close, a click outside), not only on blur.
+  const savePeople = () => {
+    const n = Number(people) > 0 ? Number(people) : undefined;
+    if (n !== page.wifi?.people) s.setPageWifi({ people: n });
+  };
+  const close = () => { savePeople(); onClose(); };
   // Esc closes this dialog only (the one on top).
-  useEscape(onClose);
+  useEscape(close);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const m = useMemo(() => wifiModel(page, getStencil), [page]);
-  const stats = useMemo(() => (m && m.aps.length ? coverageStats(coverageGrid(m, 90)!) : null), [m]);
+  // With no walls or rooms there is no floor to measure: the tiles show "—", not 0 %.
+  const stats = useMemo(() => {
+    const g = m && m.aps.length ? coverageGrid(m, 90) : null;
+    const st = g ? coverageStats(g) : null;
+    return st && st.floorCells ? st : null;
+  }, [m]);
+  const noFloor = !!m && !floorBounds(m);
   const extra = useMemo(() => (m ? suggestAps(m) : []), [m]);
   const walls = page.nodes.filter(isWall) as MeasureNode[];
   const byMaterial = WALL_MATERIALS.map((w) => ({ ...w, n: walls.filter((x) => (x.data.material ?? 'drywall') === w.value).length })).filter((w) => w.n);
@@ -123,21 +140,21 @@ export function WifiDialog({ onClose }: { onClose: () => void }) {
   const crowd = Number(people) > 0 ? Math.ceil(Number(people) / PEOPLE_PER_AP) : 0;
   const forCoverage = (m?.aps.length ?? 0) + extra.length;
   const needed = Math.max(forCoverage, crowd);
-  const area = m && m.rooms.length ? m.rooms.reduce((t, r) => t + r.w * r.h, 0) * m.metresPerPx ** 2 : 0;
+  const area = m && m.rooms.length ? unionArea(m.rooms) * m.metresPerPx ** 2 : 0;
   const feet = page.scale?.unit === 'ft';
   const areaText = area ? (feet ? `${Math.round(area * 10.7639).toLocaleString('en-US')} sq ft` : `${Math.round(area).toLocaleString('en-US')} m²`) : '';
 
-  const goTo = (id: string) => { s.selectIds([id]); onClose(); };
+  const goTo = (id: string) => { s.selectIds([id]); close(); };
 
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex max-h-[92vh] w-[min(760px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Wi-Fi plan" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={close}>
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(760px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Wi-Fi plan" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Wi-Fi plan — {page.name}</h2>
             <p className="text-[11px] text-gray-500">An estimate from the access points, walls and rooms on this floor plan. Confirm with a site survey before you install.</p>
           </div>
-          <button type="button" className="text-xl leading-none text-gray-400 hover:text-gray-700" onClick={onClose} aria-label="Close">×</button>
+          <button type="button" className="text-xl leading-none text-gray-400 hover:text-gray-700" onClick={close} aria-label="Close">×</button>
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4 text-sm text-gray-700">
@@ -164,7 +181,7 @@ export function WifiDialog({ onClose }: { onClose: () => void }) {
 
               <div className="mb-4 rounded border border-blue-200 bg-blue-50 px-3 py-2">
                 <div className="font-medium text-blue-900">
-                  {m && !m.aps.length && !extra.length ? 'Draw the rooms (zones) or walls of the floor to get a suggestion.' : (
+                  {noFloor || (m && !m.aps.length && !extra.length) ? 'Draw the rooms (zones) or walls of the floor to get a suggestion.' : (
                     <>Suggested: <b>{needed}</b> access point{needed === 1 ? '' : 's'} on this floor{areaText && <> ({areaText})</>}</>
                   )}
                 </div>
@@ -230,7 +247,7 @@ export function WifiDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         <footer className="flex justify-end border-t border-gray-200 px-4 py-2.5">
-          <button type="button" className="rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700" onClick={onClose}>Close</button>
+          <button type="button" className="rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700" onClick={close}>Close</button>
         </footer>
       </div>
     </div>

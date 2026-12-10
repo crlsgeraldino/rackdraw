@@ -97,17 +97,13 @@ function isOwn(url) {
  * smb:, ms-msdt:, search-ms:…) can start programs, and links come from user content and imported Visio files.
  */
 function openOutside(url) {
-  try {
-    const u = new URL(url);
-    if (u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'mailto:') void shell.openExternal(u.toString());
-  } catch {
-    // not a URL: ignore
-  }
+  const safe = externalUrl(url); // mail links keep only subject / body
+  if (safe) void shell.openExternal(safe);
 }
 
 /* ---------- .rackdraw files: Save / Save As, and files opened from Explorer ---------- */
 
-const { MAX_FILE, key, isUnc, mayWrite, approvedStore, writeAtomic, filesIn, suggestedPath, isClientFile } = require('./files.cjs');
+const { MAX_FILE, key, isUnc, mayWrite, approvedStore, writeAtomic, filesIn, suggestedPath, isClientFile, externalUrl } = require('./files.cjs');
 const uiScale = require('./uiScale.cjs');
 
 // Interface size (View → Interface size). RACKDRAW_UI_SCALE is what "auto" picks, whatever the screen (the app
@@ -125,7 +121,8 @@ ipcMain.handle('rd:set-ui-scale', (e, setting) => {
 });
 /**
  * Files the user picked in a Save dialog or opened (double-click, File → Open, command line): Save may write back to
- * them without asking. Kept here in the desktop app, remembered between runs; the page can't add to it.
+ * them without asking. Kept here in the desktop app, remembered between runs; the page can't add to it (a file the
+ * page asks to open, as from File → Recent, is opened but not approved by that).
  */
 let approved = null;
 /** A client file the page may open / show: one the user approved before, or a local (not network) client file. */
@@ -143,14 +140,17 @@ function openFailed(p, reason) {
   else pendingFailures.push(r);
 }
 
-/** Opens the files in the page; true when all of them could be read. */
-async function openFiles(paths) {
+/**
+ * Opens the files in the page; true when all of them could be read. `approve`: the user opened them (Explorer, the
+ * command line, Finder), so Save may write back; false for a file the page asked for.
+ */
+async function openFiles(paths, approve = true) {
   let all = true;
   for (const p of paths) {
     try {
       if ((await fsp.stat(p)).size > MAX_FILE) { openFailed(p, 'it is larger than 512 MB'); all = false; continue; }
       const bytes = new Uint8Array(await fsp.readFile(p));
-      if (/\.rackdraw$/i.test(p)) approved.add(p);
+      if (approve && /\.rackdraw$/i.test(p)) approved.add(p);
       app.addRecentDocument(p); // the taskbar icon's list (Windows jump list)
       const file = { path: p, name: path.basename(p), bytes };
       if (pageReady && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('rd:open-file', file);
@@ -237,11 +237,32 @@ async function svgToPdf(svg, width, height) {
   }
 }
 
-// File → Recent: open a client file again (only client files: .rackdraw, .rackdraw.json, .netcraft.json).
+// File → Recent: open a client file again (only client files: .rackdraw, .rackdraw.json, .netcraft.json). The path
+// comes from the page, so this doesn't approve it for Save; one the user opened or saved before stays approved.
 ipcMain.handle('rd:open-path', async (e, p) => {
   if (!isOwn(e.senderFrame?.url ?? '') || !mayTouch(p)) return false;
-  await openFiles([p]);
+  await openFiles([p], false);
   return true;
+});
+
+// Whether a client's file is still there and when it last changed (Save checks nobody changed it since; Close checks
+// it still exists before the only other copy is deleted). Client files only; a network path only once approved.
+ipcMain.handle('rd:file-info', async (e, p) => {
+  if (!isOwn(e.senderFrame?.url ?? '') || typeof p !== 'string' || !/\.(rackdraw|rackdraw\.json|netcraft\.json)$/i.test(p)) return null;
+  if (isUnc(p) && !approved.has(key(p))) return null;
+  try {
+    const st = await fsp.stat(p);
+    return st.isFile() ? { exists: true, mtime: st.mtimeMs, size: st.size } : { exists: false };
+  } catch {
+    return { exists: false };
+  }
+});
+
+// File → Open: the file the user picked in the page's Open dialog. Only the preload sends this, with the path
+// Electron gives for a File the user chose (the page can't make up a File with a path), so it is the user's choice.
+ipcMain.on('rd:picked', (e, p) => {
+  if (!isOwn(e.senderFrame?.url ?? '')) return;
+  if (typeof p === 'string' && /\.rackdraw$/i.test(p) && !isUnc(p) && isClientFile(p)) approved.add(p);
 });
 
 // Open file location: Explorer with the client's file selected.

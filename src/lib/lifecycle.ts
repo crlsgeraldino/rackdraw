@@ -112,18 +112,21 @@ export interface LifeProblem {
   message: string;
 }
 
-/** Check Diagram: out of warranty, past end of life, expiring soon, circuit contracts ending. */
+/**
+ * Check Diagram: out of warranty, past end of life, expiring soon, circuit contracts ending. All warnings, so what is
+ * about to expire shows by default (Check Diagram hides only 'info', the missing details).
+ */
 export function lifecycleProblems(p: Project, today = new Date()): LifeProblem[] {
   const out: LifeProblem[] = [];
   for (const r of lifecycleRows(p, today)) {
     if (r.eolDays !== undefined && r.eolDays < 0) out.push({ deviceId: r.deviceId, severity: 'warning', rule: 'End of life', message: `${r.device} reached end of life ${whenText(r.eolDays)} (${r.endOfLife}): plan its replacement` });
-    else if (r.eolDays !== undefined && r.eolDays <= SOON_DAYS) out.push({ deviceId: r.deviceId, severity: 'info', rule: 'End of life soon', message: `${r.device} reaches end of life ${whenText(r.eolDays)} (${r.endOfLife})` });
+    else if (r.eolDays !== undefined && r.eolDays <= SOON_DAYS) out.push({ deviceId: r.deviceId, severity: 'warning', rule: 'End of life soon', message: `${r.device} reaches end of life ${whenText(r.eolDays)} (${r.endOfLife})` });
     if (r.warrantyDays !== undefined && r.warrantyDays < 0) out.push({ deviceId: r.deviceId, severity: 'warning', rule: 'Out of warranty', message: `${r.device}: warranty ended ${whenText(r.warrantyDays)} (${r.warrantyEnd})` });
-    else if (r.warrantyDays !== undefined && r.warrantyDays <= SOON_DAYS) out.push({ deviceId: r.deviceId, severity: 'info', rule: 'Warranty ending', message: `${r.device}: warranty ends ${whenText(r.warrantyDays)} (${r.warrantyEnd})` });
+    else if (r.warrantyDays !== undefined && r.warrantyDays <= SOON_DAYS) out.push({ deviceId: r.deviceId, severity: 'warning', rule: 'Warranty ending', message: `${r.device}: warranty ends ${whenText(r.warrantyDays)} (${r.warrantyEnd})` });
   }
   for (const c of circuitRows(p, today)) {
     if (c.contractDays !== undefined && c.contractDays <= SOON_DAYS) {
-      out.push({ deviceId: c.deviceId, severity: c.contractDays < 0 ? 'warning' : 'info', rule: 'Circuit contract', message: `${c.device}: ${[c.carrier, c.circuitId].filter(Boolean).join(' ') || 'circuit'} contract ${c.contractDays < 0 ? 'ended' : 'ends'} ${whenText(c.contractDays)} (${c.contractEnd})` });
+      out.push({ deviceId: c.deviceId, severity: 'warning', rule: 'Circuit contract', message: `${c.device}: ${[c.carrier, c.circuitId].filter(Boolean).join(' ') || 'circuit'} contract ${c.contractDays < 0 ? 'ended' : 'ends'} ${whenText(c.contractDays)} (${c.contractEnd})` });
     }
   }
   return out;
@@ -133,4 +136,15 @@ export function lifecycleProblems(p: Project, today = new Date()): LifeProblem[]
 export function circuitName(c: CircuitInfo, fallback: string) {
   const what = [c.carrier, c.bandwidth, c.kind?.replace(/\s*\(.*\)$/, '')].filter(Boolean).join(' ');
   return `${what || fallback}${c.circuitId ? ` (${c.circuitId})` : ''}`;
+}
+
+/**
+ * The dates of a row that are typed but can't be read ("31/12/2026", "2027-02-29"): the row's state is "No date",
+ * yet it has a date, so Lifecycle lists it under Needs attention and says which date to fix.
+ */
+export function unreadableDates(r: Pick<LifeRow, 'warrantyEnd' | 'warrantyDays' | 'endOfLife' | 'eolDays'>): ('warranty' | 'end of life')[] {
+  const out: ('warranty' | 'end of life')[] = [];
+  if (r.warrantyEnd.trim() && r.warrantyDays === undefined) out.push('warranty');
+  if (r.endOfLife.trim() && r.eolDays === undefined) out.push('end of life');
+  return out;
 }
