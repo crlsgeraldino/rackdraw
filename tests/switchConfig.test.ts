@@ -40,7 +40,7 @@ describe('switch configuration starter', () => {
     const sw = p.pages[0].nodes[0] as DeviceNode;
     const ios = interfaceNames(sw, st('switch-24-poe'), 'ios');
     assert.equal(ios.get('P1'), 'GigabitEthernet1/0/1');
-    assert.equal(ios.get('SFP1'), 'TenGigabitEthernet1/1/1');
+    assert.equal(ios.get('SFP1'), 'GigabitEthernet1/1/1', 'the 24-port PoE switch has 1G SFP cages (f10 #11)');
     assert.equal(ios.get('P11'), 'Gi1/0/11');
     const cx = interfaceNames(sw, st('switch-24-poe'), 'aoscx');
     assert.equal(cx.get('P24'), '1/1/24');
@@ -56,7 +56,7 @@ describe('switch configuration starter', () => {
     assert.deepEqual([plans.get('P3')!.mode, plans.get('P3')!.vlans, plans.get('P3')!.poe], ['access', [10], true]);
     assert.equal(plans.get('P3')!.description, 'Front desk PC via Panel A 7');
     assert.equal(plans.get('SFP1')!.mode, 'trunk');
-    assert.deepEqual(plans.get('SFP1')!.vlans, [10, 20], 'carries the access VLANs of the switch');
+    assert.deepEqual(plans.get('SFP1')!.vlans, [10, 20, 99], 'carries the access VLANs of the switch and its management VLAN');
     assert.equal(plans.get('P7')!.mode, 'off');
     assert.equal(plans.get('P9')!.mode, 'unknown', 'in use, no VLAN: left alone');
     assert.equal(plans.get('P13')!.mode, 'unused');
@@ -68,13 +68,13 @@ describe('switch configuration starter', () => {
     const sw = p.pages[0].nodes[0] as DeviceNode;
     const ios = switchConfig(p, sw, st, { style: 'ios', date: '2026-11-24' });
     for (const line of ['hostname Office-SW', 'vlan 10', ' name Staff_data', 'interface GigabitEthernet1/0/3', ' switchport access vlan 10', ' power inline auto',
-      'interface TenGigabitEthernet1/1/1', ' switchport trunk allowed vlan 10,20', 'interface Gi1/0/11', 'interface Vlan99', ' ip address 10.0.99.5 255.255.255.0', 'ip default-gateway 10.0.99.1']) {
+      'interface GigabitEthernet1/1/1', ' switchport trunk allowed vlan 10,20,99', 'interface Gi1/0/11', 'interface Vlan99', ' ip address 10.0.99.5 255.255.255.0', 'ip default-gateway 10.0.99.1']) {
       assert.ok(ios.split('\n').includes(line), `IOS: ${line}`);
     }
     assert.ok(/interface GigabitEthernet1\/0\/7\n description [^\n]*\n? shutdown|interface GigabitEthernet1\/0\/7\n shutdown/.test(ios), 'disabled port shut down');
     assert.ok(ios.includes('No VLAN documented for port 9: left as it is.'));
     const cx = switchConfig(p, sw, st, { style: 'aoscx', date: '2026-11-24' });
-    for (const line of ['interface 1/1/3', '    vlan access 10', '    vlan trunk allowed 10,20', 'interface vlan 99', '    ip address 10.0.99.5/24', 'ip route 0.0.0.0/0 10.0.99.1']) assert.ok(cx.split('\n').includes(line), `CX: ${line}`);
+    for (const line of ['interface 1/1/3', '    vlan access 10', '    vlan trunk allowed 10,20,99', 'interface vlan 99', '    ip address 10.0.99.5/24', 'ip route 0.0.0.0/0 10.0.99.1']) assert.ok(cx.split('\n').includes(line), `CX: ${line}`);
     const table = switchConfig(p, sw, st, { style: 'table' });
     assert.ok(table.includes('3\tFront desk PC via Panel A 7\tAccess (untagged)\t10\tYes\tYes'));
     for (const t of [ios, cx, table]) assert.ok(!/password|secret|community|key /i.test(t.replace(/passwords, SNMP/g, '')), 'no secrets');

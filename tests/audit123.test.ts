@@ -101,9 +101,9 @@ describe('files and pastes', () => {
 });
 
 describe('IP and VLAN checks', () => {
-  it('an IP written on a port that another device uses is a duplicate', () => {
+  it('an IP written on a port is the IP of what is plugged in: repeating that device\'s IP is fine (f10 #3)', () => {
     const p = project([dev('fw', 'firewall', { ports: { X0: { ip: '10.0.0.1' } } }), dev('srv', 'server', { ip: '10.0.0.1' })]);
-    assert.ok(checkProject(p, st).some((x) => x.rule === 'Duplicate IP' && /port .*10\.0\.0\.1 is also used by srv/.test(x.message)));
+    assert.ok(!checkProject(p, st).some((x) => x.rule === 'Duplicate IP'));
   });
 
   it('Next free skips addresses written on ports, and the network address is not counted as used', () => {

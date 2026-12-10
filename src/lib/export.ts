@@ -8,7 +8,7 @@ import { money, projectQuote, quoteScopeNote, quoteTableRows } from './quote';
 import { getPref } from './prefs';
 import { scrubSecrets } from './redact';
 import { DEFAULT_SETUP, PAPER } from './pageSetup';
-import { deviceIps, ipPlanProblems, subnetUsage, vlanOfIp } from './ipam';
+import { deviceAddresses, ipPlanProblems, subnetUsage, vlanOfIp } from './ipam';
 import { circuitRows, LIFE_STATES, lifecycleRows, whenText } from './lifecycle';
 import { getViewportForBounds, type Rect } from '@xyflow/react';
 import { toPng, toSvg } from 'html-to-image';
@@ -319,9 +319,9 @@ export function ipPlanRows(p: Project) {
     plan: subnetUsage(p).map((u) => ({
       vlan: u.vlan.vlan, name: u.vlan.name, subnet: u.vlan.subnet ?? '', gateway: u.vlan.gateway ?? '',
       dhcp: u.vlan.dhcpStart && u.vlan.dhcpEnd ? `${u.vlan.dhcpStart} - ${u.vlan.dhcpEnd}` : '',
-      use: u.subnet ? `${u.used} static, ${u.dhcp} DHCP, ${u.free} free of ${u.subnet.hosts}` : '', next: u.next ?? '', notes: u.vlan.notes ?? '',
+      use: u.subnet ? `${u.used} static, ${u.dhcp} DHCP, ${u.free} free of ${u.subnet.hosts}` : u.subnet6 ? `${u.used} static, ${u.freeText} free` : '', next: u.next ?? '', notes: u.vlan.notes ?? '',
     })),
-    ips: deviceIps(p).sort((a, b) => a.n - b.n).map((x) => {
+    ips: deviceAddresses(p).map((x) => {
       const v = vlanOfIp(x.ip, vlans);
       return { ip: x.ip, device: x.device.data.name, vlan: v ? `${v.vlan} ${v.name}`.trim() : '', check: problems.filter((pr) => pr.deviceId === x.device.id).map((pr) => pr.rule).join('; ') };
     }),
