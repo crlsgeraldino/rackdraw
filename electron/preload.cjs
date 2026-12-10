@@ -35,8 +35,14 @@ contextBridge.exposeInMainWorld('rackdrawDesktop', {
   openPath: (path) => ipcRenderer.invoke('rd:open-path', path),
   /** Shows a client file in Explorer. */
   showInFolder: (path) => ipcRenderer.invoke('rd:show-in-folder', path),
-  /** Where a file chosen in File → Open is on disk ('' if unknown), so Save can write back to it. */
+  /**
+   * Where a file chosen in File → Open is on disk ('' if unknown), so Save can write back to it. Only a File the user
+   * picked (or dropped) has a path, so the desktop app approves that file for Save.
+   */
   pathOf: (file) => {
-    try { return webUtils.getPathForFile(file) || ''; } catch { return ''; }
+    let p = '';
+    try { p = webUtils.getPathForFile(file) || ''; } catch { return ''; }
+    if (p) ipcRenderer.send('rd:picked', p);
+    return p;
   },
 });

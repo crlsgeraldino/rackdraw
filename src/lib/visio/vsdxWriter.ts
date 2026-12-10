@@ -11,6 +11,35 @@ import { strToU8, zipSync } from 'fflate';
 /** Shape Data field that tells RackDraw which of its own items a Visio shape was (door, window…). */
 export const RD_SHAPE = 'RackDraw shape';
 
+/** Shape Data fields that carry a camera's view (which way, how wide, how far), so it survives a trip through Visio. */
+export const CAMERA_FIELDS = { direction: 'Camera direction', angle: 'Camera angle', range: 'Camera range', unit: 'Camera range unit' } as const;
+
+/** A camera's view as Shape Data rows (only what was set). */
+export function cameraViewRows(v: { direction?: number; angle?: number; range?: number; unit?: string } | undefined): [string, string][] {
+  if (!v) return [];
+  const out: [string, string][] = [];
+  for (const k of ['direction', 'angle', 'range'] as const) {
+    const n = v[k];
+    if (typeof n === 'number' && Number.isFinite(n)) out.push([CAMERA_FIELDS[k], String(n)]);
+  }
+  if (v.unit === 'ft' || v.unit === 'm') out.push([CAMERA_FIELDS.unit, v.unit]);
+  return out;
+}
+
+/** The camera view read back from a shape's Shape Data (raw: clean it with cleanCameraView), or undefined. */
+export function cameraViewFromRows(data: Record<string, string>): { direction?: number; angle?: number; range?: number; unit?: string } | undefined {
+  const out: { direction?: number; angle?: number; range?: number; unit?: string } = {};
+  let any = false;
+  for (const k of ['direction', 'angle', 'range'] as const) {
+    const raw = data[CAMERA_FIELDS[k]];
+    const n = raw == null || raw.trim() === '' ? NaN : Number(raw);
+    if (Number.isFinite(n)) { out[k] = n; any = true; }
+  }
+  const u = data[CAMERA_FIELDS.unit]?.trim().toLowerCase();
+  if (u === 'ft' || u === 'm') { out.unit = u; any = true; }
+  return any ? out : undefined;
+}
+
 export interface VPt { x: number; y: number }
 export interface VBox { x: number; y: number; w: number; h: number }
 

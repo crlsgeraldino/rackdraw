@@ -124,4 +124,21 @@ function suggestedPath(given, name, documents) {
   return path.join(documents, /\.rackdraw$/i.test(clean) ? clean : `${clean}.rackdraw`);
 }
 
-module.exports = { RD_MIME, MAX_FILE, key, isUnc, isRackdrawOnDisk, mayWrite, approvedStore, writeAtomic, filesIn, suggestedPath, isClientFile };
+/**
+ * A diagram link the default browser / mail app may open, or null. Only web and mail links: other schemes (file:,
+ * smb:, ms-msdt:, search-ms:…) can start programs. A mail link keeps only its subject and body: attach=, cc=, bcc=
+ * and the like are dropped (some mail clients attach a local file named in attach=).
+ */
+function externalUrl(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return null; }
+  if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+  if (u.protocol !== 'mailto:') return null;
+  const s = u.toString();
+  const q = s.indexOf('?');
+  if (q < 0) return s;
+  const keep = s.slice(q + 1).split('#')[0].split('&').filter((p) => /^(subject|body)=/i.test(p));
+  return s.slice(0, q) + (keep.length ? `?${keep.join('&')}` : '');
+}
+
+module.exports = { RD_MIME, MAX_FILE, key, isUnc, isRackdrawOnDisk, mayWrite, approvedStore, writeAtomic, filesIn, suggestedPath, isClientFile, externalUrl };

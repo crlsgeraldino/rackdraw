@@ -9,10 +9,10 @@ import { realLength } from '../units';
 import { turnedBox } from '../rotation';
 import { expandFields } from '../headerFooter';
 import { allLinks, listLines, patternOf, type Crop, type TextLook } from '../types';
-import { resolveLink } from '../links';
+import { resolveLink, safeMailto } from '../links';
 import { realArea } from '../units';
 import type { AppNode, CableData, DeviceNode, Page, Project, StencilDef } from '../types';
-import { RD_SHAPE, writeVsdx, type VPage, type VPt, type VShape } from './vsdxWriter';
+import { cameraViewRows, RD_SHAPE, writeVsdx, type VPage, type VPt, type VShape } from './vsdxWriter';
 import { cableText, edgeRole, roleLabel } from '../cableRole';
 import { drawingCables, isRackOnly } from '../rackOnly';
 import { drawsAsSymbol, logicalKind, logicalSrc, symbolStencil } from '../logicalIcon';
@@ -105,6 +105,26 @@ function cropPicture(src: string, size: { w: number; h: number }, c: Crop, flipX
     img.onerror = () => resolve(src);
     img.src = src;
   });
+}
+
+/**
+ * An item's links as Visio hyperlinks: only what RackDraw itself opens (web and mail addresses, and pages of this
+ * client). file:, UNC (\\server\share), javascript: and other links are left out: Visio would open them on Ctrl+click
+ * (a UNC link even sends the user's Windows sign-in to that server). Mail links lose any query but subject and body.
+ */
+export function visioLinks(links: { label?: string; address: string }[], pages: { id: string; name: string }[]): { label?: string; address?: string; subAddress?: string }[] {
+  const out: { label?: string; address?: string; subAddress?: string }[] = [];
+  for (const l of links) {
+    const t = resolveLink(l.address);
+    if (t?.kind === 'page') {
+      const page = pages.find((p) => p.id === t.pageId);
+      if (page) out.push({ label: l.label, subAddress: page.name });
+    } else if (t?.kind === 'url') {
+      const url = safeMailto(t.url);
+      if (url) out.push({ label: l.label, address: url });
+    }
+  }
+  return out;
 }
 
 export async function exportVsdx(project: Project, ctx: ExportContext): Promise<Uint8Array> {
@@ -384,6 +404,7 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
             ] as [string, string | undefined][]).filter((x): x is [string, string] => !!x[1]),
             ...(d.extraFields ?? []).filter((f) => f.value).map((f) => [f.label || 'Field', f.value] as [string, string]),
             ...(d.notes ? [['Notes', d.notes] as [string, string]] : []),
+            ...cameraViewRows(d.cameraView),
           ];
           // Ports become Visio connection points (named after the port), so cables can be glued to them in Visio.
           // A turned device: the picture at its own size around the same centre, with Visio's Angle (counter-clockwise).
@@ -428,10 +449,8 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       const links = n.type === 'backdrop' ? [] : allLinks(n.data);
       const main = zones[z0] ?? front[f0];
       if (links.length && main) {
-        main.links = links.map((l) => {
-          const t = resolveLink(l.address);
-          return t?.kind === 'page' ? { label: l.label, subAddress: project.pages.find((p) => p.id === t.pageId)?.name ?? '' } : { label: l.label, address: t?.kind === 'url' ? t.url : l.address };
-        });
+        const safe = visioLinks(links, project.pages);
+        if (safe.length) main.links = safe;
       }
       // Everything drawn for an item on a layer (picture, label, info box) goes on that Visio layer.
       const li = layerIdx(layer);
