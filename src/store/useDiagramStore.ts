@@ -7,7 +7,7 @@ import { addEdge, type Connection, type EdgeChangeset, type NodeChangeset } from
 import { isPassThrough } from '@/lib/trace';
 import { isShelfDevice, mountInto, planRacks, rackUnitsOf } from '@/lib/autoRack';
 import { placeOnShelf, shelfWidth } from '@/lib/rackShelf';
-import { plugInAll } from '@/lib/powerCords';
+import { plugInAll, poweredInLoop, validCords } from '@/lib/powerCords';
 import { backIds, backOf, backPortId, deviceName, withBack } from '@/lib/backView';
 import { labelledCables } from '@/lib/labels';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
@@ -2588,7 +2588,6 @@ export const useDiagram = create<DiagramState>()(
           const slot = end === 'to' ? Number(target.slot) : String(target.slot);
           if (c[k1] === target.item && c[k2] === slot) return false;
           if (end === 'to' ? target.item === c.from : target.item === c.to) return false; // into itself
-          get().snapshot();
           const old = { item: c[k1], slot: c[k2] };
           const power = (r.power ?? []).map((x) => {
             if (x.id === cordId) return { ...x, [k1]: target.item, [k2]: slot };
@@ -2596,6 +2595,17 @@ export const useDiagram = create<DiagramState>()(
             if (x[k1] === target.item && x[k2] === slot) return { ...x, [k1]: old.item, [k2]: old.slot };
             return x;
           });
+          // Refused when the move (or the cord it swaps over) would leave a cord that doesn't work: into itself, a loop
+          // of PDUs feeding each other, an inlet or outlet that isn't there. Every cord that worked must still work.
+          const devs = new Map(cur().pages.flatMap((pg) => pg.nodes).filter((n): n is DeviceNode => n.type === 'device').map((n) => [n.id, n]));
+          const custom = get().customStencils;
+          const stencilOf = (id: string) => findStencil(id, custom);
+          const was = validCords(r, devs, stencilOf), now = validCords({ ...r, power }, devs, stencilOf);
+          const after = new Set(now.map((x) => x.id));
+          if (!after.has(cordId) || was.some((x) => !after.has(x.id))) return false;
+          const looped = poweredInLoop(was);
+          if ([...poweredInLoop(now)].some((id) => !looped.has(id))) return false;
+          get().snapshot();
           commit({ racks: racks.map((x) => (x.id === rackId ? { ...x, power } : x)) });
           return true;
         },

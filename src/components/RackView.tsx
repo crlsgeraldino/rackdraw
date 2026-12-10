@@ -9,7 +9,7 @@ import { activePage, allDevices } from '@/lib/project';
 import { openPortMap } from '@/lib/events';
 import { isShelfDevice, isSmallGear, rackable, rackKitFor, rackUnitsOf } from '@/lib/autoRack';
 import { shelfAt } from '@/lib/rackShelf';
-import { inletsOf, powerLoads, powerSources, sourceOf, validCords } from '@/lib/powerCords';
+import { inletsOf, powerLoads, powerSources, sourceOf, staleCords, validCords } from '@/lib/powerCords';
 import { ACCESSORIES, RACK_SIZES, RACK_TYPES, fits, findFreeU, freeSide, rackLabel, usedUnits } from '@/lib/rack';
 import { groupLibraries } from '@/lib/libraries';
 import { patchRows, rackCables, rackPortStates } from '@/lib/rackPatching';
@@ -745,8 +745,9 @@ function RackPowerCords({ rack, watts, circuitW }: { rack: Rack; watts: (nodeId:
   const { plugInRack, snapshot, updateRack } = useDiagram.getState();
   const sources = powerSources(rack, devices, stencil);
   if (!sources.length) return <p className="mt-2 text-[11px] text-gray-500">Power cords: add a PDU (accessories) or a UPS to plug the equipment in.</p>;
-  const loads = powerLoads(rack, devices, stencil, watts, circuitW);
+  const loads = powerLoads(rack, devices, stencil, watts, circuitW, rack.feedVolts);
   const cords = validCords(rack, devices, stencil);
+  const stale = staleCords(rack, devices, stencil);
   return (
     <div className="mt-3">
       <div className="flex items-center text-[11px] uppercase tracking-wide text-gray-500">
@@ -765,6 +766,7 @@ function RackPowerCords({ rack, watts, circuitW }: { rack: Rack; watts: (nodeId:
               <dd title={s.assumed ? (s.kind === 'ups' ? 'UPS rating assumed: set it on the UPS' : 'PDU rating assumed (15 A at 120 V): set the rack circuit') : undefined}>
                 <span className="inline-block h-1.5 w-10 overflow-hidden rounded bg-gray-200 align-middle"><span className={`block h-full ${pct > 1 ? 'bg-red-500' : pct > 0.8 ? 'bg-amber-500' : 'bg-green-500'}`} style={{ width: `${Math.min(100, pct * 100)}%` }} /></span>
                 <span className="ml-1.5">{s.loadW} / {s.capacityW} W{s.assumed && <span className="text-gray-400"> *</span>}</span>
+                <span className="ml-1.5 text-gray-500" title={`Current at ${s.volts} V${rack.feedVolts ? '' : ' (set the rack circuit for its own voltage)'}; outlets with a cord in them`}>· {s.amps} A · {s.outletsUsed}/{s.outlets} outlets</span>
               </dd>
             </Fragment>
           );
@@ -772,6 +774,12 @@ function RackPowerCords({ rack, watts, circuitW }: { rack: Rack; watts: (nodeId:
       </dl>
       {loads.unplugged.length > 0 && <p className="mt-1 text-[11px] text-amber-700">⚠ Not plugged in: {loads.unplugged.join(', ')}</p>}
       {loads.warnings.map((w, i) => <p key={i} className="text-[11px] text-amber-700">⚠ {w}</p>)}
+      {stale.length > 0 && (
+        <p className="mt-1 text-[11px] text-amber-700">
+          ⚠ {stale.length} power cord{stale.length === 1 ? ' no longer fits' : 's no longer fit'} (a power supply or outlet was removed, or it would make a loop) and {stale.length === 1 ? 'is' : 'are'} ignored.{' '}
+          <button className="underline hover:text-amber-900" onClick={() => { snapshot(); updateRack(rack.id, { power: cords }); }}>Remove {stale.length === 1 ? 'it' : 'them'}</button>
+        </p>
+      )}
       <p className="mt-1 text-[10px] text-gray-400">Cords are drawn on the back of the rack. Select a device to choose the outlet of each power supply.</p>
     </div>
   );
@@ -865,7 +873,8 @@ function RackProps({ rack, onHot }: { rack: Rack; onHot: (id: string | null) => 
         </Field>
       </div>
       <label className="mb-1 flex items-center gap-1.5 text-xs text-gray-700"><input type="checkbox" className="accent-blue-600" checked={!!rack.redundantFeeds} onChange={(e) => { snapshot(); updateRack(rack.id, { redundantFeeds: e.target.checked || undefined }); }} /> A + B feeds (each carries the whole rack)</label>
-      {pw.warnings.map((w, i) => <p key={i} className="text-[11px] text-amber-700">⚠ {w}</p>)}
+      {/* The cords' own warnings show with the cords, below. */}
+      {pw.warnings.filter((w) => !pw.cords?.warnings.includes(w)).map((w, i) => <p key={i} className="text-[11px] text-amber-700">⚠ {w}</p>)}
       <RackPowerCords rack={rack} watts={(id) => pw.items.find((x) => x.nodeId === id)?.w ?? 0} circuitW={pw.circuit?.continuousW} />
       <p className="mt-1 text-[10px] text-gray-400">
         Adds each device&apos;s Power (W) and Weight, or a typical figure for built-in equipment{pw.typicalCount ? ` (${pw.typicalCount} typical)` : ''}, plus the PoE switches deliver. Heat = W × 3.412.{pw.ups.some((u) => u.assumed) ? ' * UPS rating assumed: set it on the UPS.' : ''}

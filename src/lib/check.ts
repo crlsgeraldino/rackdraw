@@ -191,11 +191,12 @@ export function checkProject(p: Project, stencilOf: (id: string) => StencilDef |
     }
   }
 
-  // Racks: circuit over its continuous rating, UPS overloaded or with little runtime.
+  // Racks: circuit over its continuous rating, UPS overloaded or with little runtime, and with power cords drawn, what
+  // the cords show (a PDU or UPS overloaded, no redundancy, equipment not plugged in, PDUs plugged into each other).
   for (const r of p.racks ?? []) {
     const pw = rackPower(p, r, stencilOf);
     const anchor = r.items.map((it) => it.nodeId).find((id) => id && pageOfDevice.has(id));
-    for (const w of pw.warnings) add(/over the|overloaded/.test(w) ? 'warning' : 'info', 'Rack power', `${r.name}: ${w}`, anchor ? pageOfDevice.get(anchor)! : p.pages[0].id, 'node', anchor ?? '');
+    for (const w of pw.warnings) add(/over the|overloaded|none of them has power/.test(w) ? 'warning' : 'info', 'Rack power', `${r.name}: ${w}`, anchor ? pageOfDevice.get(anchor)! : p.pages[0].id, 'node', anchor ?? '');
   }
 
   // Compliance scope and data flows (Data → Compliance): shown on the Logical network page when there is one.

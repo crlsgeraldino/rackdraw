@@ -4,7 +4,7 @@
  * racks and rack accessories, and the circuits and services the sites need. Plus port capacity per switch.
  */
 import { rackKitFor } from './autoRack';
-import { validCords } from './powerCords';
+import { sourceOf, validCords } from './powerCords';
 import { circuitName } from './lifecycle';
 import { lengthFt } from './length';
 import { allDevices } from './project';
@@ -235,8 +235,13 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
       const kit = d ? rackKitFor(st(d), !!it.shelf) : undefined;
       if (kit) count(accessories, kit);
     }
-    // Power cords drawn in the rack (a device's supply to a PDU / UPS outlet); a PDU comes with its own input cord.
-    const cords = validCords(r, byId, stencil).filter((c) => r.items.find((it) => it.id === c.from)?.kind === 'device');
+    // Power cords drawn in the rack (a device's supply to a PDU / UPS outlet); a PDU, accessory or switched device,
+    // comes with its own input cord.
+    const cords = validCords(r, byId, stencil).filter((c) => {
+      const it = r.items.find((x) => x.id === c.from);
+      const d = it?.nodeId ? byId.get(it.nodeId) : undefined;
+      return it?.kind === 'device' && !sourceOf(it, d, d ? stencil(d.data.stencilId) : undefined);
+    });
     if (cords.length) count(accessories, 'Power cord C13–C14, 2 ft', cords.length);
     count(accessories, 'Cage nuts and screws (pack of 50)', Math.max(1, Math.ceil(r.items.filter((it) => !it.shelf).length * 4 / 50)));
   }

@@ -64,14 +64,27 @@ function rackParts(rack: Rack, devices: Map<string, DeviceNode>, stencil: Stenci
 export const powerSources = (rack: Rack, devices: Map<string, DeviceNode>, stencil: Stencils) =>
   rackParts(rack, devices, stencil).map((x) => x.source).filter((s): s is PowerSource => !!s).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'pdu' ? -1 : 1));
 
-/** The cords that still make sense (both ends in the rack, the inlet and outlet exist), one per inlet and outlet. */
-export function validCords(rack: Rack, devices: Map<string, DeviceNode>, stencil: Stencils): PowerCord[] {
+/**
+ * The cords whose ends still exist (both items in the rack, the inlet is one the item has, the outlet is within the
+ * PDU / UPS's outlets, not into itself), even when two share an inlet or an outlet (a cutover plan's old and new cord).
+ */
+export function fittingCords(rack: Rack, devices: Map<string, DeviceNode>, stencil: Stencils): PowerCord[] {
   const parts = new Map(rackParts(rack, devices, stencil).map((x) => [x.it.id, x]));
-  const usedIn = new Set<string>(), usedOut = new Set<string>();
   return (rack.power ?? []).filter((c) => {
     const from = parts.get(c.from), to = parts.get(c.to)?.source;
     if (!from || !to || c.from === c.to || !from.inlets.some((i) => i.id === c.inlet)) return false;
-    if (!Number.isInteger(c.outlet) || c.outlet < 1 || c.outlet > to.outlets) return false;
+    return Number.isInteger(c.outlet) && c.outlet >= 1 && c.outlet <= to.outlets;
+  });
+}
+
+/**
+ * The cords that still make sense (both ends in the rack, the inlet and outlet exist), one per inlet and outlet.
+ * Everything that reads the cords goes through this, so a cord left stale (fewer supplies, fewer outlets) is ignored
+ * everywhere alike, until it is removed or fits again.
+ */
+export function validCords(rack: Rack, devices: Map<string, DeviceNode>, stencil: Stencils): PowerCord[] {
+  const usedIn = new Set<string>(), usedOut = new Set<string>();
+  return fittingCords(rack, devices, stencil).filter((c) => {
     const a = `${c.from}|${c.inlet}`, b = `${c.to}|${c.outlet}`;
     if (usedIn.has(a) || usedOut.has(b)) return false;
     usedIn.add(a); usedOut.add(b);
@@ -124,6 +137,18 @@ export function plugInAll(rack: Rack, devices: Map<string, DeviceNode>, stencil:
   return cords;
 }
 
+/** PDUs whose power leads round in a loop (PDU A into PDU B into PDU A) instead of to a UPS or the wall. */
+export function poweredInLoop(cords: PowerCord[]): Set<string> {
+  const out = new Set<string>();
+  for (const c of cords) {
+    const seen = new Set<string>([c.from]);
+    let at: string | undefined = c.to;
+    while (at && !seen.has(at)) { seen.add(at); const here: string = at; at = cords.find((x) => x.from === here)?.to; }
+    if (at === c.from) out.add(c.from);
+  }
+  return out;
+}
+
 export interface SourceLoad extends PowerSource {
   /** Watts drawn in normal running (supplies share the load). */
   loadW: number;
@@ -132,13 +157,24 @@ export interface SourceLoad extends PowerSource {
   capacityW: number;
   /** The capacity is a typical figure (PDU without a circuit set, UPS without a size). */
   assumed: boolean;
+  /** Current drawn in normal running, at the rack circuit's voltage (120 V when it isn't set). */
+  amps: number;
+  volts: number;
+  /** Outlets with a cord in them. */
+  outletsUsed: number;
+}
+
+/** The cords drawn that no longer fit (a supply or outlet gone, a second cord on one inlet or outlet). */
+export function staleCords(rack: Rack, devices: Map<string, DeviceNode>, stencil: Stencils): PowerCord[] {
+  const ok = new Set(validCords(rack, devices, stencil).map((c) => c.id));
+  return (rack.power ?? []).filter((c) => !ok.has(c.id));
 }
 
 /**
  * The load on each PDU and UPS from the cords (a device's watts split over its plugged supplies; a PDU fed by a UPS
  * adds its load to the UPS), the devices left unplugged, and warnings: overloaded, no redundancy, failover overload.
  */
-export function powerLoads(rack: Rack, devices: Map<string, DeviceNode>, stencil: Stencils, watts: (nodeId: string) => number, circuitW?: number): { sources: SourceLoad[]; unplugged: string[]; warnings: string[] } {
+export function powerLoads(rack: Rack, devices: Map<string, DeviceNode>, stencil: Stencils, watts: (nodeId: string) => number, circuitW?: number, volts = 120): { sources: SourceLoad[]; unplugged: string[]; warnings: string[] } {
   const parts = rackParts(rack, devices, stencil);
   const byItem = new Map(parts.map((x) => [x.it.id, x]));
   const cords = validCords(rack, devices, stencil);
@@ -154,12 +190,31 @@ export function powerLoads(rack: Rack, devices: Map<string, DeviceNode>, stencil
     const up = cords.find((c) => c.from === itemId);
     return up && !seen.has(up.to) ? feedOf(up.to, seen) : itemId;
   };
+  // Every source upstream of a source (a PDU on a PDU on a UPS: both), itself included; a loop stops where it started.
+  const upstream = (itemId: string) => {
+    const seen = new Set<string>([itemId]), queue = [itemId];
+    while (queue.length) {
+      const at = queue.shift()!;
+      for (const c of cords) if (c.from === at && !seen.has(c.to) && byItem.get(c.to)?.source) { seen.add(c.to); queue.push(c.to); }
+    }
+    return seen;
+  };
+  // If the other feed fails, a source carries the whole of every device that has a supply leading to it, once per
+  // device however many of its supplies (or PDUs) lead there.
+  const reachers = new Map<string, Set<string>>();
   for (const x of parts) {
-    if (x.source || !x.inlets.length || !x.d) continue;
+    if (!x.inlets.length || !x.d) continue;
     const mine = cords.filter((c) => c.from === x.it.id);
-    if (!mine.length) { unplugged.push(x.d.data.name); continue; }
+    // A PDU or UPS isn't "equipment left unplugged"; a switched PDU's own draw still goes up its input cord.
+    if (!mine.length) { if (!x.source) unplugged.push(x.d.data.name); continue; }
     const w = watts(x.d.id);
-    for (const c of mine) { add(load, c.to, w / mine.length); add(fail, c.to, w); }
+    for (const c of mine) add(load, c.to, w / mine.length);
+    const fed = new Set(mine.flatMap((c) => [...upstream(c.to)]));
+    for (const s of fed) {
+      if (!reachers.has(s)) reachers.set(s, new Set());
+      if (!reachers.get(s)!.has(x.it.id)) { reachers.get(s)!.add(x.it.id); add(fail, s, w); }
+    }
+    if (x.source) continue;
     if (x.inlets.length > 1) {
       if (mine.length < x.inlets.length) warnings.push(`${x.d.data.name}: only ${mine.length} of its ${x.inlets.length} power supplies are plugged in`);
       else if (new Set(mine.map((c) => c.to)).size === 1) warnings.push(`${x.d.data.name}: both power supplies are on ${byItem.get(mine[0].to)?.source?.label}, so it has no redundancy`);
@@ -168,31 +223,23 @@ export function powerLoads(rack: Rack, devices: Map<string, DeviceNode>, stencil
   }
   // A PDU's load reaches every source upstream of it (a PDU on a PDU on a UPS: both), each once, whatever order the
   // cords were made in; a loop of PDUs doesn't count a load twice.
-  const direct = new Map(load), directFail = new Map(fail);
+  const direct = new Map(load);
   for (const s of sources) {
-    const w = direct.get(s.itemId) ?? 0, f = directFail.get(s.itemId) ?? 0;
-    if (!w && !f) continue;
-    const seen = new Set([s.itemId]);
-    const queue = [s.itemId];
-    while (queue.length) {
-      const at = queue.shift()!;
-      for (const c of cords) {
-        if (c.from !== at || seen.has(c.to) || !byItem.get(c.to)?.source) continue;
-        seen.add(c.to);
-        add(load, c.to, w);
-        add(fail, c.to, f);
-        queue.push(c.to);
-      }
-    }
+    const w = direct.get(s.itemId) ?? 0;
+    if (!w) continue;
+    for (const u of upstream(s.itemId)) if (u !== s.itemId) add(load, u, w);
   }
+  const loop = poweredInLoop(cords);
+  if (loop.size) warnings.push(`${sources.filter((s) => loop.has(s.itemId)).map((s) => s.label).join(' and ')} are plugged into each other, so none of them has power`);
   const out = sources.map((s): SourceLoad => {
     const x = byItem.get(s.itemId)!;
     const ups = s.kind === 'ups' && x.d ? upsRating(x.d) : undefined;
     const capacityW = ups ? ups.capacityW : circuitW ?? PDU_DEFAULT_W;
     const loadW = Math.round(load.get(s.itemId) ?? 0), failoverW = Math.round(fail.get(s.itemId) ?? 0);
     if (loadW > capacityW) warnings.push(`${s.label} is overloaded: ${loadW} W of ${capacityW} W`);
-    else if (failoverW > capacityW) warnings.push(`If the other feed fails, ${s.label} would carry ${failoverW} W of ${capacityW} W`);
-    return { ...s, loadW, failoverW, capacityW, assumed: ups ? ups.assumed : circuitW === undefined };
+    else if (failoverW > loadW && failoverW > capacityW) warnings.push(`If the other feed fails, ${s.label} would carry ${failoverW} W of ${capacityW} W`);
+    const outletsUsed = new Set(cords.filter((c) => c.to === s.itemId).map((c) => c.outlet)).size;
+    return { ...s, loadW, failoverW, capacityW, assumed: ups ? ups.assumed : circuitW === undefined, amps: Math.round((loadW / volts) * 10) / 10, volts, outletsUsed };
   });
   return { sources: out, unplugged, warnings };
 }

@@ -71,6 +71,12 @@ export function rackOverview(p: Project, stencil: (id: string) => StencilDef | u
     if (worst && worst.pct > 1) checks.push({ level: 'bad', text: `${worst.name} overloaded (${pct(worst.pct)})` });
     else if (worst && worst.pct > 0.8) checks.push({ level: 'warn', text: `${worst.name} above 80% (${pct(worst.pct)})` });
     if (runtimeMin !== undefined && runtimeMin < 5 && !(worst && worst.pct > 1)) checks.push({ level: 'warn', text: `UPS runtime about ${fmtRuntime(runtimeMin)}` });
+    // The power cords' own findings (a PDU overloaded, no redundancy, equipment not plugged in); a UPS overload is
+    // already the line above.
+    for (const w of pw.cords?.warnings ?? []) {
+      if (pw.ups.some((u) => w.startsWith(`${u.name} is overloaded`))) continue;
+      checks.push({ level: /overloaded/.test(w) ? 'bad' : 'warn', text: w });
+    }
     const level: Level = checks.some((c) => c.level === 'bad') ? 'bad' : checks.length ? 'warn' : 'ok';
     return {
       id: r.id, name: r.name, location: r.location ?? '', units: r.units, usedU, largestFreeU, space,

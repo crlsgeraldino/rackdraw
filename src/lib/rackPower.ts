@@ -4,6 +4,7 @@
  * (against the 80% continuous rating), and how long its UPS holds it up.
  */
 import { POE_WATTS } from './bom';
+import { powerLoads, staleCords, validCords, type SourceLoad } from './powerCords';
 import type { DeviceNode, Project, Rack, StencilDef } from './types';
 
 type Stencils = (id: string) => StencilDef | undefined;
@@ -68,7 +69,11 @@ export interface RackPower {
   typicalCount: number;
   circuit?: { volts: number; amps: number; redundant: boolean; continuousW: number; pct: number };
   ups: { id: string; name: string; capacityW: number; loadW: number; pct: number; runtimeMin: number; assumed: boolean }[];
+  /** Every warning: the rack's (circuit, UPS) and, with cords drawn, the cords' (overloads, redundancy, unplugged). */
   warnings: string[];
+  /** With power cords drawn: the load on each PDU / UPS from the cords, what isn't plugged in, and the cords' warnings
+   *  (also in `warnings`), and how many cords drawn no longer fit and are ignored. */
+  cords?: { sources: SourceLoad[]; unplugged: string[]; warnings: string[]; stale: number };
 }
 
 export function rackPower(p: Project, rack: Rack, stencil: Stencils): RackPower {
@@ -111,13 +116,28 @@ export function rackPower(p: Project, rack: Rack, stencil: Stencils): RackPower 
     else if (circuit.pct > 0.8) warnings.push(`Uses ${Math.round(circuit.pct * 100)}% of its circuit's continuous rating`);
   }
   // With power cords drawn, the cords say what each UPS carries (Rack → Power cords); without, it shares the rack.
-  const ups = (rack.power?.length ? [] : upsList).map((u) => {
+  // Only cords that still fit count: a stale one (a supply or outlet since removed) is ignored here as everywhere.
+  let cords: RackPower['cords'];
+  const cordLoad = new Map<string, number>();
+  if (validCords(rack, devices, stencil).length) {
+    const watts = new Map(items.map((x) => [x.nodeId, x.w]));
+    const l = powerLoads(rack, devices, stencil, (id) => watts.get(id) ?? 0, circuit?.continuousW, rack.feedVolts);
+    const cw = [...l.warnings];
+    if (l.unplugged.length) cw.push(`Not plugged in: ${l.unplugged.join(', ')}`);
+    cords = { ...l, warnings: cw, stale: staleCords(rack, devices, stencil).length };
+    for (const s of l.sources) {
+      const nodeId = rack.items.find((it) => it.id === s.itemId)?.nodeId;
+      if (s.kind === 'ups' && nodeId) cordLoad.set(nodeId, s.loadW);
+    }
+  }
+  const ups = upsList.map((u) => {
     const r = upsRating(u);
-    // A UPS carries the rack's equipment (shared between UPSes when there are several).
-    const loadW = Math.round(totalW / upsList.length);
+    // A UPS carries what its cords lead to, or else the rack's equipment (shared between UPSes when there are several).
+    const loadW = cords ? cordLoad.get(u.id) ?? 0 : Math.round(totalW / upsList.length);
     const pct = loadW / r.capacityW;
     const runtimeMin = runtimeAt(loadW, r.capacityW, r.runtimeHalfMin);
-    if (pct > 1) warnings.push(`${u.data.name} is overloaded: ${loadW} W on a ${r.capacityW} W UPS`);
+    // (With cords, the cords' own check reports the overload.)
+    if (pct > 1) { if (!cords) warnings.push(`${u.data.name} is overloaded: ${loadW} W on a ${r.capacityW} W UPS`); }
     else if (pct > 0.8) warnings.push(`${u.data.name} runs at ${Math.round(pct * 100)}% of its capacity`);
     if (pct <= 1 && runtimeMin < 10) warnings.push(`${u.data.name} holds the rack up for only about ${Math.max(1, Math.round(runtimeMin))} min`);
     return { id: u.id, name: u.data.name, capacityW: r.capacityW, loadW, pct, runtimeMin, assumed: r.assumed };
@@ -125,7 +145,7 @@ export function rackPower(p: Project, rack: Rack, stencil: Stencils): RackPower 
   return {
     items, totalW, poeW: items.reduce((s, x) => s + x.poeW, 0), btu: Math.round(totalW * 3.412),
     weightLb: Math.round(items.reduce((s, x) => s + x.lb, 0)), typicalCount: items.filter((x) => x.typical).length,
-    circuit, ups, warnings,
+    circuit, ups, warnings: [...warnings, ...(cords?.warnings ?? [])], cords,
   };
 }
 

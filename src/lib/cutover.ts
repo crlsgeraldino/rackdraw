@@ -7,7 +7,7 @@
  */
 import { endPortName, kindOf } from './cableRole';
 import { accessLines, firstContact } from './clientInfo';
-import { inletsOf, sourceOf } from './powerCords';
+import { fittingCords, inletsOf, sourceOf } from './powerCords';
 import { rackLabel } from './rack';
 import { cableChange, deviceChange } from './scenario';
 import { isPassThrough } from './trace';
@@ -236,13 +236,20 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
     const d = it.nodeId ? dev(it.nodeId) : undefined;
     return inletsOf(it as never, d, d ? stencil(d.data.stencilId) : undefined).find((i) => i.id === inlet)?.label ?? inlet;
   };
+  // Only cords that still fit (a supply or outlet since removed leaves its cord ignored, as everywhere else).
+  const deviceMap = new Map([...byId.values()].filter((n): n is DeviceNode => n.type === 'device').map((n) => [n.id, n]));
+  const cordsCache = new Map<string, ReturnType<typeof fittingCords>>();
+  const cordsOf = (rack: NonNullable<Project['racks']>[number]) => {
+    if (!cordsCache.has(rack.id)) cordsCache.set(rack.id, fittingCords(rack, deviceMap, stencil));
+    return cordsCache.get(rack.id)!;
+  };
   for (const d of added) {
     const m = mount.get(d.id);
     let power = '';
     if (m) {
       const rack = (p.racks ?? []).find((r) => r.id === m.rackId)!;
       const it = rack.items.find((x) => x.id === m.itemId)!;
-      power = (rack.power ?? []).filter((c) => c.from === it.id).map((c) => `${inletName(it, c.inlet)} → ${supplyName(rack, c.to)} outlet ${c.outlet}`).join('; ');
+      power = cordsOf(rack).filter((c) => c.from === it.id).map((c) => `${inletName(it, c.inlet)} → ${supplyName(rack, c.to)} outlet ${c.outlet}`).join('; ');
     }
     add('install', `${m ? 'Mount' : 'Install'} ${name(d.id)}${d.data.model ? ` (${d.data.model})` : ''}`, where(d.id), [power && `Power: ${power}`, d.data.ip && `IP ${d.data.ip}`].filter(Boolean).join(' · '), `Remove ${name(d.id)}`);
   }
@@ -252,7 +259,7 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
   for (const r of p.racks ?? []) {
     const item = new Map(r.items.map((x) => [x.id, x]));
     const devOf = (itemId: string) => { const x = item.get(itemId); return x?.nodeId ? dev(x.nodeId) : undefined; };
-    for (const c of r.power ?? []) {
+    for (const c of cordsOf(r)) {
       const fromIt = item.get(c.from), toIt = item.get(c.to);
       const fromDev = devOf(c.from), toDev = devOf(c.to);
       if (!fromIt || !toIt || (fromDev && deviceChange(fromDev))) continue;
@@ -260,18 +267,18 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
       const inlet = inletName(fromIt, c.inlet);
       const toChange = toDev ? deviceChange(toDev) : undefined;
       // The old cord on the same supply, to a UPS or PDU that comes out (or any other).
-      const old = (r.power ?? []).find((o) => o !== c && o.from === c.from && o.inlet === c.inlet);
+      const old = cordsOf(r).find((o) => o !== c && o.from === c.from && o.inlet === c.inlet);
       if (toChange === 'new') {
         const supplies = inletsOf(fromIt, fromDev, fromDev ? stencil(fromDev.data.stencilId) : undefined).length;
         // A PDU (or UPS) being re-plugged takes everything plugged into it down with it.
-        const fed = (r.power ?? []).filter((o) => o.to === c.from).length;
+        const fed = cordsOf(r).filter((o) => o.to === c.from).length;
         add('install', `Re-plug ${who} ${inlet} into ${supplyName(r, c.to)} outlet ${c.outlet}`, `${r.name} ${rackLabel(fromIt)}`,
           supplies > 1 ? 'One supply at a time, so it stays on'
             : fed ? `It has one input: it and the ${fed} cord${fed === 1 ? '' : 's'} plugged into it go off while it is re-plugged (in the work window)`
             : 'It has one power supply: it goes off while it is re-plugged (in the work window)',
           old ? `Plug ${who} ${inlet} back into ${supplyName(r, old.to)} outlet ${old.outlet}` : `Plug ${who} ${inlet} back into its old supply`);
       } else if (toChange === 'remove') {
-        const replaced = (r.power ?? []).some((o) => o !== c && o.from === c.from && o.inlet === c.inlet && deviceChange(devOf(o.to)) !== 'remove');
+        const replaced = cordsOf(r).some((o) => o !== c && o.from === c.from && o.inlet === c.inlet && deviceChange(devOf(o.to)) !== 'remove');
         if (!replaced) stillOnRetired.set(c.to, [...(stillOnRetired.get(c.to) ?? []), `${who} ${inlet}`]);
       }
     }
