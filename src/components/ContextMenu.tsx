@@ -2,7 +2,7 @@
 
 import { showImpact } from './FailureImpact';
 import { editAltText, editScreenTip } from './ribbon/Ribbon';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { CableRoute } from '@/lib/types';
 import { getStencil, useCurrentPage, useDiagram } from '@/store/useDiagramStore';
 import { OPEN_CHECK_EVENT } from './CheckPanel';
@@ -22,18 +22,39 @@ export function ContextMenu({ target, onClose }: { target: MenuTarget; onClose: 
   const page = useCurrentPage();
   const s = useDiagram.getState();
 
+  // A menu from the keyboard: the focus goes to its first item; the arrow keys, Home and End move through it, Tab
+  // and Escape close it (focus back where it was). Its keys never reach the drawing (no nudging while it's open).
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
   useEffect(() => {
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
-      onClose();
+    const onClose = () => closeRef.current();
+    const menu = menuRef.current;
+    const before = document.activeElement as HTMLElement | null;
+    const items = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    items()[0]?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => {
+      const list = items();
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      if (e.key === 'Escape' || e.key === 'Tab') onClose();
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const go = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? (i < 0 ? -1 : i - 1) : e.key === 'Home' ? 0 : list.length - 1;
+        if (list.length) list[(go + list.length) % list.length].focus();
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Delete' || e.key === 'Backspace') { /* swallowed */ }
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
     };
-    window.addEventListener('keydown', close);
-    window.addEventListener('wheel', close, { passive: true });
+    const wheel = () => onClose();
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('wheel', wheel, { passive: true });
     return () => {
-      window.removeEventListener('keydown', close);
-      window.removeEventListener('wheel', close);
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('wheel', wheel);
+      const at = document.activeElement;
+      if (before && document.contains(before) && (!at || at === document.body || menu?.contains(at))) before.focus({ preventScroll: true });
     };
-  }, [onClose]);
+  }, []);
 
   const node = target.kind === 'node' ? page.nodes.find((n) => n.id === target.id) : undefined;
   const edge = target.kind === 'edge' ? page.edges.find((e) => e.id === target.id) : undefined;
@@ -109,7 +130,7 @@ export function ContextMenu({ target, onClose }: { target: MenuTarget; onClose: 
   return (
     <>
       <div className="fixed inset-0 z-[1500]" onMouseDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
-      <div className="fixed z-[1501] w-56 rounded border border-gray-200 bg-white py-1 text-sm shadow-xl" style={{ left, top: Math.max(8, top) }} role="menu">
+      <div ref={menuRef} className="fixed z-[1501] w-56 rounded border border-gray-200 bg-white py-1 text-sm shadow-xl" style={{ left, top: Math.max(8, top) }} role="menu" aria-label="Shortcut menu">
         {items.map((it, i) =>
           it === 'sep' ? (
             <div key={`sep${i}`} className="my-1 border-t border-gray-100" />
@@ -118,7 +139,8 @@ export function ContextMenu({ target, onClose }: { target: MenuTarget; onClose: 
               key={it.label}
               role="menuitem"
               disabled={it.disabled}
-              className={`flex w-full items-center px-3 py-1 text-left hover:bg-gray-50 disabled:opacity-40 disabled:hover:bg-transparent ${it.danger ? 'text-red-600' : 'text-gray-800'}`}
+              tabIndex={-1}
+              className={`flex w-full items-center px-3 py-1 text-left hover:bg-gray-50 focus:bg-blue-50 focus:outline-none disabled:opacity-40 disabled:hover:bg-transparent ${it.danger ? 'text-red-600' : 'text-gray-800'}`}
               onClick={() => { it.run(); onClose(); }}
             >
               <span className="flex-1">{it.label}</span>

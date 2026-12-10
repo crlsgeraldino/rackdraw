@@ -65,7 +65,7 @@ import type { NodeChange, NodeChangeset } from '@xyflow/react';
 /** Every kind of canvas item, including a Logical network page's (made from the client's data). */
 const ALL_NODE_TYPES = { ...nodeTypes, ...logicalNodeTypes };
 import { PageTabs } from './PageTabs';
-import { DND_TYPE, Palette } from './Palette';
+import { DND_TYPE, INSERT_SHAPE_EVENT, Palette } from './Palette';
 import { PropertiesPanel } from './PropertiesPanel';
 import { RackView } from './RackView';
 import { Ribbon } from './ribbon/Ribbon';
@@ -90,6 +90,22 @@ export function Btn({ children, onClick, disabled, title }: { children: React.Re
 }
 
 const inField = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable]');
+/**
+ * The keyboard is on a control outside the drawing (a ribbon tab or button, a page tab, a Shapes window item...),
+ * reached with the keyboard: its arrow keys and Delete are its own, not the drawing's. After a mouse click on a
+ * button the drawing keeps them (the focus ring isn't shown then), as before.
+ */
+const onChromeControl = (t: EventTarget | null) => t instanceof HTMLElement && t !== document.body && !t.closest('.react-flow') && t.matches(':focus-visible');
+/** Back to the drawing (after Find): the selected item, else the canvas. */
+const focusDrawing = () => setTimeout(() => {
+  const at = document.activeElement;
+  if (at && at !== document.body) return;
+  const flow = document.querySelector<HTMLElement>('.react-flow');
+  const sel = flow?.querySelector<HTMLElement>('.react-flow__node.selected[tabindex], .react-flow__edge.selected[tabindex]');
+  if (sel) return sel.focus({ preventScroll: true });
+  if (flow && !flow.hasAttribute('tabindex')) flow.setAttribute('tabindex', '-1');
+  flow?.focus({ preventScroll: true });
+}, 0);
 
 /** Readable text for other apps (tickets, email): one line per copied device, shape or note. */
 function clipText(clip: Clipboard) {
@@ -395,14 +411,8 @@ function Canvas() {
 
   // Cable routes when a drag starts (for dropping an item onto a cable to split it).
   const routesAtDrag = useRef<Map<string, { x: number; y: number }[]> | null>(null);
-  const onDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    const id = e.dataTransfer.getData(DND_TYPE);
-    const pos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-    // A picture dragged in from Explorer or a browser.
-    const file = !id ? [...e.dataTransfer.files].find((f) => f.type.startsWith('image/') || /\.svg$/i.test(f.name)) : undefined;
-    if (file) return void insertPictureFile(file, pos);
-    if (!id) return;
+  /** Puts a Shapes window item (a stencil id, or __zone / __note / __shape:kind…) on the page at `pos`. */
+  const placeShape = useCallback((id: string, pos: { x: number; y: number }, dropped: boolean) => {
     if (id === '__zone') return addZone(pos);
     if (id === '__note') return addNote(pos);
     if (id === '__measure') return useDiagram.getState().addMeasure({ x: pos.x - 100, y: pos.y });
@@ -415,12 +425,42 @@ function Canvas() {
     }
     const s = getStencil(id);
     if (!s) return;
-    const routes = captureCableRoutes();
+    const routes = dropped ? captureCableRoutes() : null;
     addStencil(id, { x: pos.x - (s.width * s.scale) / 2, y: pos.y - (s.height * s.scale) / 2 });
     // Dropped across a cable: split it through the new device once it's drawn.
     const made = activePage(useDiagram.getState().projects[useDiagram.getState().currentId]).nodes.at(-1);
-    if (made) setTimeout(() => { if (splitCableAtDrop(rf, made.id, routes)) useDiagram.getState().selectIds([made.id]); }, 250);
+    if (made && routes) setTimeout(() => { if (splitCableAtDrop(rf, made.id, routes)) useDiagram.getState().selectIds([made.id]); }, 250);
   }, [rf, addStencil, addZone, addNote, addShape]);
+
+  const onDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    const id = e.dataTransfer.getData(DND_TYPE);
+    const pos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    // A picture dragged in from Explorer or a browser.
+    const file = !id ? [...e.dataTransfer.files].find((f) => f.type.startsWith('image/') || /\.svg$/i.test(f.name)) : undefined;
+    if (file) return void insertPictureFile(file, pos);
+    if (!id) return;
+    placeShape(id, pos, true);
+  }, [rf, placeShape]);
+
+  // The Shapes window from the keyboard (Enter / Insert on a shape): add it in the middle of the visible drawing,
+  // selected, with the focus on it (the arrow keys then move it).
+  useEffect(() => {
+    const insert = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const box = document.querySelector('.react-flow')?.getBoundingClientRect();
+      if (!id || !box) return;
+      const before = new Set(activePage(useDiagram.getState().projects[useDiagram.getState().currentId]).nodes.map((n) => n.id));
+      placeShape(id, rf.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 }), false);
+      const made = activePage(useDiagram.getState().projects[useDiagram.getState().currentId]).nodes.filter((n) => !before.has(n.id)).map((n) => n.id);
+      if (!made.length) return;
+      useDiagram.getState().selectIds(made);
+      setTimeout(() => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(made[0])}"]`)?.focus({ preventScroll: true }), 50);
+    };
+    window.addEventListener(INSERT_SHAPE_EVENT, insert);
+    return () => window.removeEventListener(INSERT_SHAPE_EVENT, insert);
+  }, [rf, placeShape]);
+
 
   // Keyboard shortcuts (outside of text fields).
   useEffect(() => {
@@ -435,10 +475,14 @@ function Canvas() {
         setFind({ replace: key === 'h' });
         return;
       }
+      // Ctrl+S: save the client to its file (asks where the first time); Ctrl+Shift+S: Save As. Works while typing
+      // in a field too (what was typed is already in the diagram), like Office.
+      if (mod && !e.altKey && key === 's') { e.preventDefault(); void saveClient(e.shiftKey); return; }
       if (inField(e.target)) return;
       const s = useDiagram.getState();
-      // Visio's keys: F2 edits the selected item's text, F1 opens Help.
+      // Visio's keys: F2 edits the selected item's text, F1 opens Help. F2 on a page tab renames the page (handled there).
       if (e.key === 'F2') {
+        if (e.defaultPrevented) return;
         const sel = activePage(s.projects[s.currentId]).nodes.filter((n) => n.selected && (n.type === 'device' || n.type === 'shape'));
         if (sel.length === 1) { e.preventDefault(); window.dispatchEvent(new CustomEvent(EDIT_TEXT_EVENT, { detail: sel[0].id })); }
         return;
@@ -461,8 +505,6 @@ function Canvas() {
       if (!e.shiftKey && key in tools) { e.preventDefault(); setTool(tools[key]); return; }
       if (!e.shiftKey && key === '2') { e.preventDefault(); const c = rf.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 }); s.addShape('text', c); return; }
       if (e.shiftKey && key === 'w') { e.preventDefault(); safeFitView(rf, { padding: 0.1, duration: 200 }); return; }
-      // Ctrl+S: save the client to its file (asks where the first time); Ctrl+Shift+S: Save As.
-      if (key === 's') { e.preventDefault(); void saveClient(e.shiftKey); return; }
       if (key === 'd' && !e.shiftKey) { e.preventDefault(); duplicateSelected(); }
       else if (key === 'g') { e.preventDefault(); if (e.shiftKey) s.ungroupSelected(); else s.groupSelected(); }
       else if (key === 'a' && !e.shiftKey) { e.preventDefault(); s.selectAll(); }
@@ -584,7 +626,7 @@ function Canvas() {
           </div>
         </div>
       )}
-      {find && <FindBar replaceMode={find.replace} onClose={() => setFind(null)} />}
+      {find && <FindBar replaceMode={find.replace} onClose={() => { setFind(null); focusDrawing(); }} />}
       {checking && <CheckPanel onClose={() => setChecking(false)} />}
       {navPane && !presenting && <NavigatorPanel />}
       {comments && <CommentsPanel key={String(comments.add)} startAdding={comments.add} onClose={() => setComments(null)} />}
@@ -648,8 +690,10 @@ export default function Editor() {
         e.preventDefault();
         return;
       }
-      // Arrow keys nudge the selection: one grid step, or one pixel with Shift (like Visio).
+      // Arrow keys nudge the selection: one grid step, or one pixel with Shift (like Visio). Not when a menu, a tab
+      // row or another control has used them (a right-click menu open, a ribbon tab focused from the keyboard).
       if (!mod && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && useDiagram.getState().view === 'diagram') {
+        if (e.defaultPrevented || onChromeControl(e.target) || document.querySelector('[role="menu"]')) return;
         const step = e.shiftKey ? 1 : 10;
         const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key as 'ArrowLeft']!;
         e.preventDefault();
@@ -660,10 +704,16 @@ export default function Editor() {
       else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
     };
     window.addEventListener('keydown', onKey);
+    // Delete / Backspace on a ribbon or QAT button reached with the keyboard: not the drawing's (React Flow listens
+    // on the document, after this).
+    const guardDelete = (e: KeyboardEvent) => {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !inField(e.target) && onChromeControl(e.target) && (e.target as Element).closest('header, [role="tablist"], [aria-label="Shapes"]')) e.stopPropagation();
+    };
+    window.addEventListener('keydown', guardDelete, true);
     // Leaving the browser's full screen (Esc / F11) ends Full Screen too.
     const onFs = () => { if (!document.fullscreenElement && usePresenting.getState().on) setPresenting(false); };
     document.addEventListener('fullscreenchange', onFs);
-    return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); };
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keydown', guardDelete, true); document.removeEventListener('fullscreenchange', onFs); };
   }, []);
 
   if (otherTab) return <OtherTabScreen kind={otherTab} />;

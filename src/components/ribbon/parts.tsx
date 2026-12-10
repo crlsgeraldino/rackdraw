@@ -1,7 +1,22 @@
 'use client';
 
-import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
+import { useEscape } from '@/lib/useEscape';
+
+/** Set around a Drop's trigger: the button opens a panel, and says whether it is open (rather than "pressed"). */
+const DropTrigger = createContext<{ open: boolean } | null>(null);
+
+/**
+ * ARIA for a button that opens a menu or panel: aria-haspopup and aria-expanded instead of aria-pressed. Inside a
+ * Drop's trigger it is automatic; `caret` marks one that manages its own menu (Excel Data, Layers).
+ */
+export function usePopupAria(active: boolean | undefined, caret?: boolean) {
+  const drop = useContext(DropTrigger);
+  if (drop) return { 'aria-haspopup': 'true' as const, 'aria-expanded': drop.open };
+  if (caret) return { 'aria-haspopup': 'menu' as const, 'aria-expanded': !!active };
+  return { 'aria-pressed': active };
+}
 
 /** A labelled group of ribbon commands with its name along the bottom, like Office. */
 export function Group({ label, children }: { label: string; children: React.ReactNode }) {
@@ -35,7 +50,7 @@ export function Big({ icon, label, onClick, disabled, title, active, caret }: Bt
       disabled={disabled}
       title={title ?? label}
       // A button that opens a menu says so (and whether it's open), rather than being "pressed".
-      {...(caret ? { 'aria-haspopup': 'menu' as const, 'aria-expanded': !!active } : { 'aria-pressed': active })}
+      {...usePopupAria(active, caret)}
       className={`${BTN} flex min-w-[54px] max-w-[86px] flex-col items-center justify-start gap-1 px-1.5 pb-1 pt-1.5 text-[11px] leading-[13px] ${active ? ON : ''}`}
     >
       <Icon name={icon} size={26} />
@@ -45,15 +60,15 @@ export function Big({ icon, label, onClick, disabled, title, active, caret }: Bt
 }
 
 /** Small button: icon and label on one row; stack up to three in a Column. */
-export function Small({ icon, label, onClick, disabled, title, active, iconOnly }: BtnProps & { iconOnly?: boolean }) {
+export function Small({ icon, label, onClick, disabled, title, active, iconOnly, caret }: BtnProps & { iconOnly?: boolean; caret?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       title={title ?? label}
-      aria-label={label}
-      aria-pressed={active}
+      aria-label={label.replace(/\s*▾$/, '')}
+      {...usePopupAria(active, caret)}
       className={`${BTN} flex h-[23px] items-center gap-1 whitespace-nowrap px-1 text-[11px] ${active ? ON : ''}`}
     >
       <Icon name={icon} size={16} />
@@ -89,9 +104,12 @@ export function Check({ label, checked, onChange, title }: { label: string; chec
 /**
  * A button that opens a floating panel. The panel is positioned with fixed coordinates from the button, so it
  * is never clipped by the ribbon and closes on an outside click or Escape.
+ * From the keyboard: the trigger says it has a popup and whether it is open; opening it puts the focus on the
+ * panel's first control (Tab goes through the panel); Escape closes it and gives the focus back to the trigger;
+ * tabbing out of the panel closes it.
  */
 export function Drop({
-  trigger,
+  trigger: renderTrigger,
   children,
   width = 220,
 }: {
@@ -103,6 +121,15 @@ export function Drop({
   const [pos, setPos] = useState({ left: 0, top: 0 });
   const anchor = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const trigger = () => anchor.current?.querySelector<HTMLElement>('button, [tabindex]');
+  useEscape(() => { setOpen(false); trigger()?.focus({ preventScroll: true }); }, open);
+
+  // Into the panel when it opens (after it is placed).
+  useEffect(() => {
+    if (!open) return;
+    const first = panel.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])');
+    (first ?? panel.current)?.focus({ preventScroll: true });
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!open || !anchor.current) return;
@@ -115,20 +142,19 @@ export function Drop({
     const down = (e: MouseEvent) => {
       if (!panel.current?.contains(e.target as Node) && !anchor.current?.contains(e.target as Node)) setOpen(false);
     };
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     window.addEventListener('mousedown', down);
-    window.addEventListener('keydown', key);
-    return () => {
-      window.removeEventListener('mousedown', down);
-      window.removeEventListener('keydown', key);
-    };
+    return () => window.removeEventListener('mousedown', down);
   }, [open]);
 
   return (
-    <span ref={anchor} className="inline-flex">
-      {trigger(() => setOpen((o) => !o), open)}
+    <span
+      ref={anchor} className="inline-flex"
+      // Tabbing out of the panel (or the trigger) to something else closes it.
+      onBlur={(e) => { if (open && e.relatedTarget && !anchor.current?.contains(e.relatedTarget as Node)) setOpen(false); }}
+    >
+      <DropTrigger.Provider value={{ open }}>{renderTrigger(() => setOpen((o) => !o), open)}</DropTrigger.Provider>
       {open && (
-        <div ref={panel} className="fixed z-[1600] rounded-lg border border-slate-200 bg-white p-2 text-sm shadow-xl ring-1 ring-black/5" style={{ left: pos.left, top: pos.top, width, maxHeight: `calc(100vh - ${pos.top + 8}px)`, overflowY: 'auto' }}>
+        <div ref={panel} tabIndex={-1} className="fixed outline-none z-[1600] rounded-lg border border-slate-200 bg-white p-2 text-sm shadow-xl ring-1 ring-black/5" style={{ left: pos.left, top: pos.top, width, maxHeight: `calc(100vh - ${pos.top + 8}px)`, overflowY: 'auto' }}>
           {children(() => setOpen(false))}
         </div>
       )}

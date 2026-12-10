@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { commandsFrom, controlsIn, searchCommands, type Command } from './commands';
 import { Icon } from './icons';
+import { modalOpen } from '@/lib/modal';
 
 /**
  * The search box in the title bar (Alt+Q or Ctrl+K, like Office's "Tell me"). While it is open the ribbon renders
@@ -25,6 +26,8 @@ export function CommandSearch({ open, setOpen, hidden, run }: {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
+      // Not behind a dialog: the search would open out of reach and take the focus from it.
+      if (modalOpen()) return;
       if ((e.altKey && !e.ctrlKey && k === 'q') || ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'k')) {
         e.preventDefault();
         setOpen(true);
