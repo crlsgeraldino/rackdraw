@@ -76,21 +76,45 @@ const secretish = (t: string) => /[\d!@#$%^&*?+=~<>|\\]/.test(t) || /^.+[A-Z]/.t
 // "login admin / P@ss", "creds admin:pw": after one of these, the second half is the password, whatever it looks like.
 const CRED = /\b(login|logon|creds?|credentials|user(?:name)?)(\s*[:=]?\s*)([\w.@\\-]+)(\s*[/:]\s*)([^\s,;]+)/gi;
 const ADMIN_PW = /\b(admin|root|administrator)(\s*[/:]\s*)(?!\(removed\))([^\s,;/]+)/gi;
-const URL_USERINFO = /\b([a-z][\w+.-]*:\/\/)([^\s:/@]+):([^\s@/]+)@/gi;
-export const scrubSecrets = (s: string) => s
+// Bounded, and never starting inside a word: a long run of "a.a.a." can't make it slow.
+const URL_USERINFO = /(?<![\w+.-])([a-z][\w+.-]{0,30}:\/\/)([^\s:/@]{1,200}):([^\s@/]{1,200})@/gi;
+const IS_LABEL = new RegExp(String.raw`^${SECRET_LABEL}$`, 'i');
+const STARTS_LABEL = new RegExp(String.raw`^${SECRET_LABEL}\b`, 'i');
+// After "password:" the value is the secret, whatever it looks like ("Password: correct horse battery"), up to a word
+// that starts the rest of the sentence ("code: 4471 at the back door") or a " / " between clauses.
+const GOES_ON = /^(?:at|in|on|with|for|from|by|behind|under|near|inside|outside|to|and|or|but|then|if|when|via|see|ask|call|until|after|before|\/|\||-|–|·|•)$/i;
+// A label that names a place, not a code ("Alarm: Panel by the back door", "Gate: north side"): only what looks like
+// a code goes.
+const PLACE_LABEL = /^(?:alarm|door|gate|lock|safe|key ?box|garage|keypad|lockbox)$/i;
+// Not a secret but a word about it ("Password: required", "password is set", "PIN: none").
+const NOT_SECRET = /^(?:required|set|changed|unknown|blank|empty|none|n\/a|na|tbd|expired|rotated|managed|stored|saved|kept|reset|default|policy|same|enabled|disabled|on|off|see|ask|in|per)\b/i;
+export const scrubSecrets = (s: string): string => s
   .replace(URL_USERINFO, '$1$2:(removed)@')
-  .replace(CRED, (_m, label: string, sep: string, user: string, sep2: string) => `${label}${sep}${user}${sep2}(removed)`)
-  .replace(ADMIN_PW, (m, label: string, sep: string, pw: string) => (secretish(pw) ? `${label}${sep}(removed)` : m))
+  // "user admin / pass Hunter2": the second half is a label of its own (handled below), not the password.
+  .replace(CRED, (m, label: string, sep: string, user: string, sep2: string, pw: string, at: number, all: string) =>
+    (IS_LABEL.test(pw.replace(/[:=]+$/, '')) && /^[ \t]*[:=]?[ \t]*[^\s,;]/.test(all.slice(at + m.length)) ? m : `${label}${sep}${user}${sep2}(removed)`))
+  .replace(ADMIN_PW, (m, label: string, sep: string, pw: string) => (secretish(pw) || (sep.includes('/') && !IS_LABEL.test(pw.replace(/[:=]+$/, ''))) ? `${label}${sep}(removed)` : m))
   .replace(SECRET, (m, label: string, sep: string, value: string) => {
     if (/^["']/.test(value)) return `${label}${sep || ': '}(removed)`;
-    // The words that look like the secret; the rest of the clause stays ("code: 4471 at the back door").
+    // "Alarm: alarm code 4471", "Garage door code: 1234", "wifi pw Summer2024": the value starts with a label of its own.
+    if (STARTS_LABEL.test(value)) return `${label}${sep}${scrubSecrets(value)}`;
+    // "Alarm: code 4471": the place, then its code.
+    if (PLACE_LABEL.test(label) && /^code\b/i.test(value)) return `${label}${sep}${scrubSecrets(`${label} ${value}`).slice(label.length + 1)}`;
     const words = value.split(/([ \t]+)/);
+    const strong = /[:=]|\bis\b/i.test(sep) && !PLACE_LABEL.test(label);
     let n = 0;
-    while (n < words.length && secretish(words[n])) n += 2;
-    if (!n) return m;
-    // A PIN is four digits or more ("Pin 12 rack" is a pin of a rack).
-    if (/^pin/i.test(label) && words[0].replace(/\D/g, '').length < 4) return m;
-    return `${label}${sep || ': '}(removed)${words.slice(n - 1).join('')}`;
+    if (strong && !NOT_SECRET.test(words[0])) {
+      // "password: …" / "the password is …": every word up to where the sentence goes on (or ends: "hunter. Call Bob").
+      while (n < words.length && !GOES_ON.test(words[n])) { n += 2; if (/[.!?]$/.test(words[n - 2]) && !secretish(words[n - 2].slice(0, -1))) break; }
+    } else {
+      // "alarm 4512", "PSK rotated quarterly": only the words that look like a secret.
+      while (n < words.length && secretish(words[n]) && !GOES_ON.test(words[n])) n += 2;
+      // A bare number this short is a number, not a code ("Pin 12 rack", "Lock 12", "Safe 3").
+      if (n && /^\d{1,3}$/.test(words[0])) n = 0;
+    }
+    if (!n) return `${label}${sep}${scrubSecrets(value)}`;
+    // The rest of the clause may hold more ("Alarm: 4512 / gate #9911 / wifi pass: Summer2024").
+    return `${label}${sep || ': '}(removed)${scrubSecrets(words.slice(n - 1).join(''))}`;
   });
 /** Circuit ids, account and customer numbers, serials, service tags, licence keys and asset tags typed after their
  *  label ("Circuit ID: CKT-998877"). Not an interface ("Serial0/0/0") or a breaker ("circuit 20A"). */
@@ -98,6 +122,8 @@ const LABELLED_ID = /\b(circuit(?:\s*id)?|ckt(?:\s*id)?|cid|account(?:\s*(?:no\.
 export const scrubIds = (s: string) => s
   .replace(LABELLED_ID, (m, label: string, sep: string, value: string) => {
     const bare = !/[:#=-]/.test(sep);
+    // "account 2026 growth", "Asset 300 desks", "circuit 120V": a short plain number or a voltage, not an id.
+    if (bare && (/^\d{1,4}$/.test(value) || /^\d{2,3}v$/i.test(value))) return m;
     if (bare && /^serial/i.test(label) && /^\d+(?:\/\d+)+(?:[.:]\d+)?$/.test(value)) return m;
     if (bare && /^circuit/i.test(label) && /^\d{1,3}a(?:mps?)?$/i.test(value)) return m;
     return `${label}${sep || ': '}(removed)`;
@@ -127,8 +153,9 @@ const DATA_URL = /^data:[\w.+-]+\/[\w.+-]+[;,]/;
 /** Every string a person could have typed, anywhere in the copy: names, notes, labels, page and layer names, flows… */
 function scrubDeep(v: unknown, f: (s: string) => string, key = '', within = ''): unknown {
   if (typeof v === 'string') {
-    const typed = TYPED_IN[within]?.has(key);
-    if (!typed && (STRUCTURAL.has(key) || STRUCTURAL_IN[within]?.has(key))) return v;
+    // Own keys only: a key named "toString" or "constructor" must not find Object's own.
+    const typed = Object.hasOwn(TYPED_IN, within) && TYPED_IN[within].has(key);
+    if (!typed && (STRUCTURAL.has(key) || (Object.hasOwn(STRUCTURAL_IN, within) && STRUCTURAL_IN[within].has(key)))) return v;
     // A picture, an off-page link, or a plain number (a VLAN, an outlet): nothing typed to scrub.
     if (DATA_URL.test(v) || v.startsWith('page:') || /^\d{1,5}$/.test(v)) return v;
     return f(v);

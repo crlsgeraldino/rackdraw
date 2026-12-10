@@ -3,7 +3,7 @@
  */
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { cutoverPlan, rollbackSteps } from '../src/lib/cutover';
+import { CUTOVER_ORDER, cutoverPlan, rollbackSteps } from '../src/lib/cutover';
 import { STENCIL_MAP } from '../src/lib/stencils';
 import type { CableEdge, DeviceNode, Project, Rack } from '../src/lib/types';
 
@@ -131,6 +131,14 @@ describe('cutover plan', () => {
     const moves = chain.steps.filter((x) => x.section === 'move');
     assert.deepEqual(moves.map((x) => x.text), ['At PP port 2: move the cable from SW port 2 to SW port 3', 'At PP port 1: move the cable from SW port 1 to SW port 2']);
     assert.ok(moves.every((x) => !/unplug/.test(x.detail)));
+    // Two separate swaps: each pair is its own loop.
+    const two = cutoverPlan(bare([sw, pp], [
+      cab('pp', 'PP1', 'sw', 'P1', { change: 'remove' }), cab('pp', 'PP1', 'sw', 'P2', { change: 'new' }),
+      cab('pp', 'PP2', 'sw', 'P2', { change: 'remove' }), cab('pp', 'PP2', 'sw', 'P1', { change: 'new' }),
+      cab('pp', 'PP11', 'sw', 'P11', { change: 'remove' }), cab('pp', 'PP11', 'sw', 'P12', { change: 'new' }),
+      cab('pp', 'PP12', 'sw', 'P12', { change: 'remove' }), cab('pp', 'PP12', 'sw', 'P11', { change: 'new' }),
+    ]), st);
+    assert.equal(two.steps.filter((x) => /These 2 cables/.test(x.detail)).length, 4, two.steps.map((x) => x.detail).join('\n'));
   });
 
   it("a panel's punch-down and patch cord aren't one move; unnamed look-alikes are told apart; reversed duplicates count", () => {
@@ -162,6 +170,9 @@ describe('cutover plan', () => {
     assert.match(t, /Re-plug Srv .*one power supply: it goes off/);
     assert.match(t, /back into Old UPS outlet 1/);
     assert.match(t, /Remove Old UPS .*Still powers SW/);
+    // Steps come in working order: the power check is step 1, before any install.
+    const order = plan.steps.map((x) => CUTOVER_ORDER.indexOf(x.section));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b));
   });
 
   it('a 1,000-port refresh is planned quickly', () => {

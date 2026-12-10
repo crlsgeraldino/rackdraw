@@ -95,8 +95,9 @@ function model(p: Project, stencil: Stencils, scenario?: Scenario): Model {
   const hit = per.get(key);
   if (hit) return hit;
   // Equipment as the scenario shows it: today's network leaves out what is only planned (no backup yet), after the
-  // changes what is retired. As drawn (and Changes): only what stays, neither planned nor going.
-  const off = (c: 'new' | 'remove' | undefined) => (scenario === 'current' || scenario === 'proposed' ? hiddenIn(scenario, c) : !!c);
+  // changes what is retired. As drawn (and Changes) is today's network too: equipment marked retired still runs until
+  // the job is done (hiding it would hide the single points a 1:1 swap leaves upstream).
+  const off = (c: 'new' | 'remove' | undefined) => hiddenIn(scenario === 'proposed' ? 'proposed' : 'current', c);
   const byId = new Map<string, AppNode>(p.pages.flatMap((pg) => pg.nodes).map((n) => [n.id, n]));
   const devices = new Map<string, DeviceNode>();
   const pageOf = new Map<string, string>();
@@ -394,7 +395,10 @@ export function failureImpact(p: Project, ref: FailRef, stencil: Stencils, scena
     }
   }
   const order = (a: Hit, b: Hit) => a.name.localeCompare(b.name);
-  return { name, down: down.sort(order), backup: backup.filter((h) => !listed.has(h.id)).sort(order), outName: m.outName };
+  // As drawn (and Changes): retired equipment still carries today's network, but it is on its way out, so it isn't
+  // listed among what goes down (Current lists it).
+  const shown = (h: Hit) => scenario === 'current' || scenario === 'proposed' || deviceChange(m.devices.get(h.id)) !== 'remove';
+  return { name, down: down.filter(shown).sort(order), backup: backup.filter((h) => !listed.has(h.id) && shown(h)).sort(order), outName: m.outName };
 }
 
 export interface SinglePoint {

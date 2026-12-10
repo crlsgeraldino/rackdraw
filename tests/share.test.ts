@@ -142,6 +142,10 @@ describe('IT Glue export', () => {
     assert.equal(itgPhone('212.555.0100 ext 22'), '212-555-0100 x22');
     assert.equal(itgPhone('+44 20 7946 0958'), '+44 20 7946 0958');
     assert.equal(itgPhone(''), '');
+    assert.equal(itgPhone('x123'), 'x123');
+    assert.deepEqual(splitName('dana.smith@example.com'), ['dana', 'smith']);
+    assert.equal(manufacturerOf({ data: { model: 'Lexmark MS431' } } as DeviceNode, undefined), 'Lexmark');
+    assert.equal(manufacturerOf({ data: { model: 'MS120-8LP' } } as DeviceNode, undefined), 'Cisco Meraki');
   });
   it('contractor copy scrubs typed secrets, labelled ids and known client values, keeps version numbers', () => {
     assert.equal(scrubAddresses('IOS 15.2.7.3 on 10.0.0.1'), 'IOS 15.2.7.3 on x.x.x.x');
@@ -175,6 +179,33 @@ describe('IT Glue export', () => {
     assert.equal(t('admin / P@ss'), 'admin / (removed)');
     assert.equal(t('https://admin:hunter2@10.0.0.1/'), 'https://admin:(removed)@10.0.0.1/');
     for (const keep of ['password policy enforced', 'Pin 12 rack', 'PSK rotated quarterly', 'Alarm: Panel by the back door; code in the password vault']) assert.equal(t(keep), keep);
+  });
+  it('secrets after a label go even when they are plain words; several on one line; a second label', () => {
+    const S = (x: string) => scrubIds(scrubSecrets(x));
+    const gone: [string, string][] = [
+      ['Password: correct horse battery', 'Password: (removed)'], ['wifi password: letmein', 'wifi password: (removed)'],
+      ['the password is purple', 'the password is (removed)'], ['password = monkey', 'password = (removed)'],
+      ['user admin / pass Hunter2', 'user admin / pass (removed)'], ['root / toor', 'root / (removed)'],
+      ['Garage door code: 1234', 'Garage door code: (removed)'], ['Alarm: Alarm code 4455#', 'Alarm: Alarm code (removed)'],
+      ['Alarm: code 4471', 'Alarm: code (removed)'], ['wifi pw Summer2024', 'wifi pw (removed)'],
+      ['Alarm: 4512 / gate #9911 / wifi pass: Summer2024', 'Alarm: (removed) / gate #(removed) / wifi pass: (removed)'],
+      ['door code 4471 / alarm 1234', 'door code (removed) / alarm (removed)'], ['Alarm code: 4471 at the back door', 'Alarm code: (removed) at the back door'],
+      ['creds admin / pw: X9', 'creds admin / pw: (removed)'], ['Password: hunter. Call Bob', 'Password: (removed) Call Bob'],
+    ];
+    for (const [x, want] of gone) assert.equal(S(x), want, x);
+    for (const keep of ['Password: required', 'the password is set in the vault', 'Lock 12', 'Safe 3', 'Gate 4 loading dock', 'PDU on circuit 120V',
+      'account 2026 growth', 'Asset 300 desks', 'license 2025 renewal']) assert.equal(S(keep), keep);
+    // Long hostile text stays quick.
+    const t0 = Date.now();
+    scrubSecrets(`${'a.'.repeat(100000)}@`); scrubSecrets(`a@${'b-'.repeat(50000)}`); scrubSecrets(`password: ${'x '.repeat(50000)}`);
+    assert.ok(Date.now() - t0 < 500, `${Date.now() - t0} ms`);
+  });
+  it('a key named like an Object method does not break the copy', () => {
+    const p = client();
+    const fw = p.pages[0].nodes.find((x) => x.id === 'fw') as DeviceNode;
+    (fw.data as unknown as { ports: unknown }).ports = { toString: { description: 'uplink 10.0.0.1' }, hasOwnProperty: { x: 'a' } };
+    const c = JSON.stringify(redactProject(p, ALL_REDACT));
+    assert.ok(!c.includes('10.0.0.1'));
   });
   it('ids, addresses and phones: the right ones', () => {
     assert.equal(scrubIds('Serial0/0/0 to the ISP, circuit 20A breaker'), 'Serial0/0/0 to the ISP, circuit 20A breaker');

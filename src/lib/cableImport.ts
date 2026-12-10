@@ -80,7 +80,7 @@ export function cableTypeOf(text: string): CableType | undefined {
 export function guessStencil(name: string, fallback: string): string {
   const n = norm(name);
   const rules: [RegExp, string][] = [
-    [/fib(er|re) ?(patch ?)?(panel|tray|enclosure)/, 'patch-panel-fiber-24'], [/patch ?panel|\bpp\b|\bppl?\d/, 'patch-panel-24'],
+    [/fib(er|re) ?(patch ?)?(panel|tray|enclosure|pp\b)/, 'patch-panel-fiber-24'], [/patch ?panel|\bpp\b|\bppl?\d/, 'patch-panel-24'],
     [/firewall|\bfw\b|\bfw\d|fortigate|sonicwall|palo alto|\bpa \d|\basa\b|\basa ?\d|meraki mx|\bmx\d{2,3}\b/, 'firewall'],
     // What a name says it is beats a model number in it ("Room EX1234 PC", "Cambridge printer", "Gateway PC").
     [/printer|\bmfp\b|copier/, 'printer'], [/camera|\bcam\b|\bcam\d/, 'camera'], [/phone|\bvoip\b/, 'phone'], [/laptop/, 'laptop'],
@@ -122,6 +122,9 @@ export function portRef(text: string): PortRef {
   const vmnic = /^vmnic(\d+)$/.exec(raw);
   if (vmnic) return { want: raw, num: +vmnic[1] + 1, fiber: false, prefix: 'nic', mgmt };
   const want = unpad(norm(text));
+  // Extreme EXOS stacks: "1:49" is port 49 of slot 1.
+  const exos = /^(\d+):(\d+)$/.exec(raw);
+  if (exos) return { want, num: +exos[2], member: +exos[1], fiber: false, mgmt };
   // Dell OS10 "ethernet1/1/5" (and "1/1/5:1" breakouts): member 1, port 5, copper unless it says otherwise.
   const os10 = /^ethernet ?(\d+)\/(\d+)\/(\d+)(?::\d+)?$/.exec(raw);
   if (os10) return { want, num: +os10[3], member: +os10[1], fiber: false, prefix: 'ethernet', mgmt };
@@ -274,6 +277,9 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
   };
 
   /** The port a label means: its own label, the stencil's label or id, or (failing those) the one numbered alike. */
+  // A port name says the same thing every time it is read: read each once (thousands of rows × every port).
+  const refCache = new Map<string, PortRef>();
+  const refOf1 = (t: string) => { let x = refCache.get(t); if (!x) { x = portRef(t); refCache.set(t, x); } return x; };
   const findPort = (end: End, text: string, isMember = false): { id?: string; label: string } | string => {
     const ports = end.stencil?.ports ?? [];
     const labelOf = (id: string) => end.device?.data.ports?.[id]?.label || ports.find((q) => q.id === id)?.label || id;
@@ -285,7 +291,9 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
       const q = ports.find((x) => (x.kind === 'rj45' || x.kind === 'sfp') && free(x.id));
       return q ? { id: q.id, label: labelOf(q.id) } : `${end.name} has no free network port`;
     }
-    const ref = portRef(text);
+    let ref = refOf1(text);
+    // Linux and EdgeOS count from 0: "eth0" on a server is its first NIC.
+    if (/^eth\d+$/i.test(text.trim()) && ports.some((q) => /^nic/i.test(q.id))) ref = { ...ref, num: (ref.num ?? 0) + 1 };
     const want = ref.want;
     const exact = ports.find((q) => unpad(norm(labelOf(q.id))) === want || unpad(norm(q.label ?? '')) === want || unpad(norm(q.id)) === want);
     if (exact) return { id: exact.id, label: labelOf(exact.id) };
@@ -297,7 +305,9 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     }
     // "Gi2/0/14" is port 14 of the second switch in a stack: not port 14 of the one switch drawn.
     const member = ref.member;
-    if (!isMember && member && member > 1 && !ports.some((q) => portRef(labelOf(q.id)).member === member)) {
+    // A switch already named for its member ("Stack-2", "Core 2") is that member.
+    if (member && new RegExp(String.raw`[\s_-]${member}$`).test(end.name)) isMember = true;
+    if (!isMember && member && member > 1 && !ports.some((q) => refOf1(labelOf(q.id)).member === member)) {
       return `${end.name} is drawn as one switch; "${text}" is on stack member ${member} (draw it as a switch of its own, named "${end.name} ${member}")`;
     }
     // A phone (LAN + PC): its network port, or its PC port when the schedule says so ("PC", "Port 2").
@@ -305,16 +315,23 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
       const pc = /\bpc\b|computer|pass ?through/.test(want) || ref.num === 2;
       return { id: net[pc ? 1 : 0].id, label: labelOf(net[pc ? 1 : 0].id) };
     }
+    // A port with a name and no number ("LAN" on a router): "lan1", "LAN 1" or "lan" is that one.
+    if (ref.prefix && !GENERIC_PREFIX.test(ref.prefix) && (ref.num === undefined || ref.num === 1)) {
+      const word = net.filter((q) => norm(labelOf(q.id)) === ref.prefix);
+      if (word.length === 1) return { id: word[0].id, label: labelOf(word[0].id) };
+    }
     if (ref.num !== undefined) {
-      const refOf = (q: { id: string }) => [portRef(labelOf(q.id)), portRef(q.id)];
+      const refOf = (q: { id: string }) => [refOf1(labelOf(q.id)), refOf1(q.id)];
       let same = ports.filter((q) => refOf(q).some((x) => x.num === ref.num && !x.member));
       if (!same.length) same = ports.filter((q) => refOf(q).some((x) => x.num === ref.num));
       // The word before the number counts when it names a port: "WAN 1" isn't "lan1", "Q1" isn't "port 1".
       const generic = (x?: string) => !x || GENERIC_PREFIX.test(x);
-      const named = (q: { id: string }) => portRef(labelOf(q.id)).prefix;
+      const named = (q: { id: string }) => refOf1(labelOf(q.id)).prefix;
       // A word that names some of this shape's ports picks among them; any other ("Gig", "Port") picks the plain ones.
-      const own = !!ref.prefix && ports.some((q) => named(q) === ref.prefix);
-      const fit = own ? same.filter((q) => named(q) === ref.prefix) : same.filter((q) => generic(named(q)));
+      // QSFP, 40G and 100G names ("QSFP 1", "Hu1/0/1", "Fo1/1/1") are the shape's "Q" ports.
+      const prefix = ref.prefix && /^(qsfp\w*|hu|fo|hundredgig\w*|fortygig\w*)$/.test(ref.prefix) && ports.some((q) => named(q) === 'q') ? 'q' : ref.prefix;
+      const own = !!prefix && ports.some((q) => named(q) === prefix);
+      const fit = own ? same.filter((q) => named(q) === prefix) : same.filter((q) => generic(named(q)));
       const pool = fit.length ? fit : same;
       // Ports of that number on copper and fiber: "Gi1/0/14" or "14" is the copper one; "Te1/1/1", "Gi1/1/1" (an
       // uplink module) or "SFP+ 1" the fiber one.
@@ -335,10 +352,10 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
   };
   /** The switch drawn for a stack member ("Core SW 2" for "Core SW" port Gi2/0/14), if the drawing has one. */
   const memberOf = (end: End, text: string): End | undefined => {
-    const m = text ? portRef(text).member : undefined;
+    const m = text ? refOf1(text).member : undefined;
     if (!m || m < 2 || !end.device) return undefined;
     const ports = end.stencil?.ports ?? [];
-    if (ports.some((q) => portRef(q.label ?? q.id).member === m)) return undefined;
+    if (ports.some((q) => refOf1(q.label ?? q.id).member === m)) return undefined;
     for (const n of [`${end.name} ${m}`, `${end.name}${m}`, `${end.name} member ${m}`, `${end.name} stack ${m}`, `${end.name} sw${m}`]) {
       const hits = byName.get(norm(n)) ?? [];
       if (hits.length === 1) return { id: hits[0].id, name: hits[0].data.name, pageId: pageOf.get(hits[0].id)!, stencil: stencil(hits[0].data.stencilId), device: hits[0] };

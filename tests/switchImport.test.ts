@@ -524,7 +524,26 @@ More: <space>,  Quit: q or CTRL+Z, One line: <return>
   it('a long line without a colon, or of dashes, is read quickly', () => {
     const t0 = performance.now();
     parseSwitchOutput(`SW#show lldp neighbors detail\n${'a '.repeat(20000)}x\n${'-'.repeat(50000)}x\n`);
-    assert.ok(performance.now() - t0 < 500, `${Math.round(performance.now() - t0)} ms`);
+    // Long runs of spaces, in any mode.
+    parseSwitchOutput(`SW#show lldp neighbors detail\n${' '.repeat(100000)}a\n${' '.repeat(100000)}a\nSW#show mac address-table\n${' '.repeat(50000)}a\n`);
+    assert.ok(performance.now() - t0 < 800, `${Math.round(performance.now() - t0)} ms`);
+  });
+
+  it('a Cisco AP in LLDP detail, Comware 7 "Port/NNI", older EXOS LLDP and slot:port, a 24-port switch with uplinks 25-28', () => {
+    const ap = parseSwitchOutput(['SW#show lldp neighbors detail', 'Local Intf: Gi1/0/5', 'Chassis id: 00aa.bb11.2233', 'Port id: Gi0', 'System Name: Lobby-9120',
+      'System Description:', 'Cisco AP Software, C9120AXI-B, 17.9', 'Enabled Capabilities: B', ''].join('\n'));
+    assert.equal(ap.neighbors[0]?.kind, 'access point', JSON.stringify(ap.neighbors));
+    const cw = parseSwitchOutput(['<HPE>display mac-address', 'MAC Address    VLAN ID  State          Port/NNI                 Aging', '0011-2233-4455 10       Learned        GE1/0/7                  Y', ''].join('\n'));
+    assert.deepEqual(cw.macs.map((m) => m.port), ['GE1/0/7']);
+    const ex = parseSwitchOutput(['X670-Core.1 # show lldp neighbors', 'Port  Neighbor Chassis ID    Neighbor Port ID  TTL  Age  NumNeighbors', '1:5   00:04:96:11:22:33     1:49              120  10   1', ''].join('\n'));
+    assert.deepEqual(ex.neighbors.map((n) => [n.localPort, n.remotePort]), [['1:5', '1:49']], JSON.stringify(ex));
+    const sb = parseSwitchOutput(['SW#show cdp neighbors', 'Device ID  Local Intrfce  Holdtme  Capability  Platform  Port ID', 'CORE  Gig 1/0/26  150  R S I  WS-C3850  Ten 1/1/1', ''].join('\n'));
+    const { table } = switchRows(project([]), sb, 'IDF3');
+    assert.ok(table.rows.length && table.rows.every((r) => r[9] !== undefined), JSON.stringify(table));
+    const p = project([dev('IDF3', 'switch-24-poe'), dev('CORE', 'switch-core-24sfp')]);
+    const n = { i: 0 };
+    const x = planCableImport(p, table, autoMapCables(table.headers), st, { createMissing: true, newStencilId: 'workstation', activePageId: 'pg', newId: () => `n${n.i++}` });
+    assert.deepEqual(x.cables.map((c) => c.sourceHandle), ['SFP2'], JSON.stringify(x.skipped));
   });
 });
 

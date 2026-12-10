@@ -155,7 +155,7 @@ export function FailureImpactDialog({ onClose }: { onClose: () => void }) {
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Failure impact: single points of failure</h2>
-            <p className="text-xs text-gray-500">Equipment whose failure takes other devices down (by cables and rack power cords){scenario === 'current' ? ', in the current network' : scenario === 'proposed' ? ', after the planned changes' : ', with planned equipment counted and retired equipment left out'}. Click one to see it on the drawing.</p>
+            <p className="text-xs text-gray-500">Equipment whose failure takes other devices down (by cables and rack power cords){scenario === 'current' ? ', in the current network' : scenario === 'proposed' ? ', after the planned changes' : ', in today\'s network (planned equipment left out; retired equipment still runs until the job is done, but isn\'t listed)'}. Click one to see it on the drawing.</p>
           </div>
           <button className="text-xl leading-none text-gray-400 hover:text-gray-700" onClick={onClose} aria-label="Close">×</button>
         </header>

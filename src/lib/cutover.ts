@@ -188,6 +188,14 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
     }
     if (!loop) cycle.delete(mv);
   }
+  // Each loop on its own: two separate swaps are two pairs, not four cables to unplug at once.
+  const loopSize = new Map<Move, number>();
+  for (const mv of cycle) {
+    if (loopSize.has(mv)) continue;
+    const members: Move[] = [];
+    for (let at: Move | undefined = mv; at && !members.includes(at); at = blocker(at)) members.push(at);
+    for (const m of members) loopSize.set(m, members.length);
+  }
 
   const steps: CutoverStep[] = [];
   const add = (section: CutoverSection, text: string, whereText: string, detail = '', undo = '') => steps.push({ section, text, where: whereText, detail, undo });
@@ -255,8 +263,12 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
       const old = (r.power ?? []).find((o) => o !== c && o.from === c.from && o.inlet === c.inlet);
       if (toChange === 'new') {
         const supplies = inletsOf(fromIt, fromDev, fromDev ? stencil(fromDev.data.stencilId) : undefined).length;
+        // A PDU (or UPS) being re-plugged takes everything plugged into it down with it.
+        const fed = (r.power ?? []).filter((o) => o.to === c.from).length;
         add('install', `Re-plug ${who} ${inlet} into ${supplyName(r, c.to)} outlet ${c.outlet}`, `${r.name} ${rackLabel(fromIt)}`,
-          supplies > 1 ? 'One supply at a time, so it stays on' : 'It has one power supply: it goes off while it is re-plugged (in the work window)',
+          supplies > 1 ? 'One supply at a time, so it stays on'
+            : fed ? `It has one input: it and the ${fed} cord${fed === 1 ? '' : 's'} plugged into it go off while it is re-plugged (in the work window)`
+            : 'It has one power supply: it goes off while it is re-plugged (in the work window)',
           old ? `Plug ${who} ${inlet} back into ${supplyName(r, old.to)} outlet ${old.outlet}` : `Plug ${who} ${inlet} back into its old supply`);
       } else if (toChange === 'remove') {
         const replaced = (r.power ?? []).some((o) => o !== c && o.from === c.from && o.inlet === c.inlet && deviceChange(devOf(o.to)) !== 'remove');
@@ -276,9 +288,9 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
   }
 
   // Moves, in the order they can be done.
-  const loopNote = cycle.size ? `These ${cycle.size} cables take each other's ports: unplug them all first, then plug each into its new port` : '';
+  const loopNote = (mv: Move) => `These ${loopSize.get(mv) ?? cycle.size} cables take each other's ports: unplug them all first, then plug each into its new port`;
   for (const mv of ordered) {
-    add('move', `At ${mv.at.text}: move the cable from ${mv.from.text} to ${mv.to.text}`, where(mv.at.id), [cableDetail(mv.made), cycle.has(mv) && loopNote].filter(Boolean).join(' · '),
+    add('move', `At ${mv.at.text}: move the cable from ${mv.from.text} to ${mv.to.text}`, where(mv.at.id), [cableDetail(mv.made), cycle.has(mv) && loopNote(mv)].filter(Boolean).join(' · '),
       `At ${mv.at.text}: move it back to ${mv.from.text}${cycle.has(mv) ? ' (unplug the swapped cables first)' : ''}`);
   }
 
@@ -307,6 +319,8 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
   }
   if (steps.some((s) => s.section !== 'prep')) add('verify', 'Update the documentation: mark the planned equipment Active, delete the retired equipment and removed cables', '', 'Review → Scenario shows what is still marked');
 
+  // Steps in the order the work is done (a check found late, like the power one, still comes first).
+  steps.sort((a, b) => CUTOVER_ORDER.indexOf(a.section) - CUTOVER_ORDER.indexOf(b.section));
   return { steps, counts: { install: added.length, move: moves.length, connect: fresh.length, disconnect: goneCables.length - usedGone.size, remove: retired.length } };
 }
 

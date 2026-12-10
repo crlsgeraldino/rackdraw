@@ -75,7 +75,10 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
   have can be added (phones, access points, switches and routers get the right shape). Offline: nothing logs in.
 - **Failure impact** (right-click a device → What if this fails?, or Review → Failure Impact): what goes down when a
   device or rack PDU fails - by its cables, and by the rack power cords through PDUs and UPSes - and what keeps
-  running on a second path or supply; the client's single points of failure, worst first, to CSV.
+  running on a second path or supply; the client's single points of failure, worst first, to CSV. Two sites with the
+  same names stay apart; a device repeated on a detail page counts as one when the pages are joined by an off-page
+  connector. Planned equipment is left out until the job is done, retired equipment still runs until then (Review →
+  Scenario → Proposed shows the network after it).
 - **Cutover plan** (Review → Cutover Plan): the job from Current vs Proposed as a work order - back up configs, mount
   and power the new equipment, move each cable from port to port, connect, remove, check - with the steps to roll
   back and a sign-off; moves in the order they can be done (cables that swap ports flagged), and warnings for ports
@@ -459,7 +462,7 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
   size** (an 11 × 17 sheet is 11 × 17 in on the page). For a multi-page PDF, RackDraw asks which page.
 - Then type the scale printed on the plan (`1/8" = 1'-0"`, `1/4" = 1'`, `1" = 10'`, `1:100`…) and the page scale is
   set, so dimension lines, wall lengths, room areas and cable lengths read in real feet or metres. Leave it empty
-  to set the scale later with Design → Set Scale on a known length.
+  to set the scale later with Design → Drawing Scale → Measure two points… on a known length.
 - Works offline; the PDF reader (pdf.js) only loads when a PDF is inserted. Password-protected PDFs need the
   password removed first.
 
@@ -468,7 +471,7 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
 - Like Visio's Insert CAD Drawing: pick an AutoCAD **.dxf** file and it goes behind the page as a crisp vector
   picture: walls, doors (blocks), arcs, circles, polylines and room text.
 - When the file says its units (inches, feet, mm, cm or m), the **page scale is set automatically**, so dimension
-  lines, walls and cable lengths measure in real feet or metres straight away. Otherwise use Design → Set Scale on a
+  lines, walls and cable lengths measure in real feet or metres straight away. Otherwise use Design → Drawing Scale → Measure two points… on a
   known length.
 - **.dwg** isn't read directly: save it as DXF from AutoCAD, or with the free DWG TrueView / ODA File Converter.
 - Drawings up to about a million items (3 million points) are read; bigger or endlessly nested ones are refused with
@@ -714,7 +717,7 @@ Each client project has **pages**, shown as tabs under the canvas (like Visio):
   e.g. `X1 UP → Pilot Fiber ONT · 203.0.113.10`, `5 → Front desk printer · 10.0.0.50`; or *Uplinks only*, or *None*.
   What you typed in *Connected to* is shown, with the cable's far end in brackets when it differs.
 - Drag a box to place it; *Reset position* puts it back. Select several devices to set them all at once, or use
-  **View → Info boxes on all devices: Show / Hide**.
+  **Data → Layers → Info boxes on all devices: Show / Hide**.
 - Info boxes are part of the diagram: they print, and the PDF/PNG/SVG pictures are widened so boxes and labels
   aren't cut off.
 

@@ -31,6 +31,13 @@ describe('cable schedules', () => {
     assert.ok(!fw.cables.length || !/WAN/i.test(String(st('sonicwall-tz570-670').ports.find((q) => q.id === fw.cables[0].sourceHandle)?.label)), JSON.stringify(fw));
   });
 
+  it('a named port with no number, QSFP / 100G names, Linux eth0, a switch named for its stack member, "Fiber PP-1"', () => {
+    const p = project([{ id: 'pg', nodes: [dev('rtr', 'router'), dev('sd', 'sdwan'), dev('core', 'switch-core-24sfp'), dev('srv', 'server'), dev('sw', 'switch-48-poe'), dev('Stack-2', 'switch-48-poe'), dev('pc', 'workstation'), dev('pc2', 'workstation')] }]);
+    const x = plan(p, [['rtr', 'lan1', 'pc', ''], ['sd', 'lan1', 'pc2', ''], ['core', 'QSFP 1', 'sw', 'Hu1/0/1'], ['srv', 'eth0', 'sw', '5'], ['srv', 'eth1', 'sw', '6'], ['Stack-2', 'Gi2/0/7', 'sw', '8']]);
+    assert.deepEqual(ends(x), ['rtr:LAN>pc:NIC', 'sd:LAN>pc2:NIC', 'core:Q1>sw:SFP1', 'srv:NIC1>sw:P5', 'srv:NIC2>sw:P6', 'Stack-2:P7>sw:P8'], JSON.stringify(x.skipped));
+    assert.equal(guessStencil('Fiber PP-1', 'x'), 'patch-panel-fiber-24');
+  });
+
   it('a loopback onto the same port, blank or repeated rows between devices already joined, two switches on one panel port', () => {
     const p = project([{ id: 'pg', nodes: [dev('sw', 'switch-24-poe'), dev('sw2', 'switch-24-poe'), dev('pp', 'patch-panel-24'), dev('pc', 'workstation')],
       edges: [{ id: 'e', type: 'cable', source: 'sw', sourceHandle: 'P1', target: 'pp', targetHandle: 'PP1', data: {} } as CableEdge] }]);

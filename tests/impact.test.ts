@@ -205,9 +205,9 @@ describe('failure impact: the way out', () => {
     assert.equal(singlePoints(lab, st).length, 0);
   });
 
-  it('power: a PDU on a retired UPS feeds nothing; a device in two racks is listed once; two "Rack 1"s are told apart', () => {
+  it('power: a PDU on an offline UPS feeds nothing; a device in two racks is listed once; two "Rack 1"s are told apart', () => {
     const p = net();
-    p.pages[0].nodes.push(dev('ups1', 'ups', { status: 'retired' }));
+    p.pages[0].nodes.push(dev('ups1', 'ups', { status: 'offline' }));
     const rk = (id: string, items: Rack['items'], power: Rack['power']): Rack => ({ id, name: 'Rack 1', units: 42, items, power } as Rack);
     p.racks = [
       rk('r1', [{ id: 'u', kind: 'device', nodeId: 'ups1', u: 1, height: 2, depth: 'full' }, { id: 'pa', kind: 'pdu', u: 3, height: 1, depth: 'rear', label: 'PDU A' }, { id: 'd', kind: 'device', nodeId: 'sw1', u: 10, height: 1, depth: 'full' }],
@@ -215,12 +215,25 @@ describe('failure impact: the way out', () => {
       rk('r2', [{ id: 'pa', kind: 'pdu', u: 3, height: 1, depth: 'rear', label: 'PDU A' }, { id: 'd', kind: 'device', nodeId: 'sw2', u: 10, height: 1, depth: 'full' }],
         [{ id: 'c3', from: 'd', inlet: 'PSU', to: 'pa', outlet: 1 }]),
     ];
-    // PDU A in r1 has no power (its UPS is retired): failing it changes nothing.
+    // PDU A in r1 has no power (its UPS is off): failing it changes nothing.
     assert.equal(failureImpact(p, { rackId: 'r1', itemId: 'pa' }, st).down.length, 0);
     const names = singlePoints(p, st).filter((x) => !('nodeId' in x.ref)).map((x) => x.name);
     assert.equal(new Set(names).size, names.length, names.join());
     const two = failureImpact(p, { rackId: 'r2', itemId: 'pa' }, st);
     assert.ok(two.name.endsWith('in Rack 1'));
+  });
+
+  it('a 1:1 swap (old firewall retired, new one planned) keeps the single points in the default view', () => {
+    const p = project([dev('inet', 'internet'), dev('modem', 'modem', { name: 'Modem' }), dev('old', 'firewall', { name: 'Old FW', status: 'retired' }),
+      dev('new', 'firewall', { name: 'New FW', status: 'planned' }), dev('core', 'switch-core-24sfp', { name: 'Core' }), dev('sw', 'switch-24-poe'), dev('pc', 'workstation'), dev('pc2', 'workstation')],
+    [cab('inet', 'modem'), cab('modem', 'old'), cab('old', 'core'), cab('modem', 'new'), cab('new', 'core'), cab('core', 'sw'), cab('sw', 'pc'), cab('core', 'pc2')]);
+    for (const sc of [undefined, 'changes', 'current'] as const) {
+      const names = singlePoints(p, st, sc).map((x) => x.name);
+      assert.ok(names.includes('Modem') && names.includes('Old FW'), `${sc}: ${names.join()}`);
+      assert.ok(failureImpact(p, { nodeId: 'modem' }, st, sc).down.length >= 4, String(sc));
+    }
+    const prop = singlePoints(p, st, 'proposed').map((x) => x.name);
+    assert.ok(prop.includes('New FW') && !prop.includes('Old FW'), prop.join());
   });
 });
 

@@ -70,7 +70,7 @@ export function itgPhone(raw: string): string {
   const nanp = digits.length === 11 && digits[0] === '1' && valid(digits.slice(1)) && (!plus || /^\+1\b|^\+1[\s(.-]/.test(body.trim())) ? digits.slice(1)
     : digits.length === 10 && !plus && valid(digits) ? digits : '';
   const out = nanp ? `${nanp.slice(0, 3)}-${nanp.slice(3, 6)}-${nanp.slice(6)}` : body.trim();
-  return ext ? `${out} x${ext[1]}` : out;
+  return ext ? `${out} x${ext[1]}`.trim() : out;
 }
 
 /** Types counted as end devices (left out unless "PCs, phones, printers…" is ticked). */
@@ -96,7 +96,7 @@ export function configType(d: DeviceNode, st: StencilDef | undefined): string {
 }
 
 const VENDORS: [RegExp, string][] = [
-  [/\bmeraki\b|\bm[xsrvg]\d{2,3}\b/i, 'Cisco Meraki'], [/\bcisco\b|\bcatalyst\b|\bsg[235]\d0\b|\bcbs\d{3}\b|\bws-c\d|\bisr\d|\basa\s?\d|\bc9[2-5]00/i, 'Cisco'],
+  [/\bmeraki\b|^(?!.*\blexmark\b).*\bm[xsrvg]\d{2,3}\b/i, 'Cisco Meraki'], [/\bcisco\b|\bcatalyst\b|\bsg[235]\d0\b|\bcbs\d{3}\b|\bws-c\d|\bisr\d|\basa\s?\d|\bc9[2-5]00/i, 'Cisco'],
   [/\bfortinet\b|\bforti(gate|switch|ap)\b|\bf[gs]-?\d|\bfap-?\d/i, 'Fortinet'], [/\bsonicwall\b|\b(tz|nsa)\s?\d{3}/i, 'SonicWall'],
   [/\bubiquiti\b|\bunifi\b|\busw\b|\bu6\b|\bu7\b|\bg4\b|\budm\b|\busg\b|\bedgerouter\b/i, 'Ubiquiti'], [/\baruba\b|\binstant on\b/i, 'Aruba'],
   [/\bhpe\b|\bproliant\b|\bnimble\b/i, 'HPE'], [/\bhp\b|\bprocurve\b|\blaserjet\b|\belitebook\b|\bprodesk\b/i, 'HP'],
@@ -140,7 +140,9 @@ const TITLE = /^(mr|mrs|ms|miss|dr|prof|sir)\.?$/i;
 /** First and last name from one "Name" field: "Smith, John", "Dr. Jane van der Berg", "Bob Jones Jr.",
  *  "Dana Smith (IT)", "Dana Smith <dana@example.com>". */
 export function splitName(raw: string): [string, string] {
-  const full = raw.replace(/<[^>]*>|\([^)]*\)|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, ' ').replace(/\s+/g, ' ').trim() || raw.trim();
+  const full = raw.replace(/<[^>]*>|\([^)]*\)|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, ' ').replace(/\s+/g, ' ').trim()
+    // Only an email address: the name from its first part ("dana.smith@…" → dana smith).
+    || raw.trim().replace(/@.*$/, '').replace(/[._]+/g, ' ').trim();
   const comma = full.match(/^([^,]+),\s*([^,]+)$/);
   if (comma && !SUFFIX.test(comma[2].trim())) return [comma[2].trim(), comma[1].trim()];
   const all = full.replace(/,/g, '').split(/\s+/).filter(Boolean);
@@ -281,7 +283,8 @@ Text/CSV and pick UTF-8, or accented letters show wrongly.
 /**
  * A CSV cell for IT Glue: quoted only when needed. A cell a spreadsheet would read as a formula gets a quote mark in
  * front ("=cmd", "+SUM(1)", "-2+3", "@x"); numbers and phone numbers keep their sign ("+1 (555) 010-0100", "-5"), and a
- * note that starts with a bullet ("- check the UPS") is text. The organization is never changed: it must match.
+ * note that starts with a bullet ("- check the UPS") is text. The organization must match IT Glue's, so it only gets the
+ * mark when it starts with "=" or "@" (a name like "+Plus Dental" is kept as typed).
  */
 const cell = (v: string, i: number) => {
   const number = /^[+-]?\d[\d\s().-]*$/.test(v) && !/\d\s*-\s*\d+\s*[*/+]/.test(v);

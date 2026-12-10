@@ -1201,7 +1201,7 @@ function InsertTab() {
             if (r.scale && bd?.width) st.setPageScale({ perPx: (r.scale.perPx * r.width) / bd.width, unit: r.scale.unit });
             notify(r.scale
               ? `Inserted "${f.name}" (${r.entities} items, drawn in ${r.units}). The page scale is set from it, so dimension lines and cable lengths measure in ${r.scale.unit === 'ft' ? 'feet' : 'metres'}.`
-              : `Inserted "${f.name}" (${r.entities} items). The file doesn't say what units it uses: use Design → Set Scale on a known length (a door is about 3 ft / 0.9 m).`);
+              : `Inserted "${f.name}" (${r.entities} items). The file doesn't say what units it uses: use Design → Drawing Scale → Measure two points… on a known length (a door is about 3 ft / 0.9 m).`);
           } catch (err) {
             notify((err as Error).message);
           }

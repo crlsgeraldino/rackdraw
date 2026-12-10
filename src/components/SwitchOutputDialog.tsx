@@ -5,7 +5,7 @@
  * MAC address table, the ARP table), say which switch it came from, and the cables (and the devices the drawing
  * doesn't have yet) are added through the cable schedule preview. Nothing connects to the switch.
  */
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { allDevices } from '@/lib/project';
 import { findLocal, parseSwitchOutput, splitByHost, switchRows } from '@/lib/switchImport';
 import { useEscape } from '@/lib/useEscape';
@@ -39,7 +39,13 @@ export function SwitchOutputDialog({ onClose }: { onClose: () => void }) {
   useEscape(next ? () => {} : onClose);
   const box = useDialogFocus<HTMLDivElement>(!next);
   // A long terminal log is read after typing settles, not on every keystroke.
-  const deferred = useDeferredValue(text);
+  // Read once typing pauses: a long log (megabytes from a terminal) is parsed after the keys, not on each one.
+  const [deferred, setDeferred] = useState(text);
+  useEffect(() => {
+    if (text.length < 200_000) { setDeferred(text); return; }
+    const t = window.setTimeout(() => setDeferred(text), 600);
+    return () => window.clearTimeout(t);
+  }, [text]);
   const parsed = useMemo(() => parseSwitchOutput(deferred), [deferred]);
   const groups = useMemo(() => splitByHost(parsed), [parsed]);
   const devices = useMemo(() => allDevices(project).filter((d) => d.data.name?.trim()).sort((a, b) => a.data.name.localeCompare(b.data.name)), [project]);

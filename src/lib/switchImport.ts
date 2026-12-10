@@ -180,7 +180,9 @@ function detailRecords(lines: string[]): Neighbor[] {
       const local_ = /locally/i.test(rec['port id subtype'] || rec['port type'] || rec['port id type'] || '') || /^\d+$/.test(pid);
       const remotePort = (local_ && (rec['port description'] || rec['neighbor port-desc'])) || pid;
       // LLDP detail gives letters ("B,T"); CDP detail and Aruba give words ("Router Switch IGMP", "bridge, router").
-      const kind = /^\s*[A-Z](\s*,\s*[A-Z])*\s*$/.test(caps) ? kindFromLetters([caps.replace(/\s/g, '')], 'lldp') : kindFromWords(`${caps} ${platform}`);
+      // Letters say little about an AP ("B" only): its description does ("Cisco AP Software, C9120AXI").
+      const byWords = platform ? kindFromWords(platform) : undefined;
+      const kind = /^\s*[A-Z](\s*,\s*[A-Z])*\s*$/.test(caps) ? (byWords === 'access point' || byWords === 'phone' ? byWords : kindFromLetters([caps.replace(/\s/g, '')], 'lldp')) : kindFromWords(`${caps} ${platform}`);
       out.push({
         localPort: local, remote: name || ip || (chassis ? fmtMac(chassis) : ''),
         remotePort: remotePort || undefined,
@@ -234,13 +236,13 @@ const COL_TABLES: [RegExp, (h: string) => Cols][] = [
   // Cisco small business: Port  Device ID  Port ID  System Name  Capabilities  TTL
   [/^\s*Port\s+Device\s+ID\s+Port\s+ID\s+System\s+Name/i, (h) => ({ local: at(h, /\S/), chassis: at(h, /Device\s+ID/i), port: at(h, /Port\s+ID/i), name: at(h, /System\s+Name/i), caps: at(h, /Capabilities/i), ip: -1, bounds: heads(h, /\S+(?: \S+)*/g) })],
   // Extreme EXOS: Port  Chassis ID  Port ID  TTL  Age  System Name
-  [/^\s*Port\s+Chassis\s+ID\s+Port\s+ID\s+TTL/i, (h) => ({ local: at(h, /\S/), chassis: at(h, /Chassis\s+ID/i), port: at(h, /Port\s+ID/i), name: at(h, /System\s+Name/i), caps: -1, ip: -1, bounds: heads(h, /\S+(?: \S+)*/g) })],
+  [/^\s*Port\s+(?:Neighbor\s+)?Chassis\s+ID\s+(?:Neighbor\s+)?Port\s+ID\s+TTL/i, (h) => ({ local: at(h, /\S/), chassis: at(h, /(?:Neighbor\s+)?Chassis\s+ID/i), port: at(h, /(?:Neighbor\s+)?Port\s+ID/i), name: at(h, /System\s+Name/i), caps: -1, ip: -1, bounds: heads(h, /\S+(?: \S+)*/g) })],
   // FortiSwitch: Portname  Status  Device-name  TTL  Capability  MED-type  Port-ID
   [/^\s*Portname\s+Status\s+Device-name/i, (h) => ({ local: at(h, /\S/), chassis: -1, port: at(h, /Port-ID/i), name: at(h, /Device-name/i), caps: at(h, /Capability/i), ip: -1, bounds: heads(h, /\S+/g) })],
   // HPE Comware "display lldp neighbor-information list": System Name  Local Interface  Chassis ID  Port ID
   [/^\s*System\s+Name\s+Local\s+Interface\s+Chassis\s+ID\s+Port\s+ID/i, (h) => ({ local: at(h, /Local\s+Interface/i), chassis: at(h, /Chassis\s+ID/i), port: at(h, /Port\s+ID/i), name: at(h, /\S/), caps: -1, ip: -1, bounds: heads(h, /\S+(?: \S+)*/g) })],
   // MikroTik "/ip neighbor print": #  INTERFACE  ADDRESS  MAC-ADDRESS  IDENTITY  VERSION  BOARD (v7: no ADDRESS)
-  [/^\s*#?\s*INTERFACE\s+(?:ADDRESS\s+)?MAC-ADDRESS\s+IDENTITY/i, (h) => ({ local: at(h, /INTERFACE/i), chassis: at(h, /MAC-ADDRESS/i), port: -1, name: at(h, /IDENTITY/i), caps: -1, ip: at(h, /(?<!-)\bADDRESS/i), bounds: heads(h, /\S+/g) })],
+  [/^\s*(?:#\s*)?INTERFACE\s+(?:ADDRESS\s+)?MAC-ADDRESS\s+IDENTITY/i, (h) => ({ local: at(h, /INTERFACE/i), chassis: at(h, /MAC-ADDRESS/i), port: -1, name: at(h, /IDENTITY/i), caps: -1, ip: at(h, /(?<!-)\bADDRESS/i), bounds: heads(h, /\S+/g) })],
   // HPE Comware 5 "display lldp neighbor-information brief": Local Interface  Exptime(s)  ChassisID/subtype  PortID/subtype
   [/^\s*Local\s+Interface\s+Exptime\(s\)\s+ChassisID\/subtype\s+PortID\/subtype/i, (h) => ({ local: at(h, /\S/), chassis: at(h, /ChassisID/i), port: at(h, /PortID/i), name: -1, caps: -1, ip: -1, bounds: heads(h, /\S+(?: \S+)*/g) })],
 ];
@@ -318,7 +320,7 @@ export function parseSwitchOutput(text: string): SwitchOutput {
     // A terminal log keeps the pager: " --More-- ", Cisco SB's "More: <space>, Quit: q…", and the backspaces that
     // rubbed it out.
     const paged = /-{1,8}\s{0,4}More\s{0,4}-{1,8}|More:\s*<space>/i.test(raw);
-    const line = raw.replace(/-{1,8}\s{0,4}More\s{0,4}-{1,8}/gi, '').replace(/More:\s*<space>,\s*Quit:\s*q[^<\n]*(?:<return>)?\s*/gi, '').replace(/[ \t]*\x08+[ \t]*/g, '').replace(/\t/g, '    ');
+    const line = raw.replace(/-{1,8}\s{0,4}More\s{0,4}-{1,8}/gi, '').replace(/More:\s*<space>,\s*Quit:\s*q[^<\n]*(?:<return>)?\s*/gi, '').replace(/\x08/.test(raw) ? /[ \t]{0,40}\x08+[ \t]{0,40}/g : /(?!)/g, '').replace(/\t/g, '    ');
     const prompt = PROMPT.exec(line);
     if (prompt) {
       const h = promptHost(prompt);
@@ -386,7 +388,7 @@ export function parseSwitchOutput(text: string): SwitchOutput {
     if (/\bmac\s*address\b/i.test(line) && /\bports?\b|\binterfaces?\b/i.test(line) && !/:/.test(line)) {
       setMode('mac');
       // NX-OS: "Ports/SWID.SSID.LID".
-      macCols = line.trim().toLowerCase().replace(/mac\s+address/g, 'mac').replace(/vlan\s+id/g, 'vlan').replace(/port\/nickname/g, 'port').replace(/ports\/\S+/g, 'ports').split(/\s+/);
+      macCols = line.trim().toLowerCase().replace(/mac\s+address/g, 'mac').replace(/vlan\s+id/g, 'vlan').replace(/port\/nickname/g, 'port').replace(/ports?\/\S+/g, (x) => (x.startsWith('ports') ? 'ports' : 'port')).split(/\s+/);
       continue;
     }
     if (/^\s*(Device ID|Local Intf|Local Port|Local Port id|Local Interface|Chassis id|System Name|Port|Neighbor Chassis-Name)\s*:/i.test(line) && mode !== 'detail') { setMode('detail'); }
@@ -533,7 +535,8 @@ export function switchRows(p: Project, out: SwitchOutput, local: string): Switch
   // and cameras are what's usually plugged in).
   let top = 0;
   for (const x of [...out.neighbors.map((n) => n.localPort), ...out.macs.map((e) => e.port)]) top = Math.max(top, Number(/(\d+)\s*$/.exec(x)?.[1] ?? 0));
-  const self = top > 24 ? 'switch-48-poe' : 'switch-24-poe';
+  // 25–28 are a 24-port switch's uplinks (2930F-24, SG350-28): only past 28 is it a 48-port one.
+  const self = top > 28 ? 'switch-48-poe' : 'switch-24-poe';
   const done = new Set<string>();
   const portKey = canonPort;
   for (const n of out.neighbors) {
