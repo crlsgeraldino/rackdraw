@@ -48,9 +48,37 @@ export const fileOf = (projectId: string) => getPref('fileLinks')[projectId];
 
 /** Fields that change without the drawing changing (selection, on-screen measuring, timestamps). */
 const VOLATILE = new Set(['selected', 'dragging', 'resizing', 'measured', 'updatedAt']);
+/*
+ * Signatures are remembered by client object (the store makes a new object for every edit, so the same object means
+ * the same content), and the JSON of each page by page object, so a pause in typing on a big client only turns the
+ * edited page into JSON again. The signature is the same as before (checksum of the whole file's JSON).
+ */
+const sigCache = new WeakMap<Project, { custom: unknown; sig: string }>();
+const pageJsonCache = new WeakMap<object, string>();
+const SIG_TOKEN = `__rackdraw_sig_${Math.random().toString(36).slice(2)}_`;
+const SIG_TOKEN_RE = new RegExp(`"${SIG_TOKEN}(\\d+)__"`, 'g');
 /** What the client's file holds, as a short signature: the same signature means nothing to save. */
 export function contentSignature(p: Project): string {
-  return checksum(JSON.stringify(projectFilePayload(p), (k, v) => (VOLATILE.has(k) ? undefined : v)));
+  const custom = useDiagram.getState().customStencils;
+  const hit = sigCache.get(p);
+  if (hit && hit.custom === custom) return hit.sig;
+  const payload = projectFilePayload(p);
+  const pages: unknown = payload.project.pages;
+  const pieces: string[] = [];
+  const drop = (k: string, v: unknown) => (VOLATILE.has(k) ? undefined : v);
+  const text = JSON.stringify(payload, function (this: unknown, k: string, v: unknown) {
+    if (VOLATILE.has(k)) return undefined;
+    // A page of the file is worked out from the client's page of the same place alone (projectFilePayload).
+    const orig = this === pages ? p.pages[+k] : undefined;
+    if (!orig || !v || typeof v !== 'object') return v;
+    let json = pageJsonCache.get(orig);
+    if (json === undefined) { json = JSON.stringify(v, drop); pageJsonCache.set(orig, json); }
+    pieces.push(json);
+    return `${SIG_TOKEN}${pieces.length - 1}__`;
+  });
+  const sig = checksum(pieces.length ? text.replace(SIG_TOKEN_RE, (_m, i: string) => pieces[+i]) : text);
+  sigCache.set(p, { custom, sig });
+  return sig;
 }
 
 export function linkFile(projectId: string, path: string, name: string, sig?: string, mtime?: number) {

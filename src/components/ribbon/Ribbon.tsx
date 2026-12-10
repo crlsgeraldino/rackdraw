@@ -17,6 +17,7 @@ import { DEFAULT_DISPLAY } from '@/lib/display';
 import { DEFAULT_SETUP, PAPER, sheetSize, type PaperSize } from '@/lib/pageSetup';
 import { openChangeLog, openFind, openHelp, openPortMap, openSwitchConfig, paletteAction } from '@/lib/events';
 import { downloadBlob, exportCsv, exportImage, exportPdf, renderCanvasPng, renderCanvasSvg, safeName, type PageRenderer } from '@/lib/export';
+import { canvasSettled } from '@/lib/canvasSettle';
 import { contentSignature, desktop, fileOf, isProtected, linkedFileExists, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus, type UiScale } from '@/lib/fileSave';
 import { askPassword } from '../PasswordHost';
 import { buildWebPage, compactSvgDataUrl, type WebHotspot, type WebPage } from '@/lib/webPage';
@@ -166,7 +167,11 @@ function useDocument() {
   const renderPage: PageRenderer = async (pg, o) => {
     if (!pageHasSheet(pg)) return null;
     useDiagram.getState().setActivePage(pg.id);
-    await new Promise((r) => setTimeout(r, 700));
+    // Until the page is drawn and its cables have settled (it was a fixed 700 ms per page).
+    // A Logical network page has no stored items: wait for its drawn (lv:) ones instead.
+    await canvasSettled(() => (pg.kind === 'logical'
+      ? rf.getNodes().some((n) => n.id.startsWith('lv:')) && rf.getNodes().every((n) => n.hidden || !!n.measured?.width)
+      : pg.nodes.some((n) => rf.getInternalNode(n.id)) && pg.nodes.every((n) => { const i = rf.getInternalNode(n.id); return !i || i.hidden || !!i.measured?.width; })));
     const ids = [...withBackground(pg), ...logicalIds(pg)];
     if (!ids.length) return null;
     const bounds = contentBounds(ids);

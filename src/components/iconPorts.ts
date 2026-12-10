@@ -1,6 +1,6 @@
 'use client';
 
-import { useUpdateNodeInternals } from '@xyflow/react';
+import { useBatchedUpdateNodeInternals } from './useBatchedNodeInternals';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { PortDef, StencilDef } from '@/lib/types';
 
@@ -43,7 +43,7 @@ export function useIconPortOffsets(nodeId: string, stencil: StencilDef | undefin
   const ref = useRef<HTMLDivElement>(null);
   const key = stencil?.style === 'icon' ? stencil.id : null;
   const [offsets, setOffsets] = useState<Offsets | undefined>(() => (key ? cache.get(key) : undefined));
-  const update = useUpdateNodeInternals();
+  const update = useBatchedUpdateNodeInternals();
   useLayoutEffect(() => {
     if (!key || !stencil) return;
     let o = cache.get(key);

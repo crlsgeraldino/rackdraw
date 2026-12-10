@@ -66,7 +66,7 @@ const SECTIONS: { id: HelpSection; label: string; body: () => ReactNode }[] = [
         <><K>Font</K> and <K>Paragraph</K>: text of shapes, labels, cable text, zones and notes.</>,
         <><K>Shape Style</K>: fill, line, weight, quick styles and shadow.</>,
         <><K>Arrange</K>: align, distribute, same size, order, group, rotate, flip and lock.</>,
-        <><K>Editing</K>: Find and Replace across the client (tick Whole word so 10.0.0.1 isn't changed inside 10.0.0.15; locked items are left alone), Select All.</>,
+        <><K>Editing</K>: Find and Replace across the client (tick Whole word so 10.0.0.1 is not changed inside 10.0.0.15; locked items are left alone), Select All.</>,
       ]} />
     ),
   },

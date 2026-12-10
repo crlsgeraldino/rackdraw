@@ -1,7 +1,8 @@
 'use client';
 
 import { notify } from '@/components/MessageHost';
-import { Handle, NodeResizer, Position, useInternalNode, useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, Position, useInternalNode, useReactFlow, type NodeProps } from '@xyflow/react';
+import { useBatchedUpdateNodeInternals } from './useBatchedNodeInternals';
 import { memo, useEffect, useRef, useState } from 'react';
 import { activePage } from '@/lib/project';
 import { IconArt, PanelArt, type PortState } from '@/lib/stencils';
@@ -211,12 +212,21 @@ function shownSide(full: StencilDef | undefined, back: boolean): StencilDef | un
 }
 
 /** The cables as drawn on a page (rack-only devices taken out), and its nodes by id; cached per nodes / edges. */
-const drawnCache = new WeakMap<CableEdge[], { nodes: AppNode[]; edges: CableEdge[]; byId: Map<string, AppNode> }>();
+const drawnCache = new WeakMap<CableEdge[], { nodes: AppNode[]; edges: CableEdge[]; byNode: Map<string, CableEdge[]>; byId: Map<string, AppNode> }>();
 function drawnOf(nodes: AppNode[], edges: CableEdge[]) {
   const hit = drawnCache.get(edges);
   if (hit && hit.nodes === nodes) return hit;
   const d = drawingCables(nodes, edges, getStencil);
-  const out = { nodes, edges: [...edges.filter((e) => !d.hidden.has(e.id)), ...d.via], byId: new Map(nodes.map((n) => [n.id, n])) };
+  const drawn = [...edges.filter((e) => !d.hidden.has(e.id)), ...d.via];
+  // Each device's own cables, in order (a symbol's ports used to look through every cable of the page: devices × cables).
+  const byNode = new Map<string, CableEdge[]>();
+  for (const e of drawn) {
+    for (const n of e.source === e.target ? [e.source] : [e.source, e.target]) {
+      const list = byNode.get(n);
+      if (list) list.push(e); else byNode.set(n, [e]);
+    }
+  }
+  const out = { nodes, edges: drawn, byNode, byId: new Map(nodes.map((n) => [n.id, n])) };
   drawnCache.set(edges, out);
   return out;
 }
@@ -229,11 +239,11 @@ function useSymbolPorts(id: string, on: boolean, ports: string[], w: number, h: 
   const key = useDiagram((s) => {
     if (!on) return '';
     const pg = activePage(s.projects[s.currentId]);
-    const { edges, byId } = drawnOf(pg.nodes, pg.edges);
-    const spots = logicalPorts(id, ports, w, h, edges, (x) => nodeBox(byId.get(x)));
+    const { byNode, byId } = drawnOf(pg.nodes, pg.edges);
+    const spots = logicalPorts(id, ports, w, h, byNode.get(id) ?? [], (x) => nodeBox(byId.get(x)));
     return ports.map((p) => `${Math.round(spots[p].x)},${Math.round(spots[p].y)},${spots[p].side}`).join(';');
   });
-  const update = useUpdateNodeInternals();
+  const update = useBatchedUpdateNodeInternals();
   useEffect(() => { if (key) update(id); }, [key, id, update]);
   const out: Record<string, PortSpot> = {};
   if (key) key.split(';').forEach((v, i) => { const [x, y, side] = v.split(','); out[ports[i]] = { x: +x, y: +y, side: side as PortSpot['side'] }; });
