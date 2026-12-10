@@ -159,7 +159,9 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&
 /** Sheets of labels as HTML (absolutely positioned, in inches); `skip` leaves the first N labels of the first sheet unused. */
 export function labelSheetsHtml(labels: Label[], sheet: LabelSheet, opts: { skip?: number; outlines?: boolean } = {}): string {
   const per = sheet.cols * sheet.rows;
-  const slots: (Label | null)[] = [...new Array(Math.min(opts.skip ?? 0, per - 1)).fill(null), ...labels];
+  // Skip clamped to 0 … per - 1 (a negative or fractional count threw a RangeError).
+  const skip = Math.max(0, Math.min(Math.floor(Number(opts.skip) || 0), per - 1));
+  const slots: (Label | null)[] = [...new Array(skip).fill(null), ...labels];
   const pageW = sheet.paper === 'letter' ? 8.5 : 210 * MM, pageH = sheet.paper === 'letter' ? 11 : 297 * MM;
   const small = sheet.h < 0.75;
   const qrSize = Math.min(sheet.h - 0.12, sheet.w * 0.42);

@@ -134,3 +134,14 @@ export function circuitName(c: CircuitInfo, fallback: string) {
   const what = [c.carrier, c.bandwidth, c.kind?.replace(/\s*\(.*\)$/, '')].filter(Boolean).join(' ');
   return `${what || fallback}${c.circuitId ? ` (${c.circuitId})` : ''}`;
 }
+
+/**
+ * The dates of a row that are typed but can't be read ("31/12/2026", "2027-02-29"): the row's state is "No date",
+ * yet it has a date, so Lifecycle lists it under Needs attention and says which date to fix.
+ */
+export function unreadableDates(r: Pick<LifeRow, 'warrantyEnd' | 'warrantyDays' | 'endOfLife' | 'eolDays'>): ('warranty' | 'end of life')[] {
+  const out: ('warranty' | 'end of life')[] = [];
+  if (r.warrantyEnd.trim() && r.warrantyDays === undefined) out.push('warranty');
+  if (r.endOfLife.trim() && r.eolDays === undefined) out.push('end of life');
+  return out;
+}

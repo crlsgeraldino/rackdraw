@@ -9,6 +9,7 @@ import { newRenewal, RENEWAL_KINDS, renewalRows, type Renewal, type RenewalKind 
 import { LIFE_STATES, SOON_DAYS, whenText } from '@/lib/lifecycle';
 import { money, parsePrice } from '@/lib/quote';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
+import { ask } from './MessageHost';
 
 const cell = 'w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-xs outline-none hover:border-gray-200 focus:border-blue-500 focus:bg-white';
 
@@ -33,9 +34,14 @@ export function RenewalsTab({ currency }: { currency: string }) {
   if (!order.current) order.current = sorted.map((r) => r.id);
   for (const r of sorted) if (!order.current.includes(r.id)) order.current.push(r.id);
   const rows = [...sorted].sort((a, b) => order.current!.indexOf(a.id) - order.current!.indexOf(b.id));
-  const save = (next: Renewal[]) => updateProject({ renewals: next.length ? next : undefined });
+  // One undo step per saved change (a box left, a row added or deleted).
+  const save = (next: Renewal[]) => { useDiagram.getState().snapshot(); updateProject({ renewals: next.length ? next : undefined }); };
   const set = (id: string, patch: Partial<Renewal>) => save(list.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-  const remove = (id: string) => save(list.filter((r) => r.id !== id));
+  const remove = async (id: string) => {
+    const r = list.find((x) => x.id === id);
+    if (r && (r.name.trim() || r.expires) && !(await ask(`Delete the renewal "${r.name.trim() || r.kind}"? You can undo this with Ctrl+Z.`))) return;
+    save(list.filter((x) => x.id !== id));
+  };
   // What the renewals still running cost, each over its own term (monthly, yearly, 3-year…).
   const total = rows.filter((r) => r.state !== 'expired').reduce((t, r) => t + (r.cost ?? 0), 0);
 
@@ -84,7 +90,7 @@ export function RenewalsTab({ currency }: { currency: string }) {
                   }} /></td>
                   <td className="pr-1 text-center"><input type="checkbox" aria-label="Renews automatically" checked={!!r.autoRenew} onChange={(e) => set(r.id, { autoRenew: e.target.checked || undefined })} /></td>
                   <td className="pr-1"><TextCell label="Notes" value={r.notes} placeholder="Admin portal, licence key in the vault…" onSave={(v) => set(r.id, { notes: v || undefined })} /></td>
-                  <td><button className="rounded px-1 text-gray-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${r.name || 'renewal'}`} onClick={() => remove(r.id)}>✕</button></td>
+                  <td><button className="rounded px-1 text-gray-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${r.name || 'renewal'}`} onClick={() => void remove(r.id)}>✕</button></td>
                 </tr>
               );
             })}

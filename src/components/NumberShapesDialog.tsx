@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { numberText, orderItems, type NumberOptions, type NumberOrder, type NumberPlace } from '@/lib/numbering';
-import { useCurrentPage, useDiagram } from '@/store/useDiagramStore';
+import { canNumber, numberText, orderItems, type NumberOptions, type NumberOrder, type NumberPlace } from '@/lib/numbering';
+import { useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { useEscape } from '@/lib/useEscape';
 
 export const NUMBER_SHAPES_EVENT = 'netcraft:number-shapes';
@@ -18,6 +18,7 @@ export function NumberShapesDialog() {
   const [open, setOpen] = useState(false);
   useEscape(() => setOpen(false), open);
   const page = useCurrentPage();
+  const layers = useCurrentProject().layers;
   const [scope, setScope] = useState<Scope>('selection');
   const [order, setOrder] = useState<NumberOrder>('rows');
   const [o, setO] = useState<NumberOptions>({ start: 1, step: 1, digits: 2, prefix: '', place: 'after', renumber: true });
@@ -32,14 +33,16 @@ export function NumberShapesDialog() {
     return () => window.removeEventListener(NUMBER_SHAPES_EVENT, show);
   }, []);
 
+  // Items on hidden or locked layers, and rack-only devices, are out of reach (as for Select All and Delete).
+  const blocked = useMemo(() => new Set((layers ?? []).filter((l) => !l.visible || l.locked).map((l) => l.id)), [layers]);
   const items = useMemo(() => page.nodes.flatMap((n) => {
     if (n.type === 'backdrop' || n.type === 'note' || n.type === 'measure') return [];
     if (n.type === 'shape' && n.data.kind === 'table') return [];
     if (scope === 'selection' ? !n.selected : scope === 'devices' ? n.type !== 'device' : false) return [];
     const text = n.type === 'device' ? n.data.name : n.type === 'shape' ? n.data.text : n.type === 'zone' ? n.data.title : '';
-    if (n.data.locked) return [];
+    if (!canNumber(n, blocked)) return [];
     return [{ id: n.id, x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? 80, h: n.measured?.height ?? n.height ?? 80, text: text ?? '' }];
-  }), [page.nodes, scope]);
+  }), [page.nodes, scope, blocked]);
   const ordered = useMemo(() => orderItems(items, order), [items, order]);
   const renamed = ordered.map((it, i) => ({ ...it, next: numberText(it.text, i, o) }));
 
@@ -101,7 +104,7 @@ export function NumberShapesDialog() {
           ))}
         </div>
         <div className="flex items-center justify-end gap-2 px-4 py-3">
-          <span className="mr-auto text-[11px] text-gray-400">Locked items are skipped. Undo with Ctrl+Z.</span>
+          <span className="mr-auto text-[11px] text-gray-400">Locked items, hidden or locked layers and rack-only devices are skipped. Undo with Ctrl+Z.</span>
           <button className="rounded border border-gray-300 px-3 py-1 text-xs hover:bg-gray-50" onClick={() => setOpen(false)}>Cancel</button>
           <button className="rounded bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50" disabled={!renamed.length} onClick={apply}>Number {renamed.length || ''}</button>
         </div>

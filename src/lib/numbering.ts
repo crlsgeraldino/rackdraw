@@ -36,11 +36,27 @@ export function orderItems<T extends NumberItem>(items: T[], order: NumberOrder)
   return bands.flatMap((b) => b.sort((a, c) => across(a) - across(c)));
 }
 
-/** The new text for the item at position `i` (0-based) in the order. */
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The new text for the item at position `i` (0-based) in the order. Renumbering takes off the number the name already
+ * has, with the prefix in front of it ("Lobby AP-01" with prefix "AP-" is "Lobby AP-02", not "Lobby AP AP-02"), and
+ * only a whole number: the 5 of "Cam 10.0.0.5" or the 2 of "2nd floor" isn't a number to replace.
+ */
 export function numberText(old: string, i: number, o: NumberOptions): string {
   const n = `${o.prefix}${String(o.start + i * o.step).padStart(Math.max(1, o.digits), '0')}`;
   const t = old.trim();
   if (o.place === 'replace' || !t) return n;
-  if (o.place === 'after') return `${o.renumber ? t.replace(/[\s#_-]*\d+$/, '') : t} ${n}`.trim();
-  return `${n} ${o.renumber ? t.replace(/^\d+[\s.#_-]*/, '') : t}`.trim();
+  const pre = o.prefix.trim() ? `(?:${escapeRe(o.prefix.trim())})?` : '';
+  if (o.place === 'after') return `${o.renumber ? t.replace(new RegExp(`(?:^|[\\s#_-]+|(?<=[A-Za-z]))${pre}\\d+$`), '') : t} ${n}`.trim();
+  return `${n} ${o.renumber ? t.replace(new RegExp(`^${pre}\\d+(?=$|[\\s#_-]|\\.\\s)[\\s.#_-]*`), '') : t}`.trim();
+}
+
+/**
+ * Whether Number Shapes may rename an item: not locked, not on a hidden or locked layer, and not a rack-only device
+ * (it isn't on the page), the same reach as Select All and Delete.
+ */
+export function canNumber(n: { data?: { locked?: boolean; layer?: unknown; showOn?: unknown } }, blockedLayers: Set<string>): boolean {
+  const d = n.data ?? {};
+  return !d.locked && d.showOn !== 'rack' && !(typeof d.layer === 'string' && blockedLayers.has(d.layer));
 }

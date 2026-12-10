@@ -1,15 +1,16 @@
 import { rackLabel } from './rack';
 import type { CableEdge, DeviceNode, PortData, Project, StencilDef } from './types';
 import { csvMinimal } from './csv';
+import { ACCESS_FIELDS } from './clientInfo';
 
 /*
  * Change log: what changed in the client's network documentation, and when — devices, their details and ports,
- * cables, racks and the IP plan. Worked out by comparing the client before and after a burst of edits (moves,
+ * cables, racks, the IP plan, and the client's renewals, contacts and site access. Worked out by comparing the client before and after a burst of edits (moves,
  * colours and other drawing-only changes are left out), plus notes the user adds (a ticket number, a site visit).
  * Kept in the client, so it travels with the file and the backups.
  */
 
-export type ChangeKind = 'device' | 'port' | 'cable' | 'rack' | 'vlan' | 'page' | 'note';
+export type ChangeKind = 'device' | 'port' | 'cable' | 'rack' | 'vlan' | 'page' | 'client' | 'note';
 
 export interface ChangeEntry {
   /** When it was recorded (ms). */
@@ -33,9 +34,11 @@ const DEVICE_FIELDS: [keyof DeviceNode['data'], string][] = [
   ['endOfLife', 'End of life'], ['powerW', 'Power (W)'], ['weightLb', 'Weight (lb)'],
 ];
 const CIRCUIT_FIELDS: [string, string][] = [
-  ['carrier', 'Carrier'], ['circuitId', 'Circuit ID'], ['bandwidth', 'Bandwidth'], ['accountNumber', 'Account'],
-  ['contractEnd', 'Contract ends'], ['monthlyCost', 'Monthly cost'], ['staticIps', 'Static IPs'],
+  ['carrier', 'Carrier'], ['circuitId', 'Circuit ID'], ['kind', 'Circuit type'], ['bandwidth', 'Bandwidth'], ['accountNumber', 'Account'],
+  ['contractEnd', 'Contract ends'], ['monthlyCost', 'Monthly cost'], ['staticIps', 'Static IPs'], ['supportPhone', 'Support phone'],
 ];
+const RENEWAL_FIELDS: [string, string][] = [['name', 'Name'], ['kind', 'Type'], ['vendor', 'Vendor'], ['expires', 'Expires'], ['seats', 'Seats'], ['cost', 'Cost'], ['autoRenew', 'Auto-renew']];
+const CONTACT_FIELDS: [string, string][] = [['name', 'Name'], ['role', 'Role'], ['phone', 'Phone'], ['email', 'Email'], ['afterHours', 'After hours']];
 const PORT_FIELDS: [keyof PortData, string][] = [
   ['description', 'connected to'], ['ip', 'IP'], ['vlan', 'VLAN'], ['speed', 'speed'], ['poe', 'PoE'], ['status', 'status'], ['uplink', 'uplink'],
 ];
@@ -88,6 +91,7 @@ export function diffProjects(a: Project, b: Project, at = Date.now(), stencil?: 
       const x = (o.data.circuit as Record<string, unknown> | undefined)?.[k], y = (n.data.circuit as Record<string, unknown> | undefined)?.[k];
       if (differs(x, y)) push('device', 'changed', n.data.name, `${label}: ${show(x)} → ${show(y)}`, [id]);
     }
+    if (differs(o.data.circuit?.notes?.trim(), n.data.circuit?.notes?.trim())) push('device', 'changed', n.data.name, 'Circuit notes edited', [id]);
     const ox = new Map((o.data.extraFields ?? []).map((f) => [f.label, f.value])), nx = new Map((n.data.extraFields ?? []).map((f) => [f.label, f.value]));
     for (const k of new Set([...ox.keys(), ...nx.keys()])) if (k && differs(ox.get(k), nx.get(k))) push('device', 'changed', n.data.name, `${k}: ${show(ox.get(k))} → ${show(nx.get(k))}`, [id]);
     if (o.data.ports !== n.data.ports) {
@@ -151,6 +155,29 @@ export function diffProjects(a: Project, b: Project, at = Date.now(), stencil?: 
   }
   for (const v of a.vlans ?? []) if (!bv.has(v.id)) push('vlan', 'removed', vname(v), 'Deleted');
 
+  // The client's renewals and contacts (by id), and how to get in on site. Access is logged as edited, never with
+  // its text: it can hold alarm or lockbox codes, and the change log is printed in the reports.
+  const records = <T extends { id: string; name: string; notes?: string }>(what: string, xs: T[] | undefined, ys: T[] | undefined, fields: [string, string][]) => {
+    const ax = new Map((xs ?? []).map((r) => [r.id, r])), label = (r: T) => `${what} ${r.name.trim() || '(no name)'}`;
+    for (const r of ys ?? []) {
+      const o = ax.get(r.id);
+      if (!o) { push('client', 'added', label(r), 'Added'); continue; }
+      if (o === r) continue;
+      for (const [k, name] of fields) {
+        const x = (o as Record<string, unknown>)[k], y = (r as Record<string, unknown>)[k];
+        if (differs(x, y)) push('client', 'changed', k === 'name' ? label(o) : label(r), `${name}: ${show(x)} → ${show(y)}`);
+      }
+      if (differs(o.notes?.trim(), r.notes?.trim())) push('client', 'changed', label(r), 'Notes edited');
+    }
+    const by = new Set((ys ?? []).map((r) => r.id));
+    for (const r of xs ?? []) if (!by.has(r.id)) push('client', 'removed', label(r), 'Deleted');
+  };
+  if (a.renewals !== b.renewals) records('Renewal', a.renewals, b.renewals, RENEWAL_FIELDS);
+  if (a.contacts !== b.contacts) records('Contact', a.contacts, b.contacts, CONTACT_FIELDS);
+  if (a.access !== b.access) {
+    for (const f of ACCESS_FIELDS) if (differs(a.access?.[f.key]?.trim(), b.access?.[f.key]?.trim())) push('client', 'changed', 'Site access', `${f.label} edited`);
+  }
+
   return out;
 }
 
@@ -185,7 +212,7 @@ export function appendEntries(log: ChangeEntry[] | undefined, entries: ChangeEnt
   return all.length > CHANGE_LOG_LIMIT ? all.slice(all.length - CHANGE_LOG_LIMIT) : all;
 }
 
-const KIND_LABEL: Record<ChangeKind, string> = { device: 'Device', port: 'Port', cable: 'Cable', rack: 'Rack', vlan: 'IP plan', page: 'Page', note: 'Note' };
+const KIND_LABEL: Record<ChangeKind, string> = { device: 'Device', port: 'Port', cable: 'Cable', rack: 'Rack', vlan: 'IP plan', page: 'Page', client: 'Client info', note: 'Note' };
 export const changeKindLabel = (k: ChangeKind) => KIND_LABEL[k];
 export const CHANGE_KINDS = Object.keys(KIND_LABEL) as ChangeKind[];
 
