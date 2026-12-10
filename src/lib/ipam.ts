@@ -1,8 +1,8 @@
 /**
  * VLAN / IP plan (IP address management) for a client: VLANs with their subnet, gateway and DHCP range, which device
  * IPs fall in which subnet, how full each subnet is, the next free address, and the mistakes worth flagging.
- * IPv4 subnets only: IPv6 addresses are recognised (a device with one has an IP, duplicates are found) but IPv6
- * subnets are not planned or checked yet. Pure functions, so they're easy to test.
+ * IPv4 and IPv6 (IPv6 math in BigInt; the target has no BigInt literals, so BigInt(n) is spelled out). Pure
+ * functions, so they're easy to test.
  */
 import { allDevices } from './project';
 import type { DeviceNode, Project } from './types';
@@ -77,6 +77,56 @@ function ipv6Key(v?: string): string | undefined {
   return [...h, ...Array(fill).fill('0'), ...t].map((g) => g.toLowerCase().padStart(4, '0')).join(':');
 }
 
+const B0 = BigInt(0), B1 = BigInt(1), B16 = BigInt(16), B128 = BigInt(128), FFFF = BigInt(0xffff);
+const ALL6 = (B1 << B128) - B1;
+
+/** The IPv6 address in a field as a 128-bit number. */
+export function ip6Num(v?: string): bigint | undefined {
+  const k = ipv6Key(v);
+  if (!k) return undefined;
+  return k.split(':').reduce((n, g) => (n << B16) | BigInt(parseInt(g, 16)), B0);
+}
+
+/** A 128-bit number as an IPv6 address, shortened the usual way (RFC 5952: the longest run of zero groups is "::"). */
+export function big6ToIp(n: bigint): string {
+  const g: number[] = [];
+  for (let i = 7; i >= 0; i--) g.push(Number((n >> BigInt(i * 16)) & FFFF));
+  let best = -1, len = 0;
+  for (let i = 0; i < 8;) {
+    if (g[i] !== 0) { i++; continue; }
+    let j = i;
+    while (j < 8 && g[j] === 0) j++;
+    if (j - i > len && j - i >= 2) { best = i; len = j - i; }
+    i = j;
+  }
+  const hex = g.map((x) => x.toString(16));
+  return best < 0 ? hex.join(':') : `${hex.slice(0, best).join(':')}::${hex.slice(best + len).join(':')}`;
+}
+
+export interface Subnet6 {
+  network: bigint;
+  last: bigint;
+  prefix: number;
+  size: bigint;
+}
+
+/** "2001:db8:10::/64" (or an address in it with its length) → its range; undefined when not an IPv6 CIDR. */
+export function parseCidr6(cidr?: string): Subnet6 | undefined {
+  const m = cidr?.trim().match(/^([0-9a-f:]+)\s*\/\s*(\d{1,3})$/i);
+  if (!m || Number(m[2]) > 128) return undefined;
+  const ip = ip6Num(m[1]);
+  if (ip === undefined || ipv6Of(m[1]) !== m[1]) return undefined;
+  const prefix = Number(m[2]);
+  const host = (B1 << BigInt(128 - prefix)) - B1;
+  const network = ip & (ALL6 ^ host);
+  return { network, last: network | host, prefix, size: host + B1 };
+}
+
+const inSubnet6 = (n: bigint, s: Subnet6) => n >= s.network && n <= s.last;
+
+/** A count that can be astronomically large, for people: "250", "65,536", "plenty (/64)". */
+const countText = (n: bigint, prefix?: number) => (n > BigInt(1e9) ? `plenty${prefix !== undefined ? ` (/${prefix})` : ''}` : Number(n).toLocaleString('en-US'));
+
 export interface Subnet {
   network: number;
   broadcast: number;
@@ -104,8 +154,16 @@ export const inSubnet = (ip: number, s: Subnet) => ip >= s.network && ip <= s.br
 /** The VLAN whose subnet holds this IP (the most specific one when subnets nest). */
 export function vlanOfIp(ip: string | undefined, vlans: VlanDef[]): VlanDef | undefined {
   const n = ipToInt(ipOf(ip));
-  if (n === undefined) return undefined;
   let best: { v: VlanDef; prefix: number } | undefined;
+  if (n === undefined) {
+    const n6 = ip6Num(ip);
+    if (n6 === undefined) return undefined;
+    for (const v of vlans) {
+      const s = parseCidr6(v.subnet);
+      if (s && inSubnet6(n6, s) && (!best || s.prefix > best.prefix)) best = { v, prefix: s.prefix };
+    }
+    return best?.v;
+  }
   for (const v of vlans) {
     const s = parseCidr(v.subnet);
     if (s && inSubnet(n, s) && (!best || s.prefix > best.prefix)) best = { v, prefix: s.prefix };
@@ -126,9 +184,30 @@ export function deviceIps(p: Project): { ip: string; n: number; device: DeviceNo
     .map((x) => ({ ...x, n: ipToInt(x.ip)! }));
 }
 
+/** Device IPv6 addresses in the client, as 128-bit numbers (devices with one only). */
+export function deviceIps6(p: Project): { ip: string; n: bigint; device: DeviceNode }[] {
+  return allDevices(p)
+    .map((device) => ({ device, ip: ipv6Of(device.data.ip) }))
+    .filter((x): x is { device: DeviceNode; ip: string } => !!x.ip && ip6Num(x.ip) !== undefined)
+    .map((x) => ({ ...x, n: ip6Num(x.ip)! }));
+}
+
+/** Every device address, IPv4 first (in order), then IPv6 (in order), for the IP addresses list. */
+export function deviceAddresses(p: Project): { ip: string; device: DeviceNode; v6: boolean }[] {
+  return [
+    ...deviceIps(p).sort((a, b) => a.n - b.n).map((x) => ({ ip: x.ip, device: x.device, v6: false })),
+    ...deviceIps6(p).sort((a, b) => (a.n < b.n ? -1 : a.n > b.n ? 1 : 0)).map((x) => ({ ip: x.ip, device: x.device, v6: true })),
+  ];
+}
+
 export interface SubnetUsage {
   vlan: VlanDef;
   subnet?: Subnet;
+  /** An IPv6 subnet (then `subnet` is missing; the counts are capped, `freeText` / `sizeText` say them). */
+  subnet6?: Subnet6;
+  /** Free static addresses and usable addresses in all, for people ("plenty (/64)" for an IPv6 subnet). */
+  freeText: string;
+  sizeText: string;
   /** Static addresses in use: devices, plus the gateway. */
   used: number;
   /** Addresses in the DHCP pool. */
@@ -174,9 +253,54 @@ function nestedRanges(v: VlanDef, s: Subnet, vlans: VlanDef[]): [number, number]
   return out;
 }
 
+/**
+ * IPv6: the lowest unused address after the network address (the subnet-router anycast) that isn't the gateway, in
+ * the DHCP range or used by a device or port; the first 65,536 are looked at (a /64 never runs out).
+ */
+export function nextFreeIp6(v: VlanDef, taken: Set<bigint>): string | undefined {
+  const s = parseCidr6(v.subnet);
+  if (!s) return undefined;
+  const gw = ip6Num(v.gateway);
+  const a = ip6Num(v.dhcpStart), b = ip6Num(v.dhcpEnd);
+  const [lo, hi] = a !== undefined && b !== undefined ? (a <= b ? [a, b] : [b, a]) : [undefined, undefined];
+  let n = s.network + B1;
+  for (let k = 0; k < 65536 && n <= s.last; k++, n += B1) {
+    if (lo !== undefined && hi !== undefined && n >= lo && n <= hi) { n = hi; continue; }
+    if (n === gw || taken.has(n)) continue;
+    return big6ToIp(n);
+  }
+  return undefined;
+}
+
+function subnetUsage6(v: VlanDef, s: Subnet6, ips: { ip: string; n: bigint }[], vlans: VlanDef[], taken: Set<bigint>): SubnetUsage {
+  const inside = new Set(ips.filter((x) => inSubnet6(x.n, s) && x.n !== s.network && vlanOfIp(x.ip, vlans) === v).map((x) => x.n));
+  const gw = ip6Num(v.gateway);
+  if (gw !== undefined && inSubnet6(gw, s)) inside.add(gw);
+  const a = ip6Num(v.dhcpStart), b = ip6Num(v.dhcpEnd);
+  let pool = B0;
+  if (a !== undefined && b !== undefined) {
+    const lo = a < b ? a : b, hi = a < b ? b : a;
+    const l = lo > s.network ? lo : s.network + B1, h = hi < s.last ? hi : s.last;
+    if (h >= l) pool = h - l + B1 - BigInt([...inside].filter((n) => n >= l && n <= h).length);
+  }
+  const hosts = s.size - B1;
+  const free = hosts - BigInt(inside.size) - pool;
+  const cap = (n: bigint) => Number(n > BigInt(Number.MAX_SAFE_INTEGER) ? BigInt(Number.MAX_SAFE_INTEGER) : n < B0 ? B0 : n);
+  return {
+    vlan: v, subnet6: s, used: inside.size, dhcp: cap(pool), free: cap(free),
+    freeText: countText(free < B0 ? B0 : free, s.prefix), sizeText: countText(hosts, s.prefix), next: nextFreeIp6(v, taken),
+  };
+}
+
 export function subnetUsage(p: Project): SubnetUsage[] {
   const vlans = p.vlans ?? [];
   const ips = deviceIps(p);
+  const ips6 = deviceIps6(p);
+  const taken6 = new Set([
+    ...ips6.map((x) => x.n),
+    ...allDevices(p).flatMap((d) => Object.values(d.data.ports ?? {}).map((q) => ip6Num(q.ip))).filter((n): n is bigint => n !== undefined),
+    ...vlans.map((v) => ip6Num(v.gateway)).filter((n): n is bigint => n !== undefined),
+  ]);
   // Next free never suggests an address already written on a port (a firewall's X0, a server's second NIC).
   const portIps = allDevices(p).flatMap((d) => Object.values(d.data.ports ?? {}).map((q) => ipToInt(ipOf(q.ip)))).filter((n): n is number => n !== undefined);
   // Every VLAN's gateway is taken too (a nested subnet's gateway sits inside the outer one).
@@ -184,7 +308,10 @@ export function subnetUsage(p: Project): SubnetUsage[] {
   const taken = new Set([...ips.map((x) => x.n), ...portIps, ...gateways]);
   return vlans.map((v) => {
     const s = parseCidr(v.subnet);
-    if (!s) return { vlan: v, used: 0, dhcp: 0, free: 0 };
+    if (!s) {
+      const s6 = parseCidr6(v.subnet);
+      return s6 ? subnetUsage6(v, s6, ips6, vlans, taken6) : { vlan: v, used: 0, dhcp: 0, free: 0, freeText: '', sizeText: '' };
+    }
     const gw = ipNum(v.gateway);
     const nested = nestedRanges(v, s, vlans);
     const nestedSize = nested.reduce((t, [lo, hi]) => t + hi - lo + 1, 0);
@@ -201,7 +328,8 @@ export function subnetUsage(p: Project): SubnetUsage[] {
       if (hi >= lo) dhcp = hi - lo + 1 - [...inside].filter((n) => n >= lo && n <= hi).length;
     }
     // Addresses of a nested subnet belong to its own VLAN: not free here.
-    return { vlan: v, subnet: s, used: inside.size, dhcp, free: Math.max(0, s.hosts - inside.size - dhcp - nestedSize), next: nextFreeIp(v, taken, nested) };
+    const free = Math.max(0, s.hosts - inside.size - dhcp - nestedSize);
+    return { vlan: v, subnet: s, used: inside.size, dhcp, free, freeText: free.toLocaleString('en-US'), sizeText: s.hosts.toLocaleString('en-US'), next: nextFreeIp(v, taken, nested) };
   });
 }
 
@@ -215,9 +343,9 @@ export interface IpProblem {
 
 /** IP-plan mistakes: IPs outside every subnet, in a DHCP pool, on the network / broadcast address; subnet clashes. */
 export function ipPlanProblems(p: Project): IpProblem[] {
+  const out = ipPlanProblems6(p);
   const vlans = (p.vlans ?? []).filter((v) => parseCidr(v.subnet));
-  if (!vlans.length) return [];
-  const out: IpProblem[] = [];
+  if (!vlans.length) return out;
   for (const { device, ip, n } of deviceIps(p)) {
     const v = vlanOfIp(ip, vlans);
     const name = device.data.name;
@@ -247,6 +375,40 @@ export function ipPlanProblems(p: Project): IpProblem[] {
     for (const [what, ip] of [['Gateway', v.gateway], ['DHCP start', v.dhcpStart], ['DHCP end', v.dhcpEnd]] as const) {
       const n = ipNum(ip);
       if (ip?.trim() && (n === undefined || !inSubnet(n, s))) out.push({ severity: 'warning', rule: 'IP plan', message: `VLAN ${v.vlan} ${v.name}: ${what} ${ip} is not in ${v.subnet}` });
+    }
+  }
+  return out;
+}
+
+/** The same checks for IPv6 (only once the plan has an IPv6 subnet): outside the plan, the subnet-router address, in
+ * the DHCP range, a gateway or DHCP bound outside its subnet, subnets that overlap. */
+function ipPlanProblems6(p: Project): IpProblem[] {
+  const vlans = (p.vlans ?? []).filter((v) => parseCidr6(v.subnet));
+  if (!vlans.length) return [];
+  const out: IpProblem[] = [];
+  for (const { device, ip, n } of deviceIps6(p)) {
+    const name = device.data.name;
+    const v = vlanOfIp(ip, vlans);
+    if (!v) {
+      // Link-local addresses (fe80::/10) are on every interface and never in a plan.
+      if ((n >> BigInt(118)) !== BigInt(0x3fa)) out.push({ deviceId: device.id, severity: 'warning', rule: 'IP outside plan', message: `${name}: ${ip} is not in any subnet of the IP plan` });
+      continue;
+    }
+    const s = parseCidr6(v.subnet)!;
+    const label = `VLAN ${v.vlan || '–'} ${v.name}`.trim();
+    const a = ip6Num(v.dhcpStart), b = ip6Num(v.dhcpEnd);
+    if (n === s.network && s.prefix < 127) out.push({ deviceId: device.id, severity: 'error', rule: 'Network / broadcast IP', message: `${name}: ${ip} is the subnet-router address of ${v.subnet} (${label})` });
+    else if (a !== undefined && b !== undefined && n >= (a < b ? a : b) && n <= (a < b ? b : a)) out.push({ deviceId: device.id, severity: 'warning', rule: 'IP in DHCP range', message: `${name}: static IP ${ip} is inside the DHCP range ${v.dhcpStart}–${v.dhcpEnd} of ${label}` });
+  }
+  for (let i = 0; i < vlans.length; i++) for (let j = i + 1; j < vlans.length; j++) {
+    const a = parseCidr6(vlans[i].subnet)!, b = parseCidr6(vlans[j].subnet)!;
+    if (a.network <= b.last && b.network <= a.last) out.push({ severity: 'warning', rule: 'Overlapping subnets', message: `${vlans[i].subnet} (VLAN ${vlans[i].vlan} ${vlans[i].name}) overlaps ${vlans[j].subnet} (VLAN ${vlans[j].vlan} ${vlans[j].name})` });
+  }
+  for (const v of vlans) {
+    const s = parseCidr6(v.subnet)!;
+    for (const [what, ip] of [['Gateway', v.gateway], ['DHCP start', v.dhcpStart], ['DHCP end', v.dhcpEnd]] as const) {
+      const n = ip6Num(ip);
+      if (ip?.trim() && (n === undefined || !inSubnet6(n, s))) out.push({ severity: 'warning', rule: 'IP plan', message: `VLAN ${v.vlan} ${v.name}: ${what} ${ip} is not in ${v.subnet}` });
     }
   }
   return out;

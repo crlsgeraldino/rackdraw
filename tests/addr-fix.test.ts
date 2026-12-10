@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { checkProject } from '../src/lib/check';
 import { renewalProblems, renewalRows } from '../src/lib/clientInfo';
-import { ipKey, ipPlanProblems, nextFreeIp, subnetUsage } from '../src/lib/ipam';
+import { big6ToIp, deviceAddresses, ip6Num, ipKey, ipPlanProblems, nextFreeIp, parseCidr6, subnetUsage } from '../src/lib/ipam';
 import { lifecycleProblems } from '../src/lib/lifecycle';
 import { portMap, portMapCells } from '../src/lib/portMap';
 import { configFileNames, configurableSwitches, interfaceNames, portPlans, switchConfig } from '../src/lib/switchConfig';
@@ -242,5 +242,51 @@ describe('f11: what is about to expire shows in Check Diagram by default', () =>
     const probs = renewalProblems(p, today);
     assert.deepEqual(probs.map((x) => [x.rule, x.severity]), [['Auto-renewal overdue', 'warning']]);
     assert.match(probs[0].message, /acme\.com should have renewed automatically 9 days ago/);
+  });
+});
+
+describe('f10 #10: IPv6 in the IP plan, the checks and the switch config', () => {
+  const vlans = [
+    { id: 'm', vlan: '99', name: 'Mgmt', subnet: '2001:db8:99::/64', gateway: '2001:db8:99::1' },
+    { id: 'n', vlan: '30', name: 'Small', subnet: '2001:db8:30::/120', gateway: '2001:db8:30::1', dhcpStart: '2001:db8:30::80', dhcpEnd: '2001:db8:30::ff' },
+  ];
+  it('parses and writes addresses', () => {
+    assert.equal(big6ToIp(ip6Num('2001:0DB8:0000:0000:0000:0000:0000:0010')!), '2001:db8::10');
+    assert.equal(parseCidr6('2001:db8:99::5/64')!.network, ip6Num('2001:db8:99::'));
+    assert.equal(parseCidr6('2001:db8::/129'), undefined);
+  });
+  it('usage, a capped free count, and next free after the gateway', () => {
+    const p = project([dev('sw', 'switch-24', { ip: '2001:db8:99::2' }), dev('ap', 'access-point', { ip: '2001:db8:30::3' })], [], { vlans } as Partial<Project>);
+    const [big, small] = subnetUsage(p);
+    assert.ok(big.subnet6 && !big.subnet);
+    assert.equal(big.used, 2, 'the switch and the gateway');
+    assert.equal(big.freeText, 'plenty (/64)');
+    assert.equal(big.next, '2001:db8:99::3');
+    assert.equal(small.dhcp, 128);
+    assert.equal(small.free, 255 - 2 - 128);
+    assert.equal(small.freeText, '125');
+    assert.equal(small.next, '2001:db8:30::2');
+  });
+  it('the plan checks: outside the plan, in the DHCP range, gateway outside its subnet, overlapping subnets', () => {
+    const plan = [...vlans, { id: 'o', vlan: '31', name: 'Over', subnet: '2001:db8:30::/64', gateway: '2001:db8:31::1' }];
+    const p = project([
+      dev('a', 'server', { ip: '2001:db8:77::5' }), dev('b', 'server', { ip: '2001:db8:30::90' }), dev('c', 'server', { ip: 'fe80::1' }),
+    ], [], { vlans: plan } as Partial<Project>);
+    const rules = ipPlanProblems(p).map((x) => `${x.deviceId ?? ''}:${x.rule}`).sort();
+    assert.deepEqual(rules, [':IP plan', ':Overlapping subnets', 'a:IP outside plan', 'b:IP in DHCP range']);
+  });
+  it('the IP addresses list has the IPv6 addresses', () => {
+    const p = project([dev('a', 'server', { ip: '10.0.0.5' }), dev('b', 'server', { ip: '2001:db8::2' }), dev('c', 'server', { ip: '2001:db8::1' })]);
+    assert.deepEqual(deviceAddresses(p).map((x) => x.ip), ['10.0.0.5', '2001:db8::1', '2001:db8::2']);
+  });
+  it('the switch config puts the IPv6 address on the management VLAN', () => {
+    const p = project([dev('sw', 'switch-24-poe', { ip: '10.0.99.5, 2001:db8:99::5' })], [],
+      { vlans: [{ id: 'v4', vlan: '99', name: 'Mgmt', subnet: '10.0.99.0/24', gateway: '10.0.99.1' }, vlans[0]] } as Partial<Project>);
+    const ios = lines(switchConfig(p, find(p, 'sw'), st, { style: 'ios' }));
+    for (const l of ['interface Vlan99', ' ip address 10.0.99.5 255.255.255.0', ' ipv6 address 2001:db8:99::5/64']) assert.ok(ios.includes(l), l);
+    assert.ok(lines(switchConfig(p, find(p, 'sw'), st, { style: 'aoscx' })).includes('    ipv6 address 2001:db8:99::5/64'));
+    const only6 = project([dev('sw', 'switch-24-poe', { ip: '2001:db8:aa::5/64' })]);
+    const text = switchConfig(only6, find(only6, 'sw'), st, { style: 'ios' });
+    assert.match(text, /Management address 2001:db8:aa::5: put it on its VLAN/, 'no VLAN known: left as a note');
   });
 });

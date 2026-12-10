@@ -1,4 +1,4 @@
-import { intToIp, ipNum, ipToInt, vlanOfIp, parseCidr, type VlanDef } from './ipam';
+import { big6ToIp, intToIp, ip6Num, ipNum, ipToInt, ipv6Of, vlanOfIp, parseCidr, parseCidr6, type VlanDef } from './ipam';
 import { portMap, type PortMapRow } from './portMap';
 import { allDevices } from './project';
 import { isPassThrough, tracePath } from './trace';
@@ -278,16 +278,33 @@ export function portPlans(p: Project, d: DeviceNode, stencil: Stencils, style: C
 /** The switch's management address and its subnet (from the IP plan), if known. */
 function management(p: Project, d: DeviceNode) {
   const own = ipNum(d.data.ip);
-  if (own === undefined) return null;
-  const ip = intToIp(own);
-  const v = vlanOfIp(ip, p.vlans ?? []);
+  // An IPv6 address in the IP field (alone, or beside the IPv4 one): its length from the plan's IPv6 subnet, else
+  // as written ("2001:db8:99::5/64"). Written back as a plain address, so nothing else from the field gets in.
+  const own6 = ip6Num(d.data.ip);
+  const v6 = own6 !== undefined ? vlanOfIp(big6ToIp(own6), p.vlans ?? []) : undefined;
+  const a6 = ipv6Of(d.data.ip);
+  const text = d.data.ip ?? '';
+  const written6 = a6 ? /^\s*\/\s*(\d{1,3})\b/.exec(text.slice(text.indexOf(a6) + a6.length))?.[1] : undefined;
+  const len6 = parseCidr6(v6?.subnet)?.prefix ?? (written6 !== undefined && Number(written6) <= 128 ? Number(written6) : undefined);
+  const ip6 = own6 !== undefined ? { addr: big6ToIp(own6), prefix: len6 } : undefined;
+  if (own === undefined && !ip6) return null;
+  const ip = own !== undefined ? intToIp(own) : undefined;
+  const v = (ip ? vlanOfIp(ip, p.vlans ?? []) : undefined) ?? v6;
   const net = parseCidr(v?.subnet);
   // Only a real VLAN number and a plain IPv4 gateway go into the commands (text from the IP plan could hold anything).
   const vlan = v?.vlan ? Number(v.vlan) : NaN;
   // "10.0.99.1/24" (an SVI written as CIDR) is the address 10.0.99.1; anything else around it and it's left out.
   const gw = ipToInt(/^\s*(\d{1,3}(?:\.\d{1,3}){3})(?:\s*\/\s*\d{1,2})?\s*$/.exec(v?.gateway ?? '')?.[1]);
   const gateway = gw !== undefined ? intToIp(gw) : undefined;
-  return { ip, vlan: Number.isInteger(vlan) && vlan >= 1 && vlan <= 4094 ? vlan : undefined, prefix: net?.prefix, gateway };
+  return { ip, ip6, vlan: Number.isInteger(vlan) && vlan >= 1 && vlan <= 4094 ? vlan : undefined, prefix: ip ? net?.prefix : undefined, gateway: ip ? gateway : undefined };
+}
+
+/** Which management addresses go on the VLAN interface (both need a VLAN and a known length), and which are left over. */
+function mgmtSvi(m: ReturnType<typeof management>) {
+  const v4 = m?.vlan && m.ip && m.prefix !== undefined ? 1 : 0;
+  const v6 = m?.vlan && m.ip6 && m.ip6.prefix !== undefined ? 1 : 0;
+  const left = [!v4 && m?.ip, !v6 && m?.ip6?.addr].filter((x): x is string => !!x);
+  return { v4, v6, left };
 }
 
 /** Each LAG's number and its first member (the bundle takes that member's description and VLANs). */
@@ -332,7 +349,7 @@ export function switchConfig(p: Project, d: DeviceNode, stencil: Stencils, o: Co
       lines.push([x.label, x.description, x.mode === 'off' ? 'Off' : x.mode === 'trunk' ? `Trunk (tagged)${x.lag ? `, LAG ${x.lag}` : ''}` : x.mode === 'access' ? 'Access (untagged)' : 'Not documented', x.vlans.join(','), x.poe ? 'Yes' : '', x.mode === 'off' ? 'No' : 'Yes'].join('\t'));
     }
     return [...head.map((h) => `# ${h}`), '', `VLANs: ${vlanIds.map((n) => `${n}${vlanName(n) ? ` ${vlanName(n)}` : ''}`).join(', ') || 'none documented'}`,
-      ...(mgmt ? [`Management: ${mgmt.ip}${mgmt.prefix !== undefined ? `/${mgmt.prefix}` : ''}${mgmt.vlan ? ` on VLAN ${mgmt.vlan}` : ''}${mgmt.gateway ? `, gateway ${mgmt.gateway}` : ''}`] : []), '', ...lines].join('\n') + '\n';
+      ...(mgmt ? [`Management: ${[mgmt.ip && `${mgmt.ip}${mgmt.prefix !== undefined ? `/${mgmt.prefix}` : ''}`, mgmt.ip6 && `${mgmt.ip6.addr}${mgmt.ip6.prefix !== undefined ? `/${mgmt.ip6.prefix}` : ''}`].filter(Boolean).join(' and ')}${mgmt.vlan ? ` on VLAN ${mgmt.vlan}` : ''}${mgmt.gateway ? `, gateway ${mgmt.gateway}` : ''}`] : []), '', ...lines].join('\n') + '\n';
   }
 
   const out: string[] = [];
@@ -352,8 +369,14 @@ export function switchConfig(p: Project, d: DeviceNode, stencil: Stencils, o: Co
       if (x.poe && x.mode !== 'off') out.push(' power inline auto');
       out.push(x.mode === 'off' ? ' shutdown' : ' no shutdown', '!');
     }
-    if (mgmt?.vlan && mgmt.prefix !== undefined) out.push(`interface Vlan${mgmt.vlan}`, ` ip address ${mgmt.ip} ${maskOf(mgmt.prefix)}`, ' no shutdown', '!');
-    else if (mgmt) out.push(`! Management address ${mgmt.ip}: put it on its VLAN (the IP plan has no subnet for it).`, '!');
+    const svi = mgmtSvi(mgmt);
+    if (mgmt?.vlan && svi.v4 + svi.v6) {
+      out.push(`interface Vlan${mgmt.vlan}`);
+      if (svi.v4) out.push(` ip address ${mgmt.ip} ${maskOf(mgmt.prefix!)}`);
+      if (svi.v6) out.push(' ipv6 enable', ` ipv6 address ${mgmt.ip6!.addr}/${mgmt.ip6!.prefix}`);
+      out.push(' no shutdown', '!');
+    }
+    for (const a of svi.left) out.push(`! Management address ${a}: put it on its VLAN (the IP plan has no subnet for it).`, '!');
     if (mgmt?.gateway) out.push(`ip default-gateway ${mgmt.gateway}`, '!');
     out.push('end');
   } else {
@@ -374,8 +397,13 @@ export function switchConfig(p: Project, d: DeviceNode, stencil: Stencils, o: Co
       if (x.mode === 'unknown') out.push('    ! VLAN not documented');
       if (x.poe && x.mode !== 'off') out.push('    power-over-ethernet');
     }
-    if (mgmt?.vlan && mgmt.prefix !== undefined) out.push(`interface vlan ${mgmt.vlan}`, `    ip address ${mgmt.ip}/${mgmt.prefix}`);
-    else if (mgmt) out.push(`! Management address ${mgmt.ip}: put it on its VLAN (the IP plan has no subnet for it).`);
+    const svi = mgmtSvi(mgmt);
+    if (mgmt?.vlan && svi.v4 + svi.v6) {
+      out.push(`interface vlan ${mgmt.vlan}`);
+      if (svi.v4) out.push(`    ip address ${mgmt.ip}/${mgmt.prefix}`);
+      if (svi.v6) out.push(`    ipv6 address ${mgmt.ip6!.addr}/${mgmt.ip6!.prefix}`);
+    }
+    for (const a of svi.left) out.push(`! Management address ${a}: put it on its VLAN (the IP plan has no subnet for it).`);
     if (mgmt?.gateway) out.push(`ip route 0.0.0.0/0 ${mgmt.gateway}`);
   }
   return out.join('\n') + '\n';

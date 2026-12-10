@@ -5,7 +5,7 @@ import { setFocus } from './FocusLayer';
 import { ask, notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
-import { deviceIps, ipPlanProblems, subnetUsage, undefinedVlans, vlanOfIp, vlansInUse, type VlanDef } from '@/lib/ipam';
+import { deviceAddresses, ipPlanProblems, subnetUsage, undefinedVlans, vlanOfIp, vlansInUse, type VlanDef } from '@/lib/ipam';
 import { writeXlsx } from '@/lib/xlsx';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { csvOf } from '@/lib/csv';
@@ -31,7 +31,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
   const usage = useMemo(() => subnetUsage(project), [project]);
   const problems = useMemo(() => ipPlanProblems(project), [project]);
   const missing = useMemo(() => undefinedVlans(project), [project]);
-  const ips = useMemo(() => deviceIps(project).sort((a, b) => a.n - b.n), [project]);
+  const ips = useMemo(() => deviceAddresses(project), [project]);
   const [tab, setTab] = useState<'plan' | 'ips'>('plan');
   const [copied, setCopied] = useState(false);
 
@@ -55,7 +55,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
   };
 
   const problemOf = (deviceId: string) => problems.filter((x) => x.deviceId === deviceId).map((x) => x.rule).join('; ');
-  const planRows = usage.map((u) => [u.vlan.vlan, u.vlan.name, ZONES.find((z) => z.id === guessZone(u.vlan))?.label ?? '', u.vlan.subnet ?? '', u.vlan.gateway ?? '', u.vlan.dhcpStart ?? '', u.vlan.dhcpEnd ?? '', u.subnet ? u.used : '', u.subnet ? u.dhcp : '', u.subnet ? u.free : '', u.next ?? '', u.vlan.notes ?? '']);
+  const planRows = usage.map((u) => [u.vlan.vlan, u.vlan.name, ZONES.find((z) => z.id === guessZone(u.vlan))?.label ?? '', u.vlan.subnet ?? '', u.vlan.gateway ?? '', u.vlan.dhcpStart ?? '', u.vlan.dhcpEnd ?? '', u.subnet || u.subnet6 ? u.used : '', u.subnet || u.subnet6 ? u.dhcp : '', u.subnet ? u.free : u.freeText, u.next ?? '', u.vlan.notes ?? '']);
   const ipRows = ips.map((x) => { const v = vlanOfIp(x.ip, vlans); return [x.ip, x.device.data.name, v ? `${v.vlan} ${v.name}`.trim() : '', v?.subnet ?? '', problemOf(x.device.id)]; });
   const [header, rows] = tab === 'plan' ? [PLAN_HEADER, planRows] : [IP_HEADER, ipRows];
   const file = `${safeName(project.name)}-${tab === 'plan' ? 'ip-plan' : 'ip-addresses'}`;
@@ -122,7 +122,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
                     {usage.map((u) => {
                       const v = u.vlan;
                       // How full the static space is (the subnet minus its DHCP pool): that's what runs out.
-                      const pct = u.subnet ? u.used / Math.max(1, u.used + u.free) : 0;
+                      const pct = u.subnet || u.subnet6 ? u.used / Math.max(1, u.used + u.free) : 0;
                       return (
                         <tr key={v.id} className="border-b border-gray-100 align-middle">
                           <td className="py-1 pr-1">{input(v, 'vlan', 'VLAN')}</td>
@@ -155,20 +155,18 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
                           </td>
                           <td className="py-1 pr-1">
                             {input(v, 'subnet', '10.0.10.0/24')}
-                            {v.subnet && !u.subnet && (v.subnet.includes(':')
-                              ? <span className="px-1 text-[10px] text-gray-500" title="IPv6 subnets are kept with the plan; usage, next free IP and the checks are IPv4 only for now">IPv6: kept, not checked yet</span>
-                              : <span className="px-1 text-[10px] text-red-600">Not a subnet (use CIDR, e.g. 10.0.10.0/24)</span>)}
+                            {v.subnet && !u.subnet && !u.subnet6 && <span className="px-1 text-[10px] text-red-600">{v.subnet.includes(':') ? 'Not a subnet (use CIDR, e.g. 2001:db8:10::/64)' : 'Not a subnet (use CIDR, e.g. 10.0.10.0/24)'}</span>}
                           </td>
                           <td className="py-1 pr-1">{input(v, 'gateway', 'Gateway')}</td>
                           <td className="py-1 pr-1">{input(v, 'dhcpStart', 'DHCP start')}</td>
                           <td className="py-1 pr-1">{input(v, 'dhcpEnd', 'DHCP end')}</td>
                           <td className="overflow-hidden py-1 pr-2 text-xs text-gray-600">
-                            {u.subnet ? (
-                              <span className="block" title={`${u.used} static (devices + gateway), ${u.free} static free, ${u.dhcp} in the DHCP pool, ${u.subnet.hosts} usable in all`}>
+                            {u.subnet || u.subnet6 ? (
+                              <span className="block" title={`${u.used} static (devices + gateway), ${u.freeText} static free, ${u.dhcp} in the DHCP pool, ${u.sizeText} usable in all`}>
                                 <span className="block h-1.5 w-full max-w-24 overflow-hidden rounded bg-gray-200">
                                   <span className={`block h-full ${pct >= 0.9 ? 'bg-red-500' : pct >= 0.75 ? 'bg-amber-500' : 'bg-green-500'}`} style={{ width: `${Math.min(100, pct * 100)}%` }} />
                                 </span>
-                                <span className="block truncate tabular-nums">{u.used} static · {u.free} free</span>
+                                <span className="block truncate tabular-nums">{u.used} static · {u.subnet ? u.free : u.freeText} free</span>
                               </span>
                             ) : '—'}
                           </td>
