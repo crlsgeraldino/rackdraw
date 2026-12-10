@@ -76,6 +76,9 @@ import { OPEN_CHECK_EVENT } from '../CheckPanel';
 import { openComments } from '../CommentsPanel';
 import { editStencil } from '../ContextMenu';
 import { DataMenu } from '../DataMenu';
+import { ContractorCopyDialog, ITGlueDialog } from '../ShareDialogs';
+import { CutoverDialog } from '../CutoverDialog';
+import { FailureImpactDialog, showImpact } from '../FailureImpact';
 import { PrintDialog } from '../PrintDialog';
 import { ViewMenu } from '../ViewMenu';
 import { Icon } from './icons';
@@ -761,6 +764,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
   const project = useCurrentProject();
   const restoreRef = useRef<HTMLInputElement>(null);
   const file = desktop() ? fileOf(project.id) : undefined;
+  const [share, setShare] = useState<'contractor' | 'itglue' | null>(null);
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
   const item = (icon: string, label: string, run: () => void, danger = false, title?: string) => (
@@ -787,6 +791,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
         {item('open', 'Version History…', () => { onClose(); openVersions(); })}
         {item('titleBlock', 'Save as template…', () => void saveTemplate())}
         {item('print', 'Print…', onPrint)}
+        {item('share', 'Contractor copy…', () => setShare('contractor'), false, 'A copy of this client without IPs, serials, contacts, costs and notes, to send to a contractor or a prospect')}
         <div className="my-2 border-t border-white/20" />
         {item('save', 'Back up everything…', () => void backUpEverything())}
         {item('open', 'Restore from backup…', () => restoreRef.current?.click())}
@@ -831,6 +836,17 @@ Nothing here is replaced: clients you already have stay as they are, and a clien
           {exp('exportFile', 'Web page (.html)', 'One file anyone can open in a browser: every page, zoom, device details on hover and click, search', 'web')}
           {exp('csv', 'CSV tables', 'Devices, connections, racks and port notes for Excel', 'csv')}
         </div>
+        <h2 className="mb-2 mt-8 text-sm font-semibold uppercase tracking-wide text-gray-500">Share</h2>
+        <div className="grid max-w-3xl grid-cols-2 gap-3">
+          {[['share', 'Contractor copy', 'A copy of this client without IPs, serials, contacts, costs and notes: for a cabling contractor, a subcontractor or a prospect', 'contractor'], ['excel', 'Export for IT Glue', 'Equipment, contacts and the site as IT Glue import files (configurations, contacts, locations)', 'itglue']].map(([icon, t, sub, k]) => (
+            <button key={k} aria-label={t} title={sub} className="flex items-start gap-3 rounded border border-gray-200 p-3 text-left hover:border-blue-400 hover:bg-blue-50" onClick={() => setShare(k as 'contractor' | 'itglue')}>
+              <Icon name={icon} size={28} className="shrink-0 text-gray-700" />
+              <span><span className="block text-sm font-medium text-gray-900">{t}</span><span className="text-xs text-gray-500">{sub}</span></span>
+            </button>
+          ))}
+        </div>
+        {share === 'contractor' && <ContractorCopyDialog onClose={() => setShare(null)} onDone={onClose} />}
+        {share === 'itglue' && <ITGlueDialog onClose={() => setShare(null)} />}
         <h2 className="mb-2 mt-8 text-sm font-semibold uppercase tracking-wide text-gray-500">Save and share</h2>
         <p className="max-w-3xl text-sm text-gray-600">Save (Ctrl+S) writes a <code>.rackdraw</code> file with the whole client (pages, racks, custom shapes) that opens on any computer with RackDraw; after the first time it saves back to the same file. Your diagrams are also kept automatically on this computer.</p>
       </section>
@@ -1185,7 +1201,7 @@ function InsertTab() {
             if (r.scale && bd?.width) st.setPageScale({ perPx: (r.scale.perPx * r.width) / bd.width, unit: r.scale.unit });
             notify(r.scale
               ? `Inserted "${f.name}" (${r.entities} items, drawn in ${r.units}). The page scale is set from it, so dimension lines and cable lengths measure in ${r.scale.unit === 'ft' ? 'feet' : 'metres'}.`
-              : `Inserted "${f.name}" (${r.entities} items). The file doesn't say what units it uses: use Design → Set Scale on a known length (a door is about 3 ft / 0.9 m).`);
+              : `Inserted "${f.name}" (${r.entities} items). The file doesn't say what units it uses: use Design → Drawing Scale → Measure two points… on a known length (a door is about 3 ft / 0.9 m).`);
           } catch (err) {
             notify((err as Error).message);
           }
@@ -2371,13 +2387,21 @@ function DataTab() {
 function ReviewTab() {
   const page = useCurrentPage();
   const hasSel = page.nodes.some((n) => n.selected && n.type !== 'backdrop');
+  const [impact, setImpact] = useState(false);
+  const [cutover, setCutover] = useState(false);
   return (
     <>
+      {impact && <FailureImpactDialog onClose={() => setImpact(false)} />}
+      {cutover && <CutoverDialog onClose={() => setCutover(false)} />}
       <Group label="Proofing">
         <Big icon="check" label="Check Diagram" onClick={() => window.dispatchEvent(new Event(OPEN_CHECK_EVENT))} title="Find mistakes and gaps: duplicate IPs, IPs outside the IP plan, ports used twice, unconnected uplinks, warranties ending, missing details…" />
       </Group>
       <Group label="Scenario">
         <ScenarioPicker />
+      </Group>
+      <Group label="Planning">
+        <Big icon="impact" label="Failure Impact" onClick={() => setImpact(true)} title="Single points of failure: the devices and rack PDUs whose failure takes others down (by cables and power cords), worst first; show any of them on the drawing" />
+        <Big icon="cutover" label="Cutover Plan" onClick={() => setCutover(true)} title="A step-by-step work order for the job, from Current vs Proposed: what to mount, which cables to move from which port to which, what to remove, with checks and a way back. Print, Word or CSV" />
       </Group>
       <Group label="Tracking">
         <Big icon="changeLog" label="Change Log" onClick={openChangeLog} title="What changed in this client's documentation and when — devices, IPs, ports, cables, racks, the IP plan — with notes of your own (ticket numbers, site visits); saved with the client, to CSV" />
@@ -2522,6 +2546,7 @@ function ShapeTab() {
           <Big icon="edit" label="Edit Shape" onClick={() => stencil && editStencil(stencil.id, device.id)} disabled={!stencil} title="Edit the shape's picture and ports (double-click a device)" />
           <Big icon="info" label="Info Box" active={!!device.data.infoBox?.show} onClick={() => s.mapDevices([device.id], (x) => ({ infoBox: { ...x.infoBox, show: !x.infoBox?.show } }))} title="Show or hide the info box beside the device" />
           <Big icon="changeShape" label="Change Shape" onClick={openChangeShape} title="Swap the picture for another shape, keeping the device's details and cables (like Visio's Change Shape)" />
+          <Big icon="impact" label="What If It Fails" onClick={() => showImpact({ nodeId: device.id })} title="Show what goes down if this device fails (by its cables and rack power cords), and what keeps running on a backup" />
         </Group>
       )}
       {node?.type === 'shape' && node.data.kind === 'table' && <TableGroup node={node} />}

@@ -2,12 +2,14 @@
 
 import { notify } from '@/components/MessageHost';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { readTable, type Table } from '@/lib/dataImport';
 import { exportDeviceList } from '@/lib/export';
+import { useEscape } from '@/lib/useEscape';
 import { useCurrentProject } from '@/store/useDiagramStore';
 import { DataImportDialog } from './DataImportDialog';
 import { CableImportDialog } from './CableImportDialog';
+import { SwitchOutputDialog } from './SwitchOutputDialog';
 import { Big } from './ribbon/parts';
 
 type Handle = { getFile: () => Promise<File>; queryPermission?: (o: object) => Promise<string>; requestPermission?: (o: object) => Promise<string> };
@@ -23,6 +25,7 @@ const pickerTypes = [{ description: 'Spreadsheets', accept: { 'text/csv': ['.csv
 export function DataMenu() {
   const project = useCurrentProject();
   const [open, setOpen] = useState(false);
+  const [switchOut, setSwitchOut] = useState(false);
   const [dialog, setDialog] = useState<{ fileName: string; table: Table; refresh: boolean; cables?: boolean } | null>(null);
   const forCables = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -71,29 +74,54 @@ export function DataMenu() {
     pick(true);
   };
 
+  // A menu: Escape closes it (focus back on its button), the arrow keys move through it, a click elsewhere closes it.
+  const wrap = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const close = () => { setOpen(false); wrap.current?.querySelector<HTMLButtonElement>('button[aria-haspopup]')?.focus(); };
+  useEscape(close, open);
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    const away = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [open]);
+  const arrows = (e: React.KeyboardEvent) => {
+    const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const go = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null;
+    if (go === null || !items.length) return;
+    e.preventDefault();
+    items[(go + items.length) % items.length].focus();
+  };
+
   return (
-    <div className="relative">
-      <Big icon="excel" label="Excel Data" caret active={open} onClick={() => setOpen((o) => !o)} title="Link a spreadsheet: import a device list (and refresh it), import a cable schedule, or export the device list to edit in Excel" />
+    <div className="relative" ref={wrap}>
+      <Big icon="excel" label="Excel Data" caret active={open} onClick={() => setOpen((o) => !o)} title="Link a spreadsheet: import a device list (and refresh it), import a cable schedule or a switch's output, or export the device list to edit in Excel" />
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-1 w-72 rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-xl ring-1 ring-black/5" onMouseLeave={() => setOpen(false)}>
-          <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" onClick={() => pick(false)}>
+        <div ref={menuRef} role="menu" aria-label="Excel Data" onKeyDown={arrows} className="absolute left-0 top-full z-50 mt-1 w-72 rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-xl ring-1 ring-black/5" onMouseLeave={() => setOpen(false)}>
+          <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => pick(false)}>
             Import from Excel / CSV… <span className="block text-xs text-gray-400">Update devices from a spreadsheet</span>
           </button>
-          <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" onClick={() => pick(false, true)}>
+          <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => pick(false, true)}>
             Import cable schedule… <span className="block text-xs text-gray-400">Cables from a sheet: from device and port, to device and port</span>
           </button>
+          <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => { setOpen(false); setSwitchOut(true); }}>
+            Import from switch output… <span className="block text-xs text-gray-400">Paste CDP / LLDP neighbours, MAC and ARP tables</span>
+          </button>
           {project.dataLink && (
-            <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" onClick={refresh}>
+            <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={refresh}>
               Refresh from “{project.dataLink.fileName}”
               <span className="block text-xs text-gray-400">Last applied {new Date(project.dataLink.lastApplied).toLocaleString()}</span>
             </button>
           )}
-          <button className="block w-full px-3 py-1.5 text-left hover:bg-gray-50" onClick={() => { setOpen(false); exportDeviceList(project); }}>
+          <button role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none" onClick={() => { setOpen(false); exportDeviceList(project); }}>
             Export device list (CSV) <span className="block text-xs text-gray-400">Edit in Excel, then import it back</span>
           </button>
         </div>
       )}
       <input ref={inputRef} type="file" hidden accept=".csv,.xlsx,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) load(f, refreshing.current); e.target.value = ''; }} />
+      {switchOut && <SwitchOutputDialog onClose={() => setSwitchOut(false)} />}
       {dialog?.cables && <CableImportDialog key={`c:${dialog.fileName}:${dialog.table.rows.length}`} fileName={dialog.fileName} table={dialog.table} onClose={() => setDialog(null)} />}
       {dialog && !dialog.cables && (
         <DataImportDialog

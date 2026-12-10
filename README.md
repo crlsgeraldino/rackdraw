@@ -63,7 +63,26 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
   keys, alarm, where the equipment is (where codes are kept, never the codes). First in the PDF and Word reports.
 - **Cable schedule import** (Data → Excel Data → Import cable schedule): a CSV / Excel cable list (from device and port,
   to device and port, type, label, length, VLAN) becomes cables; devices are found by name and ports by label
-  ("Gi1/0/14", "14"), rows that can't be drawn are listed with the reason, and missing devices can be added.
+  ("Gi1/0/14", "14", "Port 05", Juniper "ge-0/0/13", Dell OS10 "ethernet1/1/14", ESXi "vmnic0"; "Gi2/0/7" goes to a switch
+  drawn as "Core 2" when the stack's members are drawn apart), rows that can't be drawn are listed with the reason, and
+  missing devices can be added (a switch sized for the highest port the schedule gives it).
+- **Import from switch output** (Data → Excel Data): paste what a switch printed - `show cdp neighbors`, `show lldp
+  neighbors` (or their detail forms; Cisco IOS / Nexus / small business, Aruba / HPE / Comware, Juniper, Dell,
+  UniFi / Netgear, Extreme, FortiSwitch, MikroTik; `arp -a` and `ip neigh` too), the MAC address table and the ARP
+  table - or open a saved terminal log (.txt, .log), several switches in one: each prompt's switch is chosen on its
+  own - and its
+  neighbours become cables, ports with one device behind them are matched by MAC or IP, and devices the drawing doesn't
+  have can be added (phones, access points, switches and routers get the right shape). Offline: nothing logs in.
+- **Failure impact** (right-click a device → What if this fails?, or Review → Failure Impact): what goes down when a
+  device or rack PDU fails - by its cables, and by the rack power cords through PDUs and UPSes - and what keeps
+  running on a second path or supply; the client's single points of failure, worst first, to CSV. Two sites with the
+  same names stay apart; a device repeated on a detail page counts as one when the pages are joined by an off-page
+  connector. Planned equipment is left out until the job is done, retired equipment still runs until then (Review →
+  Scenario → Proposed shows the network after it).
+- **Cutover plan** (Review → Cutover Plan): the job from Current vs Proposed as a work order - back up configs, mount
+  and power the new equipment, move each cable from port to port, connect, remove, check - with the steps to roll
+  back and a sign-off; moves in the order they can be done (cables that swap ports flagged), and warnings for ports
+  with too many cables and for equipment still powered from a UPS or PDU that comes out. Print, Word or CSV.
 - **Bill of Materials**: what to order (equipment, cable footage, patch cords, transceivers, jacks, racks), with a
   price book, labor estimate, markup, tax and a Word / Excel quote; port and PoE capacity per switch.
 - **Labels**: cable labels, asset labels with QR codes, patch panel strips, on Avery sheets.
@@ -135,6 +154,17 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
 **Check and share**
 - **Check Diagram** (Review): duplicate IPs, IPs outside the plan, ports used twice, unconnected uplinks, VLAN
   mismatches, warranties ending, missing details; click a problem to go to it.
+- **Share** (the Share heading on the File page): a **Contractor copy** - a copy of the client, with what you tick
+  taken out: IP and MAC addresses (also those typed into shapes and notes; version numbers like "IOS 15.2.7.3" stay),
+  serials and circuit IDs, contacts and site access (the street address stays: the contractor needs it), costs, notes,
+  your own fields, photos and floor plan backgrounds. Typed text everywhere also loses emails, phone numbers, the
+  client's full names and serials, and passwords, keys and door codes written after their label ("wifi password: …",
+  "door code 4471"). A first name on its own, a password with no label and text inside pictures can't be found:
+  check the copy before sending it. **Export for IT Glue**: the equipment (type, status, IP, gateway, MAC, serial,
+  make and model, rack position, dates; end devices and retired equipment if ticked), contacts and the site (the
+  address split into city, region, postal code and country) as IT Glue's configuration, contact and location import
+  files, in a .zip with a how-to. Passwords are never exported, and one typed into a note after its label is taken
+  out.
 - **Templates** (File → New): small, medium and large networks with racks and IP plans, a PAN-to-WAN reference, a
   server rack and a floor plan; save your own clients as templates.
 - **Export**: PDF report, Word report, PowerPoint, Visio `.vsdx`, web page, PNG / SVG, CSV and Excel. Print with a
@@ -432,7 +462,7 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
   size** (an 11 × 17 sheet is 11 × 17 in on the page). For a multi-page PDF, RackDraw asks which page.
 - Then type the scale printed on the plan (`1/8" = 1'-0"`, `1/4" = 1'`, `1" = 10'`, `1:100`…) and the page scale is
   set, so dimension lines, wall lengths, room areas and cable lengths read in real feet or metres. Leave it empty
-  to set the scale later with Design → Set Scale on a known length.
+  to set the scale later with Design → Drawing Scale → Measure two points… on a known length.
 - Works offline; the PDF reader (pdf.js) only loads when a PDF is inserted. Password-protected PDFs need the
   password removed first.
 
@@ -441,7 +471,7 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
 - Like Visio's Insert CAD Drawing: pick an AutoCAD **.dxf** file and it goes behind the page as a crisp vector
   picture: walls, doors (blocks), arcs, circles, polylines and room text.
 - When the file says its units (inches, feet, mm, cm or m), the **page scale is set automatically**, so dimension
-  lines, walls and cable lengths measure in real feet or metres straight away. Otherwise use Design → Set Scale on a
+  lines, walls and cable lengths measure in real feet or metres straight away. Otherwise use Design → Drawing Scale → Measure two points… on a
   known length.
 - **.dwg** isn't read directly: save it as DXF from AutoCAD, or with the free DWG TrueView / ODA File Converter.
 - Drawings up to about a million items (3 million points) are read; bigger or endlessly nested ones are refused with
@@ -687,7 +717,7 @@ Each client project has **pages**, shown as tabs under the canvas (like Visio):
   e.g. `X1 UP → Pilot Fiber ONT · 203.0.113.10`, `5 → Front desk printer · 10.0.0.50`; or *Uplinks only*, or *None*.
   What you typed in *Connected to* is shown, with the cable's far end in brackets when it differs.
 - Drag a box to place it; *Reset position* puts it back. Select several devices to set them all at once, or use
-  **View → Info boxes on all devices: Show / Hide**.
+  **Data → Layers → Info boxes on all devices: Show / Hide**.
 - Info boxes are part of the diagram: they print, and the PDF/PNG/SVG pictures are widened so boxes and labels
   aren't cut off.
 

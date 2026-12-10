@@ -11,6 +11,18 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.25.0',
+    title: 'Switch output, failure impact and cutover plans',
+    items: [
+      'Data → Excel Data → Import from switch output: paste show cdp / lldp neighbors, the MAC address table and the ARP table (Cisco, Aruba / HPE, Juniper, Dell, UniFi / Netgear, Extreme, FortiSwitch, MikroTik), or open a saved terminal log of several switches, and the cables (and missing devices, sized for their ports) are drawn for you. Nothing connects to the switch.',
+      'Right-click a device → What if this fails?: what goes down (cables and rack power cords) is outlined in red, what runs on a backup in amber. Review → Failure Impact lists every single point of failure.',
+      'Review → Cutover Plan: the job from Current vs Proposed as a numbered work order (mount, move each cable from port to port in the order it can be done, connect, remove, check), with the way back and warnings for power left on equipment that comes out. Print, Word or CSV.',
+      'File → Share → Contractor copy: a copy of the client without IPs, serials, contacts, costs, notes, your own fields and photos (also where they were typed into shapes, and passwords or codes typed after their label), to send to a cabling contractor or a prospect.',
+      'File → Share → Export for IT Glue: equipment, contacts and the site (address split into city, region and postal code) as IT Glue import files, in a .zip with how to import them.',
+      'Cable schedules: port numbers like "05", Juniper, Dell OS10 and ESXi names, stack members drawn as switches of their own, and a second "Port" column are all understood.',
+    ],
+  },
+  {
     version: '1.24.0',
     title: 'Renewals, contacts and cable schedules',
     items: [

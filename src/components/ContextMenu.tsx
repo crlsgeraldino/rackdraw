@@ -1,5 +1,6 @@
 'use client';
 
+import { showImpact } from './FailureImpact';
 import { editAltText, editScreenTip } from './ribbon/Ribbon';
 import { useEffect } from 'react';
 import type { CableRoute } from '@/lib/types';
@@ -47,6 +48,7 @@ export function ContextMenu({ target, onClose }: { target: MenuTarget; onClose: 
     if (node.type === 'device') {
       if (stencil) items.push({ label: 'Edit shape & ports…', keys: 'Double-click', run: () => editStencil(stencil.id, node.id) });
       items.push({ label: 'Change Shape…', run: openChangeShape });
+      items.push({ label: 'What if this fails?', run: () => showImpact({ nodeId: node.id }) });
       items.push({ label: node.data.infoBox?.show ? 'Hide info box' : 'Show info box', run: () => s.mapDevices([node.id], (d) => ({ infoBox: { ...d.infoBox, show: !d.infoBox?.show } })) });
       items.push('sep');
     }

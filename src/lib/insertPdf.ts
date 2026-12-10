@@ -23,7 +23,7 @@ export async function insertPdfBackdrop(file: File): Promise<void> {
     const answer = await askText(
       `Inserted page ${pageNo} of "${file.name}" at its printed size (${inches}).\n\n` +
       'What scale is it drawn at? Type it as printed on the plan, e.g. 1/8" = 1\', 1/4" = 1\', 1" = 10\' or 1:100.\n' +
-      'Leave it empty to set the scale later (Design → Set Scale on a known length).',
+      'Leave it empty to set the scale later (Design → Drawing Scale → Measure two points… on a known length).',
       '',
     );
     if (answer === null || !answer.trim()) return;

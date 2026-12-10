@@ -15,6 +15,9 @@ function onKey(e: KeyboardEvent) {
   stack[stack.length - 1]();
 }
 
+/** A dialog or panel is open that Escape closes first (the drawing's own Escape, e.g. a failure shown, waits). */
+export const escapeBusy = () => stack.length > 0;
+
 export function useEscape(close: () => void, active = true) {
   const latest = useRef(close);
   useEffect(() => { latest.current = close; }, [close]);

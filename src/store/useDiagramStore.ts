@@ -638,9 +638,22 @@ export const useDiagram = create<DiagramState>()(
         const p = cur();
         return { pages: p.pages, racks: p.racks ?? [], activePageId: p.activePageId, layers: p.layers ?? [], ...(look ? { look: { theme: p.theme, display: p.display } } : {}) };
       };
-      /** Undo / redo one step, with the theme and page look when the step changed them. */
+      /** The page a step changed (the first whose drawing differs), so undo and redo show it. */
+      const changedPage = (a: Snapshot['pages'], b: Snapshot['pages']) => {
+        const before = new Map(b.map((pg) => [pg.id, pg]));
+        return a.find((pg) => before.get(pg.id) !== pg && (before.get(pg.id)?.nodes !== pg.nodes || before.get(pg.id)?.edges !== pg.edges))?.id;
+      };
+      /** Undo / redo one step, with the theme and page look when the step changed them. The selection stays what it
+       *  is now (the device being edited stays selected, its panel open); what was selected when the step was
+       *  recorded isn't selected again. */
       const restore = (s: Snapshot) => {
-        commit(s);
+        const now = new Set(cur().pages.flatMap((pg) => [...pg.nodes, ...pg.edges]).filter((x) => x.selected).map((x) => x.id));
+        const unselect = <T extends { id: string; selected?: boolean }>(xs: T[]) => (xs.some((x) => !!x.selected !== now.has(x.id)) ? xs.map((x) => (!!x.selected !== now.has(x.id) ? { ...x, selected: now.has(x.id) } : x)) : xs);
+        const pages = s.pages.map((pg) => {
+          const nodes = unselect(pg.nodes), edges = unselect(pg.edges);
+          return nodes === pg.nodes && edges === pg.edges ? pg : { ...pg, nodes, edges };
+        });
+        commit({ ...s, pages });
         if (s.look) { const p = cur(); set({ projects: { ...get().projects, [p.id]: { ...p, theme: s.look.theme, display: s.look.display } } }); }
       };
       /**
@@ -816,7 +829,10 @@ export const useDiagram = create<DiagramState>()(
           const { past, future } = get();
           if (!past.length) return;
           const prev = past[past.length - 1];
-          set({ past: past.slice(0, -1), future: [snap(!!prev.look), ...future] });
+          // Redo goes back to the page this step changed, whichever page is open when it's pressed.
+          const now = snap(!!prev.look);
+          const page = changedPage(now.pages, prev.pages);
+          set({ past: past.slice(0, -1), future: [page ? { ...now, activePageId: page } : now, ...future] });
           restore(prev);
         },
         redo: () => {
@@ -824,8 +840,10 @@ export const useDiagram = create<DiagramState>()(
           const { past, future } = get();
           if (!future.length) return;
           const next = future[0];
-          set({ past: [...past, snap(!!next.look)], future: future.slice(1) });
-          restore(next);
+          const now = snap(!!next.look);
+          const page = changedPage(next.pages, now.pages);
+          set({ past: [...past, page ? { ...now, activePageId: page } : now], future: future.slice(1) });
+          restore(page ? { ...next, activePageId: page } : next);
         },
 
         onNodesChange: (changes) => {
@@ -2063,7 +2081,7 @@ export const useDiagram = create<DiagramState>()(
             const top = pg.nodes.reduce((m, n) => Math.max(m, n.position.y + (n.measured?.height ?? 100)), 0) + (pg.nodes.length ? 120 : 0);
             const nodes: AppNode[] = mine.map((d, i) => ({
               id: d.id, type: 'device', position: { x: (i % 5) * 260, y: top + Math.floor(i / 5) * 200 },
-              data: { ...findStencil(d.stencilId, custom)?.defaults, name: d.name, stencilId: d.stencilId, layer } as DeviceData,
+              data: { ...findStencil(d.stencilId, custom)?.defaults, name: d.name, stencilId: d.stencilId, layer, ...(d.ip ? { ip: d.ip } : {}), ...(d.mac ? { mac: d.mac } : {}), ...(d.model ? { model: d.model } : {}) } as DeviceData,
             }));
             const edges: CableEdge[] = cables.map((c) => ({
               id: `e-${uid()}`, type: 'cable', source: c.source, target: c.target,

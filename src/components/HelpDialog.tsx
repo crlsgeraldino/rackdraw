@@ -97,7 +97,7 @@ const SECTIONS: { id: HelpSection; label: string; body: () => ReactNode }[] = [
       <L items={[
         <><K>Shape Data</K> and <K>Define Shape Data</K>: the details pane, and fields every device of this client has.</>,
         <><K>Device Table</K>: every device, cable and port as a spreadsheet under the drawing; type or paste from Excel.</>,
-        <><K>External Data</K>: link a spreadsheet of devices (refresh it later), and <K>Network Scan</K> to bring in an nmap or IP-scanner export.</>,
+        <><K>External Data</K>: link a spreadsheet of devices (refresh it later), import a cable schedule or a switch&apos;s pasted output (CDP / LLDP neighbours, MAC and ARP tables), and <K>Network Scan</K> to bring in an nmap or IP-scanner export.</>,
         <><K>Layers</K> and <K>Data Graphics</K>: show or hide groups of items; small tags of device fields on every device.</>,
         <><K>Plan &amp; Quote</K>: <K>Sites</K> (the network place by place), <K>Wi-Fi Plan</K> (coverage map and how many access points a scaled floor plan needs), <K>IP Plan</K> (VLANs, subnets, next free IP), <K>Lifecycle</K> (warranties, end of life, circuits, renewals of licences, domains and certificates, replacement budget), <K>Contacts</K> (who to call and how to get in), <K>Bill of Materials</K> (what to order, labour and quote) and <K>Rack from Diagram</K>.</>,
         <><K>Reports</K>: device reports to Excel / Word / CSV, <K>Labels</K> (cable, asset and patch-panel labels with QR codes), <K>Port Map</K> (every port of a switch or panel, printed or to Excel), and <K>Switch Config</K> (a starting configuration from the documentation: VLANs, port descriptions, access / trunk ports, PoE; Cisco IOS, Aruba CX or a port table).</>,
@@ -109,6 +109,8 @@ const SECTIONS: { id: HelpSection; label: string; body: () => ReactNode }[] = [
       <L items={[
         <><K>Check Diagram</K>: finds duplicate IPs, IPs outside the IP plan, ports used twice, overloaded racks and UPSes, warranties ending and missing details. Click a finding to go to it.</>,
         <><K>Comments</K>: notes on items for your team, with replies.</>,
+        <><K>Failure Impact</K>: the single points of failure (devices and rack PDUs whose failure takes others down, by cables and power cords); right-click a device → <K>What if this fails?</K> to see it on the drawing.</>,
+        <><K>Cutover Plan</K>: the job from Current vs Proposed as a step-by-step work order with the way back, to print, Word or CSV.</>,
         <><K>Change Log</K>: what changed in this client and when (devices, IPs, ports, cables, racks, the IP plan), with notes of your own such as ticket numbers.</>,
       ]} />
     ),
@@ -150,7 +152,7 @@ const SECTIONS: { id: HelpSection; label: string; body: () => ReactNode }[] = [
           <><K>File → Protect with password</K>: anyone opening the file needs the password (Ctrl+S keeps it protected). A forgotten password can&apos;t be recovered, so keep it in your password manager. The copy RackDraw keeps on this computer and exports are not protected. <K>Back up everything</K> can protect the backup too.</>,
         ]} />
         <H>Sharing</H>
-        <P>Export from <K>File</K>: Visio drawing, PDF report, Word report, PowerPoint slides, pictures (PNG / SVG), a web page anyone can open, and CSV tables.</P>
+        <P>Export from <K>File</K>: Visio drawing, PDF report, Word report, PowerPoint slides, pictures (PNG / SVG), a web page anyone can open, and CSV tables. Under <K>Share</K> on the File page, <K>Contractor copy</K> makes a copy of the client without what you tick (IPs, serials, contacts, costs, notes, your own fields, photos), also where it was typed into shapes, with passwords and codes typed after their label taken out, to send outside; check it before sending. <K>Export for IT Glue</K> writes the equipment, contacts and site as IT Glue import files in a .zip with how to import them; passwords are never exported.</P>
       </>
     ),
   },

@@ -34,7 +34,8 @@ export function Big({ icon, label, onClick, disabled, title, active, caret }: Bt
       onClick={onClick}
       disabled={disabled}
       title={title ?? label}
-      aria-pressed={active}
+      // A button that opens a menu says so (and whether it's open), rather than being "pressed".
+      {...(caret ? { 'aria-haspopup': 'menu' as const, 'aria-expanded': !!active } : { 'aria-pressed': active })}
       className={`${BTN} flex min-w-[54px] max-w-[86px] flex-col items-center justify-start gap-1 px-1.5 pb-1 pt-1.5 text-[11px] leading-[13px] ${active ? ON : ''}`}
     >
       <Icon name={icon} size={26} />
