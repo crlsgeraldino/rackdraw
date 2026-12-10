@@ -103,7 +103,8 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
   that stays as already on site, so the quote covers only the new work. The **rack view** follows the scenario too
   (planned or retired equipment left out, or outlined NEW / REMOVE in Changes, with their patch and power cords).
 - **Proposal PDF (before and after)** (File): every diagram page and rack three times, as it is today, after the job
-  and the changes (sheets NW-01C / NW-01P / NW-01X…), then the tables: the drawing set for a client proposal.
+  and the changes (sheets NW-01C / NW-01P / NW-01X…), then the tables and the quote with prices, labor and totals
+  (prices from your price book): the drawing set for a client proposal.
 - **Link speed**: each cable's **Speed** (100 Mb/s to 100 Gb/s) is set in its properties, or worked out from its ports:
   a speed written on the port, or the port's name (SFP+ is 10G, SFP28 25G, QSFP 40G, QSFP28 100G). Faster links are
   drawn heavier, and the legend lists the speeds on the page.
@@ -447,6 +448,9 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
 - The small **▾** beside Undo and Redo (top-left) lists the recent steps in plain words ("Moved 3 items", "Added
   Switch 24-port", "Renamed AP-01 to AP-Lobby", "Deleted 2 cables"…), like Office and Visio. Point at a step to see
   how many it covers, and click to undo (or redo) everything down to it in one go.
+- Undo covers the whole client, not only the drawing: contacts, renewals, compliance, the IP plan, field
+  definitions, the page look (backgrounds, borders, fonts), layers, page names and order, rack sizes and the title
+  block. Typing in a box is one step; switching Review → Scenario is a way of looking, so Undo leaves it alone.
 
 ## Splitting a cable, reversing ends
 

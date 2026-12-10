@@ -11,6 +11,20 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.26.0',
+    title: 'Fixes from a full test of every part of RackDraw',
+    items: [
+      'Ctrl+Z now undoes everything in a client: contacts, renewals, compliance, the IP plan, field names, page look, layers, page names and order, rack sizes and the title block, each as its own step.',
+      'Your files are safer: Save asks before replacing a file that changed since you last saved it, a client restored from a backup is never linked to its old file, and Close checks the file is still there before removing the client.',
+      'The Proposal PDF now has the quote with prices, labor and totals; Quote what\'s planned includes new racks and counts cable labor per run.',
+      'Switch configuration: trunks always carry the management VLAN, link bundles (LAG) become port-channels, and IPv6 addresses are written; the IP plan handles IPv6 subnets.',
+      'Find and Replace has Whole word (10.0.0.1 no longer changes inside 10.0.0.15) and leaves locked items alone.',
+      'Excel dates, day-first dates, "1,200 W" and serial numbers survive import and export; the device list exports to Excel with its own fields.',
+      'Racks: UPS runtime with power cords drawn, PDU amps and outlets in use, Change Shape updates the rack, and a planned device can take a retired one\'s units.',
+      'Tidy Diagram keeps devices in their rooms and leaves locked items alone; every dialog and menu works from the keyboard.',
+    ],
+  },
+  {
     version: '1.25.0',
     title: 'Switch output, failure impact and cutover plans',
     items: [
