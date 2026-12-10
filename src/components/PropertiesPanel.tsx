@@ -13,6 +13,7 @@ import { ApWifiFields, WallMaterialField } from './WifiPlan';
 import { CABLE_ROLES, CABLE_TAGS, edgeRole, roleLabel, type CableRole, type CableTag } from '@/lib/cableRole';
 import { CIRCUIT_KINDS, daysUntil, LIFE_STATES, stateOf, whenText, type CircuitInfo } from '@/lib/lifecycle';
 import { parsePrice } from '@/lib/quote';
+import { parseMeasureText, parseNumberText } from '@/lib/numberText';
 import { subnetUsage } from '@/lib/ipam';
 import { pathLength, tracePath } from '@/lib/trace';
 import { HeaderFooterEditor } from './HeaderFooterEditor';
@@ -144,13 +145,15 @@ function NextFreeIp({ onPick }: { onPick: (ip: string) => void }) {
  * A number field that keeps exactly what is typed ("49.", "1,0") until it is left (or Enter), then stores the number:
  * turning each keystroke into a number made decimals and thousands impossible to type.
  */
-function NumField({ label, value, onChange, price, signed }: { label: string; value?: number; onChange: (v: number | undefined) => void; price?: boolean; signed?: boolean }) {
+function NumField({ label, value, onChange, price, signed, unit }: { label: string; value?: number; onChange: (v: number | undefined) => void; price?: boolean; signed?: boolean; unit?: 'W' | 'lb' }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
     const t = draft.trim();
-    const n = price ? parsePrice(t) : Number(t.replace(',', '.'));
-    onChange(t === '' || n === undefined || !Number.isFinite(n) || (n < 0 && !signed) ? undefined : n);
+    // "1,200" is twelve hundred (not 1.2), "12,5" a decimal comma; a power or weight may have its unit ("350 W", "5 kg").
+    const n = price ? parsePrice(t) : unit ? parseMeasureText(t, unit) : parseNumberText(t);
+    // Text that isn't a number leaves the value as it was (the box shows it again) instead of erasing it.
+    if (t === '' || (n !== undefined && Number.isFinite(n))) onChange(t === '' || n === undefined || (n < 0 && !signed) ? undefined : n);
     setDraft(null);
   };
   return (
@@ -346,8 +349,8 @@ function DeviceProps({ node }: { node: DeviceNode }) {
       <MoreLinks nodeId={node.id} links={d.moreLinks} />
       <div className="flex gap-2">
         <Field label="Asset tag" value={d.assetTag} onChange={set('assetTag')} />
-        <NumField label="Power (W)" value={d.powerW} onChange={(v) => update(node.id, { powerW: v })} />
-        <NumField label="Weight (lb)" value={d.weightLb} onChange={(v) => update(node.id, { weightLb: v })} />
+        <NumField label="Power (W)" unit="W" value={d.powerW} onChange={(v) => update(node.id, { powerW: v })} />
+        <NumField label="Weight (lb)" unit="lb" value={d.weightLb} onChange={(v) => update(node.id, { weightLb: v })} />
       </div>
       {d.stencilId === 'ups' && (
         <div className="flex gap-2">
@@ -1354,7 +1357,10 @@ function MultiDeviceData({ nodes }: { nodes: DeviceNode[] }) {
   const ids = nodes.map((n) => n.id);
   const key = (x: string) => x.trim().toLowerCase();
   const extraOf = (n: DeviceNode, label: string) => n.data.extraFields?.find((f) => key(f.label) === key(label))?.value ?? '';
-  const setExtra = (label: string, value: string) => s.mapDevices(ids, (d) => {
+  // A field kept for one category of device (Define Shape Data) is shown and set only for the selected devices of it.
+  const customStencils = useDiagram((x) => x.customStencils);
+  const nodesFor = (def: { category?: string }) => (def.category ? nodes.filter((n) => findStencil(n.data.stencilId, customStencils)?.category === def.category) : nodes);
+  const setExtra = (label: string, value: string, only: DeviceNode[] = nodes) => s.mapDevices(only.map((n) => n.id), (d) => {
     const list = d.extraFields ?? [];
     const has = list.some((f) => key(f.label) === key(label));
     const next = (has ? list.map((f) => (key(f.label) === key(label) ? { ...f, value } : f)) : [...list, { label, value }]).filter((f) => f.value !== '' || !defs.some((x) => key(x.label) === key(f.label)));
@@ -1366,7 +1372,7 @@ function MultiDeviceData({ nodes }: { nodes: DeviceNode[] }) {
   );
   const num = (label: string, k: 'powerW' | 'weightLb') => (
     <MultiField label={label} values={nodes.map((n) => (n.data[k] === undefined ? '' : String(n.data[k])))} mono
-      onSet={(v) => { const n = Number(v.replace(',', '.')); s.updateDevicesData(ids, { [k]: v.trim() === '' || !Number.isFinite(n) ? undefined : n }); }} />
+      onSet={(v) => { const n = parseMeasureText(v, k === 'powerW' ? 'W' : 'lb'); if (v.trim() === '' || n !== undefined) s.updateDevicesData(ids, { [k]: n }); }} />
   );
   return (
     <div className="mb-4 rounded border border-gray-200 p-2">
@@ -1387,12 +1393,15 @@ function MultiDeviceData({ nodes }: { nodes: DeviceNode[] }) {
       {field('End of life', 'endOfLife', 'date')}
       {num('Power (W)', 'powerW')}
       {num('Weight (lb)', 'weightLb')}
-      {defs.map((d) => (
-        d.type === 'list' || d.type === 'yesno' ? (
+      {defs.map((d) => {
+        const ns = nodesFor(d);
+        if (!ns.length) return null;
+        const label = ns.length < nodes.length ? `${d.label} (${ns.length} of ${nodes.length})` : d.label;
+        return d.type === 'list' || d.type === 'yesno' ? (
           <label key={d.id} className="mb-1.5 flex items-center gap-1">
-            <span className="w-24 shrink-0 truncate text-xs text-gray-600" title={d.label}>{d.label}</span>
-            {(() => { const vals = nodes.map((n) => extraOf(n, d.label)); const c = vals.every((v) => v === vals[0]) ? vals[0] : '__several__'; return (
-              <select className="min-w-0 flex-1 rounded border border-gray-300 px-1 py-1 text-xs" value={c} onChange={(e) => setExtra(d.label, e.target.value)}>
+            <span className="w-24 shrink-0 truncate text-xs text-gray-600" title={label}>{label}</span>
+            {(() => { const vals = ns.map((n) => extraOf(n, d.label)); const c = vals.every((v) => v === vals[0]) ? vals[0] : '__several__'; return (
+              <select className="min-w-0 flex-1 rounded border border-gray-300 px-1 py-1 text-xs" value={c} onChange={(e) => setExtra(d.label, e.target.value, ns)} aria-label={label}>
                 <option value={'__several__'} disabled>(several values)</option>
                 <option value="">—</option>
                 {(d.type === 'yesno' ? ['Yes', 'No'] : d.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
@@ -1400,9 +1409,9 @@ function MultiDeviceData({ nodes }: { nodes: DeviceNode[] }) {
             ); })()}
           </label>
         ) : (
-          <MultiField key={d.id} label={d.label} values={nodes.map((n) => extraOf(n, d.label))} onSet={(v) => setExtra(d.label, v)} mono={d.type === 'text'} type={d.type === 'number' ? 'number' : d.type === 'date' ? 'date' : 'text'} />
-        )
-      ))}
+          <MultiField key={d.id} label={label} values={ns.map((n) => extraOf(n, d.label))} onSet={(v) => setExtra(d.label, v, ns)} mono={d.type === 'text'} type={d.type === 'number' ? 'number' : d.type === 'date' ? 'date' : 'text'} />
+        );
+      })}
       <p className="text-[10px] text-gray-400">Changes apply to all {nodes.length} selected devices (one Ctrl+Z).</p>
     </div>
   );

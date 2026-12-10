@@ -15,6 +15,7 @@ import { RackElevation, rackSize } from '@/components/RackElevation';
 import { getStencil, storedStencil, useDiagram } from '@/store/useDiagramStore';
 import { libraryNameFromFile } from './libraries';
 import { deviceListRows } from './dataImport';
+import { writeXlsx } from './xlsx';
 import { DEFAULT_DISPLAY } from './display';
 import { pageLegend } from './pageLegend';
 import { rackInScenario, type Scenario } from './scenario';
@@ -1001,10 +1002,20 @@ export function exportCsv(p: Project) {
   downloadBlob(`${safeName(p.name)}.csv`, new Blob(['\ufeff' + csv(lines)], { type: 'text/csv;charset=utf-8' }));
 }
 
-/** One flat device sheet (with RackDraw IDs) meant to be edited in Excel and imported back. */
-export function exportDeviceList(p: Project) {
-  const rows = deviceListRows(p, (id) => getStencil(id)?.name ?? id);
-  downloadBlob(`${safeName(p.name)}-devices.csv`, new Blob(['﻿' + csv(rows)], { type: 'text/csv;charset=utf-8' }));
+/**
+ * One flat device sheet (with RackDraw IDs) meant to be edited in Excel and imported back. As .xlsx (the default)
+ * every value is a text cell, so Excel keeps serials ("1234567890123456"), asset tags ("00123") and dates as they are;
+ * power and weight are numbers. The CSV is for other tools.
+ */
+export function exportDeviceList(p: Project, format: 'xlsx' | 'csv' = 'xlsx') {
+  const [header, ...rows] = deviceListRows(p, (id) => getStencil(id)?.name ?? id);
+  if (format === 'csv') {
+    downloadBlob(`${safeName(p.name)}-devices.csv`, new Blob(['\ufeff' + csv([header, ...rows])], { type: 'text/csv;charset=utf-8' }));
+    return;
+  }
+  const numeric = new Set([header.indexOf('Power (W)'), header.indexOf('Weight (lb)')]);
+  const cells = rows.map((r) => r.map((v, i) => (numeric.has(i) && v !== '' && Number.isFinite(Number(v)) ? Number(v) : v)));
+  downloadBlob(`${safeName(p.name)}-devices.xlsx`, new Blob([writeXlsx('Devices', header, cells, true) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
 }
 
 /* ---------- project files ---------- */

@@ -953,12 +953,16 @@ The **View** menu works like Visio's layers and data graphics:
 
 The **Data** menu links devices to a spreadsheet, like Visio's *Link Data to Shapes*:
 
-- **Export device list (CSV)** writes one row per device with a **RackDraw ID** column. Edit it in Excel (IPs, MACs,
-  serials, asset tags, locations, power, notes; add rows for new devices) and import it back.
+- **Export device list (Excel)** writes one row per device with a **RackDraw ID** column, plus a column for each of
+  your own fields (Define Shape Data and My fields). Edit it in Excel (IPs, MACs, serials, asset tags, locations,
+  power, notes; add rows for new devices) and import it back. Its cells are text, so Excel keeps long serials and
+  asset tags like 00123 as they are. **Export device list (CSV)** is the same list for other tools.
 - **Import from Excel / CSV…** reads `.xlsx` or `.csv`, auto-maps columns by their headers (Hostname, IP Address,
   Serial Number, Service Tag, Asset Tag, MAC…), matches rows to devices by ID, name, asset tag, serial, IP or MAC,
   and shows a preview of every change before applying. Empty cells never erase existing values. Optionally adds
-  devices for unmatched rows, choosing the stencil from a Type column.
+  devices for unmatched rows, choosing the stencil from a Type column. Dates can be Excel dates, 2026-12-31,
+  31/12/2026 or 12/31/2026; when a sheet's dates could be read either way (02/03/2026) the preview asks which. Cells
+  that can't be read (a date, a number, a status) are listed in the preview and left as they are.
 - **Refresh** re-applies the same sheet with the same mapping after you edit it. In Edge/Chrome the app re-reads the
   file itself (after you allow it); elsewhere it asks you to pick the file again. Imports are undoable.
 

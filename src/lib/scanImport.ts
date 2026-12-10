@@ -102,23 +102,32 @@ function splitLine(line: string, sep: string): string[] {
   return out.map((s) => s.trim());
 }
 
-/** Column names scanners use for each detail. */
-const COLUMNS: [keyof ScanHost, RegExp][] = [
-  ['ip', /^(ip|ip ?address|ipv4|ipv4 address|address|host ?ip)$/i],
-  ['mac', /^(mac|mac ?address|physical address|hardware address)$/i],
+/** Column names scanners use for each detail (Windows DHCP: ClientId / Unique ID is the MAC). */
+type Column = keyof ScanHost | 'ping' | 'status';
+const COLUMNS: [Column, RegExp][] = [
+  ['ip', /^(ip|ip ?address|ipv4|ipv4 ?address|address|host ?ip|client ?ip( ?address)?)$/i],
+  ['mac', /^(mac|mac ?address|physical address|hardware address|client ?id|unique ?id)$/i],
   ['vendor', /^(vendor|manufacturer|mac ?vendor|nic vendor|brand|maker)$/i],
   ['name', /^(name|host ?name|hostname|netbios ?name|dns ?name|device ?name|computer ?name|client ?name)$/i],
   ['os', /^(os|operating system|os ?name)$/i],
   ['ports', /^(ports|open ports|services|port)$/i],
+  // Angry IP Scanner's Ping ("[n/a]" for a dead address), Advanced IP Scanner's Status ("On" / "Off" / "Dead").
+  ['ping', /^(ping|ping ?time|rtt|latency)$/i],
+  ['status', /^(status|state)$/i],
 ];
 
+/** A row for an address that didn't answer: "Export all" lists every address of the range, dead ones too. */
+const DEAD_STATUS = /^(off|offline|dead|down|no response|unreachable|inactive)$/i;
+const NO_PING = /^(\[?n\/a\]?|dead|timeout|timed out|no response|-+)$/i;
+
 function parseTable(text: string): ScanParse {
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim());
+  // PowerShell's Export-Csv (Windows PowerShell 5.1) starts with a "#TYPE …" line before the header.
+  const lines = text.replace(/^\ufeff/, '').split(/\r?\n/).filter((l) => l.trim() && !/^\s*#TYPE\b/i.test(l));
   if (!lines.length) return { hosts: [], format: 'table', skipped: 0 };
   // The separator is the one the header line uses most.
   const sep = [',', ';', '\t'].map((s) => [s, lines[0].split(s).length] as const).sort((a, b) => b[1] - a[1])[0][0];
   const head = splitLine(lines[0], sep);
-  const col = new Map<keyof ScanHost, number>();
+  const col = new Map<Column, number>();
   head.forEach((h, i) => { const k = COLUMNS.find(([, re]) => re.test(h.replace(/[_.]+/g, ' ').trim()))?.[0]; if (k && !col.has(k)) col.set(k, i); });
   let rows = lines.slice(1).map((l) => splitLine(l, sep));
   // No IP column by name: no header at all, or an unusual one — find the column that holds addresses.
@@ -129,13 +138,17 @@ function parseTable(text: string): ScanParse {
     col.set('ip', idx);
     if (IPV4.test(head[idx])) rows = all;
   }
-  const get = (r: string[], k: keyof ScanHost) => { const i = col.get(k); const v = i === undefined ? '' : (r[i] ?? '').trim(); return /^\[?n\/[as]\]?$|^-+$/i.test(v) ? '' : v; };
+  const raw = (r: string[], k: Column) => { const i = col.get(k); return i === undefined ? '' : (r[i] ?? '').trim(); };
+  const get = (r: string[], k: Column) => { const i = col.get(k); const v = i === undefined ? '' : (r[i] ?? '').trim(); return /^\[?n\/[as]\]?$|^-+$/i.test(v) ? '' : v; };
   const hosts: ScanHost[] = [];
   let skipped = 0;
   for (const r of rows) {
     const ip = get(r, 'ip').replace(/\s*\(.*\)$/, '');
     if (!IPV4.test(ip)) { skipped++; continue; }
     const mac = normMac(get(r, 'mac'));
+    // A dead address: its status says so, or it didn't answer a ping and nothing else is known about it.
+    if (DEAD_STATUS.test(raw(r, 'status'))) { skipped++; continue; }
+    if (col.has('ping') && NO_PING.test(raw(r, 'ping')) && !mac && !get(r, 'name') && !(get(r, 'ports').match(/\d/))) { skipped++; continue; }
     hosts.push({
       ip,
       mac: mac ? showMac(mac) : undefined,
@@ -205,8 +218,15 @@ export function matchHost(h: ScanHost, devices: DeviceNode[]): ScanMatch | undef
   if (mac) { const n = devices.find((d) => normMac(d.data.mac) === mac); if (n) return { node: n, by: 'MAC' }; }
   const n = devices.find((d) => (d.data.ip ?? '').split(/[\s,;/]+/).includes(h.ip));
   if (n) return { node: n, by: 'IP' };
-  const name = h.name?.split('.')[0].toLowerCase();
-  if (name) { const d = devices.find((x) => x.data.name.trim().toLowerCase() === name); if (d) return { node: d, by: 'name' }; }
+  // By name: the full name ("pc20.corp.local") or the short one ("pc20"), whichever way the device is named.
+  const full = h.name?.trim().toLowerCase();
+  if (full) {
+    const short = full.split('.')[0];
+    const dn = (x: DeviceNode) => x.data.name.trim().toLowerCase();
+    const d = devices.find((x) => dn(x) === full) ?? devices.find((x) => dn(x) === short)
+      ?? (IPV4.test(full) ? undefined : devices.find((x) => !IPV4.test(dn(x)) && dn(x).includes('.') && dn(x).split('.')[0] === short));
+    if (d) return { node: d, by: 'name' };
+  }
   return undefined;
 }
 
@@ -257,6 +277,20 @@ const extra = (d: DeviceData, label: string, value?: string) => {
   return [...list, { label, value }];
 };
 
+/**
+ * A device's IP field after its MAC was found at `ip`: unchanged when it already lists it; otherwise the address in the
+ * same /24 (else the first) is replaced and any others are kept ("10.0.0.5, 192.168.50.5").
+ */
+export function movedIp(field: string, ip: string): string {
+  const parts = field.split(/\s*[,;]\s*|\s+/).filter(Boolean);
+  const bare = (x: string) => x.replace(/\/\d{1,2}$/, '');
+  if (parts.some((x) => bare(x) === ip)) return field;
+  const net = (x: string) => bare(x).split('.').slice(0, 3).join('.');
+  const i = Math.max(0, parts.findIndex((x) => net(x) === net(ip)));
+  const prefix = /\/\d{1,2}$/.exec(parts[i])?.[0] ?? '';
+  return parts.map((x, j) => (j === i ? ip + prefix : x)).join(', ');
+}
+
 /** The client's pages after the import, and the counts. Pure: the store commits the result as one undo step. */
 export function applyScanRows(p: Project, rows: ScanRow[], o: ScanApplyOptions, stencil: (id: string) => StencilDef | undefined) {
   const updates = new Map(rows.filter((r) => r.action === 'update' && r.match).map((r) => [r.match!.node.id, r]));
@@ -268,7 +302,8 @@ export function applyScanRows(p: Project, rows: ScanRow[], o: ScanApplyOptions, 
       const h = r.host;
       let data: DeviceData = { ...n.data };
       // Fill what is missing; a device found by its MAC at another address gets the new IP.
-      if (!data.ip?.trim() || r.match!.by === 'MAC') data.ip = h.ip;
+      if (!data.ip?.trim()) data.ip = h.ip;
+      else if (r.match!.by === 'MAC') data.ip = movedIp(data.ip, h.ip);
       if (!data.mac?.trim() && h.mac) data.mac = h.mac;
       if (!data.model?.trim() && h.vendor) data.model = h.vendor;
       data = { ...data, extraFields: extra(data, 'Last seen', o.date) };
