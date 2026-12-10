@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
+import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { MIN_PASSWORD } from '@/lib/fileCrypto';
 
 /*
@@ -47,9 +49,12 @@ export function PasswordHost() {
   const [show, setShow] = useState(false);
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { setPw(''); setAgain(''); setUnderstood(false); setShow(false); setTimeout(() => first.current?.focus(), 0); }, [ask]);
+  const done = (v: string | null) => { const a = usePending.getState().ask; if (!a) return; usePending.setState({ ask: null }); a.resolve(v); };
+  // Escape cancels wherever the focus is; Tab stays inside; focus goes back on close.
+  useEscape(() => done(null), !!ask);
+  const dialogBox = useDialogFocus<HTMLFormElement>(!!ask);
   if (!ask) return null;
 
-  const done = (v: string | null) => { usePending.setState({ ask: null }); ask.resolve(v); };
   const empty = pw === '';
   const tooShort = ask.confirm && !empty && pw.length < MIN_PASSWORD;
   const mismatch = ask.confirm && !empty && pw !== again;
@@ -59,9 +64,9 @@ export function PasswordHost() {
   return (
     <div className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) done(null); }}>
       <form
+        ref={dialogBox}
         className="w-[min(440px,94vw)] rounded-lg bg-white p-4 shadow-2xl" role="dialog" aria-modal="true" aria-label={ask.title}
         onSubmit={(e) => { e.preventDefault(); if (canOk) done(pw); }}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } }}
       >
         <h2 className="mb-1 flex items-center gap-2 font-semibold text-gray-900"><span aria-hidden>🔒</span>{ask.title}</h2>
         <p className="mb-3 whitespace-pre-line text-sm text-gray-600">{ask.message}</p>

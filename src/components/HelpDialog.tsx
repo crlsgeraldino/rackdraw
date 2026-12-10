@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useEffect, useState, type ReactNode } from 'react';
 import { HELP_EVENT, openHelp, SHORTCUTS_EVENT, startNewClient, startOpenFile } from '@/lib/events';
 import { getPref, setPref } from '@/lib/prefs';
@@ -204,10 +205,11 @@ export function HelpHost() {
 function HelpDialog({ section, onSection, onClose }: { section: HelpSection; onSection: (s: HelpSection) => void; onClose: () => void }) {
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const cur = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex h-[min(640px,90vh)] w-[min(900px,96vw)] overflow-hidden rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Help">
+      <div ref={dialogBox} className="flex h-[min(640px,90vh)] w-[min(900px,96vw)] overflow-hidden rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Help">
         <nav className="w-48 shrink-0 overflow-y-auto border-r border-gray-200 bg-gray-50 py-2" aria-label="Help topics">
           <div className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Help</div>
           {SECTIONS.map((s) => (
@@ -246,12 +248,15 @@ export function WhatsNewHost() {
     // A first start on this computer: how to begin, rather than what changed.
     else if (!last && !existing && APP_VERSION) setWelcome(true);
   }, []);
+  const close = () => setNotes([]);
+  const showing = !welcome && notes.length > 0;
+  useEscape(close, showing);
+  const dialogBox = useDialogFocus<HTMLDivElement>(showing);
   if (welcome) return <Welcome onClose={() => setWelcome(false)} />;
   if (!notes.length) return null;
-  const close = () => setNotes([]);
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="flex max-h-[85vh] w-[min(560px,94vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="What's new">
+      <div ref={dialogBox} className="flex max-h-[85vh] w-[min(560px,94vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="What's new">
         <div className="flex items-center border-b border-gray-200 px-5 py-3">
           <h2 className="text-base font-semibold text-gray-900">What&apos;s new in RackDraw {APP_VERSION}</h2>
           <button className="ml-auto rounded px-2 text-lg text-gray-500 hover:bg-gray-100" onClick={close} aria-label="Close">×</button>
@@ -271,6 +276,7 @@ function Welcome({ onClose }: { onClose: () => void }) {
   const go = (fn: () => void) => () => { onClose(); setTimeout(fn, 0); };
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const choice = (title: string, sub: string, run: () => void, primary = false) => (
     <button
       className={`w-full rounded-lg border p-4 text-left hover:border-blue-400 hover:bg-blue-50 ${primary ? 'border-blue-300 bg-blue-50/50' : 'border-gray-200'}`}
@@ -282,7 +288,7 @@ function Welcome({ onClose }: { onClose: () => void }) {
   );
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[85vh] w-[min(520px,94vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Welcome to RackDraw">
+      <div ref={dialogBox} className="flex max-h-[85vh] w-[min(520px,94vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Welcome to RackDraw">
         <div className="flex items-center border-b border-gray-200 px-5 py-3">
           <h2 className="text-base font-semibold text-gray-900">Welcome to RackDraw</h2>
           <button className="ml-auto rounded px-2 text-lg text-gray-500 hover:bg-gray-100" onClick={onClose} aria-label="Close">×</button>

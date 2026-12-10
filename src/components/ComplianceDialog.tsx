@@ -6,6 +6,7 @@
  * flags the gaps, and the PDF report lists it (lib/compliance.ts).
  */
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useMemo, useState } from 'react';
 import { FRAMEWORKS, SCOPE_STYLE, type Compliance, type DataFlow, type Framework, type Scope } from '@/lib/compliance';
 import type { VlanDef } from '@/lib/ipam';
@@ -25,6 +26,7 @@ export function ComplianceDialog({ onClose }: { onClose: () => void }) {
   const [, force] = useState(0);
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const setC = (patch: Partial<Compliance> | null) => { snapshot(); updateProject({ compliance: patch === null ? undefined : { framework: 'pci', ...c, ...patch } }); };
   const setScope = (v: VlanDef, scope: Scope | undefined) => { snapshot(); updateProject({ vlans: vlans.map((x) => (x.id === v.id ? { ...x, scope } : x)) }); };
@@ -54,7 +56,7 @@ export function ComplianceDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-[92vh] w-[min(1000px,97vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Compliance">
+      <div ref={dialogBox} className="flex max-h-[92vh] w-[min(1000px,97vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Compliance">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Compliance scope</h2>
           <span className="ml-3 text-xs text-gray-500">Which networks hold the regulated data, and how it flows. Drawn on the Logical network page, checked by Check Diagram, listed in the PDF report.</span>

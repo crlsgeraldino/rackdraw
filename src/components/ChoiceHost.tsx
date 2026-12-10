@@ -6,6 +6,7 @@
  */
 import { create } from 'zustand';
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 export interface Choice<T extends string> {
   label: string;
@@ -33,10 +34,11 @@ export function ChoiceHost() {
     ask?.resolve(v);
   };
   useEscape(() => done(null), !!ask);
+  const dialogBox = useDialogFocus<HTMLDivElement>(!!ask);
   if (!ask) return null;
   return (
     <div className="fixed inset-0 z-[2900] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) done(null); }}>
-      <div className="w-[min(480px,94vw)] rounded-lg bg-white p-4 shadow-xl" role="alertdialog" aria-modal="true" aria-label={ask.title}>
+      <div ref={dialogBox} className="w-[min(480px,94vw)] rounded-lg bg-white p-4 shadow-xl" role="alertdialog" aria-modal="true" aria-label={ask.title}>
         <h2 className="text-base font-semibold text-gray-900">{ask.title}</h2>
         {ask.message.split('\n').filter(Boolean).map((l, i) => <p key={i} className="mt-1.5 text-sm text-gray-600">{l}</p>)}
         <div className="mt-4 flex flex-wrap justify-end gap-2">

@@ -7,6 +7,7 @@ import type { AppNode } from '@/lib/types';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { safeFitView } from '@/lib/fit';
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 /** Fired by the Arrange menu to open the Check diagram panel on the canvas. */
 export const OPEN_CHECK_EVENT = 'netcraft:check-diagram';
@@ -20,6 +21,7 @@ const STYLE: Record<Severity, { label: string; dot: string; text: string }> = {
 /** Visio-style "Check diagram": live list of problems in this client's documentation; click one to go to it. */
 export function CheckPanel({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>(true, { trap: false });
   const rf = useReactFlow<AppNode>();
   const project = useCurrentProject();
   const { selectItem } = useDiagram.getState();
@@ -39,7 +41,7 @@ export function CheckPanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="absolute right-2 top-2 z-20 flex max-h-[70%] w-96 max-w-[calc(100%-1rem)] flex-col rounded-lg border border-gray-200 bg-white shadow-lg" role="dialog" aria-label="Check diagram">
+    <div ref={dialogBox} className="absolute right-2 top-2 z-20 flex max-h-[70%] w-96 max-w-[calc(100%-1rem)] flex-col rounded-lg border border-gray-200 bg-white shadow-lg" role="dialog" aria-label="Check diagram">
       <header className="flex items-center gap-2 border-b border-gray-100 px-3 py-2">
         <h2 className="text-sm font-semibold text-gray-900">Check diagram</h2>
         <div className="flex gap-2 text-[11px]">

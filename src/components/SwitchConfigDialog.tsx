@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { notify } from '@/components/MessageHost';
 import { strToU8, zipSync } from 'fflate';
 import { useEffect, useMemo, useState } from 'react';
@@ -37,6 +38,7 @@ function SwitchConfigDialog({ nodeId, onClose }: { nodeId?: string; onClose: () 
 
   // Esc closes this dialog only (the one on top).
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
 
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setMsg('Copied.'); } catch { notify('The clipboard is blocked here. Use Save instead.'); }
@@ -50,7 +52,7 @@ function SwitchConfigDialog({ nodeId, onClose }: { nodeId?: string; onClose: () 
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex h-[min(760px,94vh)] w-[min(980px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Switch configuration" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={dialogBox} className="flex h-[min(760px,94vh)] w-[min(980px,96vw)] flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Switch configuration" onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center gap-3 border-b border-gray-200 px-4 py-2.5">
           <div className="min-w-0 flex-1">
             <h2 className="font-semibold text-gray-900">Switch configuration starter</h2>

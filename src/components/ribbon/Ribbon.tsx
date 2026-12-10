@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { ask, notify } from '@/components/MessageHost';
 import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
 import { CommandSearch } from './CommandSearch';
@@ -602,8 +603,9 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
     if (Object.keys(d).length) useDiagram.getState().updateProject(d);
     onClose();
   };
-  // Esc closes this dialog only (the one on top).
+  // Esc closes this dialog only (the one on top); Tab stays inside it.
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLFormElement>();
   const field = 'rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500';
   const grouped = new Set(TEMPLATE_GROUPS.flatMap((g) => g.ids));
   const card = (id: string, title: string, sub: string, del?: () => void, project?: Template['project']) => (
@@ -613,12 +615,13 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
       <TemplateThumb project={project} label={title} />
       <div className="text-[13px] font-medium leading-tight text-gray-900">{title}</div>
       <div className="line-clamp-2 text-[11px] leading-snug text-gray-500">{sub}</div>
-      {del && <button type="button" className="absolute right-1 top-1 hidden rounded px-1 text-xs text-gray-400 hover:text-red-600 group-hover:block" onClick={async (e) => { e.stopPropagation(); if (await ask(`Delete the template "${title}"?`)) { del(); if (pick === id) setPick('blank'); } }} aria-label={`Delete template ${title}`}>✕</button>}
+      {del && <button type="button" className="absolute right-1 top-1 rounded px-1 text-xs text-gray-400 opacity-0 hover:text-red-600 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100" onClick={async (e) => { e.stopPropagation(); if (await ask(`Delete the template "${title}"?`)) { del(); if (pick === id) setPick('blank'); } }} aria-label={`Delete template ${title}`}>✕</button>}
     </div>
   );
   return (
     <div className="fixed inset-0 z-[2000] flex items-start justify-center bg-black/30 pt-16" onMouseDown={onClose}>
       <form
+        ref={dialogBox}
         role="dialog" aria-modal="true" aria-label="New client"
         className="w-[min(820px,94vw)] rounded-lg bg-white p-4 shadow-xl"
         onMouseDown={(e) => e.stopPropagation()}
@@ -765,8 +768,9 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
   const restoreRef = useRef<HTMLInputElement>(null);
   const file = desktop() ? fileOf(project.id) : undefined;
   const [share, setShare] = useState<'contractor' | 'itglue' | null>(null);
-  // Esc closes this dialog only (the one on top).
+  // Esc closes this dialog only (the one on top); Tab stays inside it.
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLDivElement>();
   const item = (icon: string, label: string, run: () => void, danger = false, title?: string) => (
     <button key={label} title={title} className={`flex w-full items-center gap-3 px-5 py-2 text-left text-sm hover:bg-white/15 ${danger ? 'text-red-200' : ''}`} onClick={run}>
       <Icon name={icon} size={18} className="shrink-0" /> {label}
@@ -779,7 +783,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
     </button>
   );
   return (
-    <div className="fixed inset-0 z-[1800] flex bg-white" role="dialog" aria-modal="true" aria-label="File">
+    <div ref={dialogBox} className="fixed inset-0 z-[1800] flex bg-white" role="dialog" aria-modal="true" aria-label="File">
       <nav className="flex w-56 shrink-0 flex-col bg-[#3955a3] py-3 text-white">
         <button className="mb-3 flex items-center gap-2 px-5 py-1 text-sm hover:bg-white/15" onClick={onClose}><Icon name="goBack" size={22} /> Back</button>
         {item('new', 'New client…', onNew)}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { HeaderFooterEditor } from './HeaderFooterEditor';
 
 import { useState } from 'react';
@@ -21,6 +22,7 @@ function loadPrefs(): Pick<PrintOptions, 'paper' | 'landscape'> {
 
 export function PrintDialog({ onPrint, onClose }: { onPrint: (o: PrintOptions) => void; onClose: () => void }) {
   useEscape(onClose);
+  const dialogBox = useDialogFocus<HTMLFormElement>();
   const p = useCurrentProject();
   const [prefs, setPrefs] = useState(loadPrefs);
   const [pageIds, setPageIds] = useState(() => p.pages.filter((pg) => pg.nodes.length && !pg.background).map((pg) => pg.id));
@@ -41,6 +43,7 @@ export function PrintDialog({ onPrint, onClose }: { onPrint: (o: PrintOptions) =
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
       <form
+        ref={dialogBox}
         className="w-[420px] max-w-full rounded-lg bg-white shadow-2xl"
         role="dialog"
         aria-modal="true"
