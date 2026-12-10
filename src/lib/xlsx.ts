@@ -15,7 +15,8 @@ export function colName(i: number) {
   return s;
 }
 
-export function writeXlsx(sheetName: string, header: string[], rows: (string | number)[][]): Uint8Array {
+/** `asText`: the cells are formatted as Text, so what is typed in them later ("00123", a long serial) stays as typed. */
+export function writeXlsx(sheetName: string, header: string[], rows: (string | number)[][], asText = false): Uint8Array {
   const all = [header, ...rows];
   const widths = header.map((_, c) => Math.min(60, Math.max(8, ...all.map((r) => String(r[c] ?? '').split('\n').reduce((m, l) => Math.max(m, l.length), 0) + 2))));
   const cell = (v: string | number | undefined, r: number, c: number, style: number) => {
@@ -50,7 +51,7 @@ export function writeXlsx(sheetName: string, header: string[], rows: (string | n
       '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
       '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE5E7EB"/></patternFill></fill></fills>' +
       '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>' +
-      '<cellXfs count="2"><xf fontId="0" fillId="0" borderId="0" xfId="0"><alignment vertical="top" wrapText="1"/></xf><xf fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>' +
+      `<cellXfs count="2"><xf ${asText ? 'numFmtId="49" applyNumberFormat="1" ' : ''}fontId="0" fillId="0" borderId="0" xfId="0"><alignment vertical="top" wrapText="1"/></xf><xf fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>` +
       '</styleSheet>'),
   };
   return zipSync(files, { level: 6 });

@@ -16,7 +16,7 @@ import { persist } from 'zustand/middleware';
 import { describe, rackdrawStorage, reportLoadError, useSaveStatus, WORKSPACE_KEY } from '@/lib/persistence';
 import { sanitizeProject, sanitizeStencil, sanitizeStencils } from '@/lib/sanitize';
 import type { BackupFile } from '@/lib/backup';
-import type { ImportPlan } from '@/lib/dataImport';
+import { applyImportChanges, stencilForType, type ImportPlan } from '@/lib/dataImport';
 import { pack, unpack, usedPool } from '@/lib/blobPool';
 import { DEFAULT_DISPLAY } from '@/lib/display';
 import { DEFAULT_LIBRARY, libraryOf, resolveLibrary, sameLibrary } from '@/lib/libraries';
@@ -2031,20 +2031,14 @@ export const useDiagram = create<DiagramState>()(
           get().snapshot();
           const custom = get().customStencils;
           const all = [...Object.values(custom), ...STENCILS];
-          const pickStencil = (type: string) => {
-            const t = type.trim().toLowerCase();
-            const hit = t && (all.find((s) => s.name.toLowerCase() === t) ?? all.find((s) => s.name.toLowerCase().includes(t) || t.includes(s.name.toLowerCase())));
-            return hit ? hit.id : defaultStencilId;
-          };
+          const pickStencil = (type: string) => stencilForType(type, all, defaultStencilId);
           const byId = new Map(plan.updates.map((u) => [u.nodeId, u]));
           let pages = cur().pages.map((pg) => ({
             ...pg,
             nodes: pg.nodes.map((n) => {
               const u = byId.get(n.id);
               if (!u || n.type !== 'device') return n;
-              const data = { ...n.data };
-              for (const c of u.changes) (data as Record<string, unknown>)[c.field] = c.field === 'powerW' || c.field === 'weightLb' ? Number(c.to) : c.to;
-              return { ...n, data };
+              return { ...n, data: applyImportChanges(n.data, u.changes) };
             }),
           }));
           // New devices go on the active page, in a grid below what is already there.

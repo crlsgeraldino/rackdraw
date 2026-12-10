@@ -89,7 +89,8 @@ export function ScanImportDialog({ onClose }: { onClose: () => void }) {
               <ul className="list-disc space-y-0.5 pl-4">
                 <li><b>nmap</b>: <code className="rounded bg-white px-1">nmap -sn 192.168.1.0/24 -oX scan.xml</code> — add <code className="rounded bg-white px-1">-O -sV</code> (as admin) for the OS and open ports, which make the device types better.</li>
                 <li><b>Advanced IP Scanner</b>: scan, then File → Export → CSV.</li>
-                <li><b>Angry IP Scanner</b>: Scan → Export all → CSV (turn on the MAC Address and MAC Vendor fetchers first).</li>
+                <li><b>Angry IP Scanner</b>: Scan → Export all → CSV (turn on the MAC Address and MAC Vendor fetchers first). Addresses that didn&apos;t answer are left out.</li>
+                <li><b>Windows DHCP</b>: <code className="rounded bg-white px-1">Get-DhcpServerv4Lease -ScopeId 192.168.1.0 | Export-Csv leases.csv</code>, or Export List in the DHCP console.</li>
                 <li>Scanning finds only devices that answer on the network you scan from. Run it from inside the client&apos;s network, with permission.</li>
               </ul>
             </div>
@@ -97,7 +98,7 @@ export function ScanImportDialog({ onClose }: { onClose: () => void }) {
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-2 text-xs text-gray-600">
-              <span><b className="text-gray-900">{rows.length}</b> host{rows.length === 1 ? '' : 's'} in {fileName}{parsed.format === 'nmap' ? ' (nmap)' : ''}{parsed.skipped ? ` · ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} skipped` : ''}</span>
+              <span><b className="text-gray-900">{rows.length}</b> host{rows.length === 1 ? '' : 's'} in {fileName}{parsed.format === 'nmap' ? ' (nmap)' : ''}{parsed.skipped ? ` · ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} skipped (address didn't answer, or no IPv4 address)` : ''}</span>
               <span>· <b className="text-green-700">{adds} new</b> · <b className="text-blue-700">{updates} to update</b></span>
               <button type="button" className="ml-auto text-blue-600 hover:underline" onClick={() => { setParsed(null); setRows([]); }}>Choose another file</button>
             </div>
