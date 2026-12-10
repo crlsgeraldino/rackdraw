@@ -5,12 +5,13 @@
  * keeps running on its backup (amber), the rest faded; and a list of the client's single points of failure.
  */
 import { Panel } from '@xyflow/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { csvOf } from '@/lib/csv';
 import { downloadBlob, safeName } from '@/lib/export';
 import { failureImpact, refKey, singlePoints, type FailRef, type Hit } from '@/lib/impact';
 import { useEscape } from '@/lib/useEscape';
+import { useFocus } from './FocusLayer';
 import { getStencil, useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
 /** The failure shown on the drawing; null = none. Not saved. */
@@ -37,12 +38,29 @@ export function ImpactLayer() {
   const project = useCurrentProject();
   const page = useCurrentPage();
   const [open, setOpen] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  // Under the VLAN Focus bar when both are on.
+  const focusOn = useFocus((s) => !!s.key);
+  // The Details list closes on a click anywhere else (it would cover the devices under it).
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!barRef.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [open]);
   const scenario = project.display?.scenario;
   const impact = useMemo(() => (ref ? failureImpact(project, ref, getStencil, scenario) : null), [ref, project, scenario]);
 
   useEffect(() => useDiagram.subscribe((s, prev) => { if (s.currentId !== prev.currentId) showImpact(null); }), []);
   // The device was deleted: nothing to show.
-  useEffect(() => { if (ref && 'nodeId' in ref && !project.pages.some((pg) => pg.nodes.some((n) => n.id === ref.nodeId))) showImpact(null); }, [ref, project]);
+  // The device, rack or PDU was deleted: nothing to show.
+  useEffect(() => {
+    if (!ref) return;
+    const there = 'nodeId' in ref
+      ? project.pages.some((pg) => pg.nodes.some((n) => n.id === ref.nodeId))
+      : (project.racks ?? []).some((r) => r.id === ref.rackId && r.items.some((it) => it.id === ref.itemId));
+    if (!there) showImpact(null);
+  }, [ref, project]);
   useEffect(() => {
     if (!ref) return;
     const esc = (e: KeyboardEvent) => {
@@ -63,8 +81,8 @@ export function ImpactLayer() {
   return (
     <>
       <style>{impactCss('nodeId' in ref ? ref.nodeId : undefined, impact.down.filter(here), impact.backup.filter(here))}</style>
-      <Panel position="top-center">
-        <div role="status" aria-label="Failure impact" className="relative flex items-center gap-2 whitespace-nowrap rounded-full border border-red-300 bg-red-50 py-1 pl-3 pr-1.5 text-xs text-red-900 shadow-sm">
+      <Panel position="top-center" style={focusOn ? { marginTop: 52 } : undefined}>
+        <div ref={barRef} role="status" aria-label="Failure impact" className="relative flex items-center gap-2 whitespace-nowrap rounded-full border border-red-300 bg-red-50 py-1 pl-3 pr-1.5 text-xs text-red-900 shadow-sm">
           <span>
             If <b>{impact.name}</b> fails:{' '}
             {impact.down.length ? <><b>{impact.down.length}</b> device{impact.down.length === 1 ? '' : 's'} go{impact.down.length === 1 ? 'es' : ''} down</> : 'nothing else goes down'}
@@ -110,8 +128,13 @@ export function FailureImpactDialog({ onClose }: { onClose: () => void }) {
   const pageName = (id?: string) => project.pages.find((p) => p.id === id)?.name ?? '';
   const show = (ref: FailRef, pageId?: string) => {
     const s = useDiagram.getState();
-    const target = pageId ?? project.pages.find((pg) => pg.nodes.some((n) => list.find((x) => refKey(x.ref) === refKey(ref))?.impact.down.some((h) => h.id === n.id)))?.id;
+    // A rack PDU: stay on this page if something on it goes down, else the first page where something does.
+    const downIds = new Set(list.find((x) => refKey(x.ref) === refKey(ref))?.impact.down.map((h) => h.id) ?? []);
+    const hits = (pgId: string) => project.pages.find((pg) => pg.id === pgId)?.nodes.some((n) => downIds.has(n.id));
+    const target = pageId ?? (hits(project.activePageId) ? project.activePageId : project.pages.find((pg) => hits(pg.id))?.id);
     if (target && target !== project.activePageId) s.setActivePage(target);
+    // The highlight is drawn on the diagram, not in the rack view.
+    if (s.view !== 'diagram') s.setView('diagram');
     showImpact(ref);
     onClose();
   };
@@ -126,7 +149,7 @@ export function FailureImpactDialog({ onClose }: { onClose: () => void }) {
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Failure impact: single points of failure</h2>
-            <p className="text-xs text-gray-500">Equipment whose failure takes other devices down (by cables and rack power cords){scenario === 'current' ? ', in the current network' : ', after the planned changes'}. Click one to see it on the drawing.</p>
+            <p className="text-xs text-gray-500">Equipment whose failure takes other devices down (by cables and rack power cords){scenario === 'current' ? ', in the current network' : scenario === 'proposed' ? ', after the planned changes' : ', with planned equipment counted and retired equipment left out'}. Click one to see it on the drawing.</p>
           </div>
           <button className="text-xl leading-none text-gray-400 hover:text-gray-700" onClick={onClose} aria-label="Close">×</button>
         </header>

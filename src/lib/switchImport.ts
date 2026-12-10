@@ -36,8 +36,15 @@ export interface SwitchOutput {
   found: string[];
 }
 
-const PROMPT = /^\s*([A-Za-z0-9][\w.\-()/]*?)(?:\([\w-]+\))?\s*[#>]\s*(?:show|sh|display|dis)\b/i;
-const MAC_RE = /^(?:[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|[0-9a-f]{6}-[0-9a-f]{6}|[0-9a-f]{12})$/i;
+// "SW1#show …", "SW1(config)#do show …", "admin@EX4300> show …", "<HPE>display …".
+const PROMPT = /^\s*<?(?:[\w.-]+@)?([A-Za-z0-9][\w.\-()/]*?)(?:\([\w-]+\))?\s*[#>]\s*(?:do\s+)?(?:show|sh|display|dis)\b/i;
+/** Prompt names that aren't the switch's name (Dell's "console#"). */
+const GENERIC_HOST = /^(console|switch|router|localhost|admin|root|user)$/i;
+const MAC_RE = /^(?:[0-9a-f]{4}[.-][0-9a-f]{4}[.-][0-9a-f]{4}|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|[0-9a-f]{6}-[0-9a-f]{6}|[0-9a-f]{12})$/i;
+/** A broadcast or multicast MAC (Windows' arp -a lists them): no device behind it. */
+const groupMac = (m: string) => (parseInt(m.slice(0, 2), 16) & 1) === 1;
+/** NX-OS adds the serial to a device id: "N9K-2(FDO21120U5D)" is N9K-2. */
+const dropSerial = (s: string) => s.replace(/\([A-Z0-9]{8,}\)$/, '');
 const IPV4 = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 
 /** A MAC in any notation ("0011.2233.4455", "00-11-22-33-44-55", "001122-334455") → "001122334455"; '' if not one. */
@@ -50,10 +57,15 @@ export function normMac(s: string | undefined): string {
 export const fmtMac = (m: string) => m.match(/.{2}/g)?.join(':') ?? m;
 
 /** Capability letters of a summary table, in words. CDP and LLDP use the same letters for different things. */
-function kindFromLetters(caps: string[], proto: 'cdp' | 'lldp'): string | undefined {
-  const has = (c: string) => caps.some((x) => x.split(',').includes(c));
+function kindFromLetters(caps: string[], proto: 'cdp' | 'lldp', platform = ''): string | undefined {
+  // "B,R" or NX-OS's "BR": letter by letter.
+  const has = (c: string) => caps.some((x) => (proto === 'cdp' ? x.split(',') : x.replace(/,/g, '').split('')).includes(c));
   if (proto === 'cdp') {
     if (has('P')) return 'phone';
+    // An access point: a transparent bridge that isn't a switch (Cisco APs report "T B I").
+    if ((has('T') && !has('S')) || /\bAIR-|C91\d\dA|\bAP\b/i.test(platform)) return 'access point';
+    // A router with a switch module (ISR "R B S I") is a router.
+    if (has('R') && /\bISR|\bASR|\bC8\d{2,3}|\bC11\d\d|router/i.test(platform)) return 'router';
     if (has('S')) return 'switch';
     if (has('R')) return 'router';
     if (has('H')) return 'workstation';
@@ -71,8 +83,10 @@ function kindFromLetters(caps: string[], proto: 'cdp' | 'lldp'): string | undefi
 function kindFromWords(text: string): string | undefined {
   const t = text.toLowerCase();
   if (/phone|telephone/.test(t)) return 'phone';
-  if (/wlan|access ?point/.test(t)) return 'access point';
-  if (/switch|bridge|\bb\b/.test(t)) return 'switch';
+  if (/wlan|access ?point|\bair-|c91\d\da/.test(t)) return 'access point';
+  // Cisco APs report "Trans-Bridge Source-Route-Bridge": a bridge, not a switch.
+  if (/trans-bridge/.test(t) && !/switch/.test(t)) return 'access point';
+  if (/switch|\bbridge\b|\bb\b/.test(t)) return 'switch';
   if (/router|\br\b/.test(t)) return 'router';
   if (/host|station/.test(t)) return 'workstation';
   return undefined;
@@ -101,30 +115,33 @@ function tableRow(line: string, proto: 'cdp' | 'lldp', pending: string | undefin
   if (h < 2) return null;
   let localStart = h - 1;
   if (h - 2 >= 1 && isTypeWord(tokens[h - 2]) && startsNum(tokens[h - 1])) localStart = h - 2;
-  const remote = tokens.slice(0, localStart).join(' ');
+  const remote = dropSerial(tokens.slice(0, localStart).join(' '));
   const localPort = tokens.slice(localStart, h).join(' ');
   if (!remote || !localPort) return null;
   const rest = tokens.slice(h + 1);
   const caps: string[] = [];
-  const capTok = proto === 'cdp' ? /^[RTBSHIrPDCMsVW]$/ : /^[A-Za-z](,[A-Za-z])*$/;
+  const capTok = proto === 'cdp' ? /^[RTBSHIrPDCMsVW]$/ : /^[A-Za-z](,[A-Za-z])*$|^[BCDORSTW]{2,4}$/;
   // Capabilities, then (CDP) the platform, then the port id. Keep at least one token for the port.
   while (rest.length > 1 && capTok.test(rest[0])) caps.push(rest.shift()!);
   const [port, used] = tailPort(rest);
   const platform = proto === 'cdp' ? rest.slice(0, rest.length - used).join(' ') : '';
-  return { localPort, remote, remotePort: port || undefined, platform: platform || undefined, kind: kindFromLetters(caps, proto) };
+  const mac = normMac(remote);
+  return { localPort, remote: mac ? fmtMac(mac) : remote, remotePort: port || undefined, platform: platform || undefined, kind: kindFromLetters(caps, proto, platform), ...(mac ? { mac } : {}) };
 }
 
 /** Key: value lines of a "detail" record; a line can hold two ("Platform: X,  Capabilities: Y"). */
 function pairs(line: string): [string, string][] {
   const out: [string, string][] = [];
-  for (const part of line.split(/,\s{2,}(?=[A-Z][\w ()]*:)/)) {
+  for (const part of line.split(/,\s+(?=[A-Z][\w ()-]*:)/)) {
     const m = /^\s*([A-Za-z][\w ()/.-]*?)\s*:\s*(.*)$/.exec(part);
     if (m) out.push([m[1].toLowerCase().replace(/\s+/g, ' '), m[2].trim()]);
   }
   return out;
 }
 
-const START_KEYS = new Set(['device id', 'local intf', 'local port', 'local interface']);
+const START_KEYS = new Set(['device id', 'local intf', 'local port', 'local port id', 'local interface', 'chassis id', 'system name', 'port']);
+/** Keys holding the neighbour's address: an IPv4 one wins over an IPv6 one listed first. */
+const IP_KEYS = new Set(['ip address', 'ipv4 address', 'ip', 'address', 'management address', 'neighbor management-address']);
 
 /** "Detail" output: CDP detail, Cisco LLDP detail, Aruba / HP "show lldp info remote-device <port>". */
 function detailRecords(lines: string[]): Neighbor[] {
@@ -132,18 +149,22 @@ function detailRecords(lines: string[]): Neighbor[] {
   let rec: Record<string, string> = {};
   let lastKey = '';
   const flush = () => {
-    const name = rec['device id'] || rec['system name'] || rec['sysname'] || '';
-    const local = rec['interface'] || rec['local intf'] || rec['local port'] || rec['local interface'] || '';
-    const chassis = normMac(rec['chassis id'] || rec['chassisid']);
-    const ip = rec['ip address'] || rec['ip'] || rec['address'] || rec['management address'] || '';
+    const name = dropSerial(rec['device id'] || rec['system name'] || rec['sysname'] || rec['neighbor chassis-name'] || '');
+    const local = rec['interface'] || rec['local intf'] || rec['local port'] || rec['local port id'] || rec['local interface'] || rec['port'] || '';
+    const chassisText = rec['chassis id'] || rec['chassisid'] || rec['neighbor chassis-id'] || '';
+    const chassis = normMac(chassisText);
+    const ip = [rec['ip address'], rec['ipv4 address'], rec['ip'], rec['address'], rec['management address'], rec['neighbor management-address'], chassisText]
+      .find((x) => x && IPV4.test(x)) ?? '';
     if (local && (name || chassis || ip)) {
       const caps = rec['capabilities'] || rec['enabled capabilities'] || rec['system capabilities enabled'] || rec['system capabilities'] || rec['system capabilities supported'] || '';
-      const platform = rec['platform'] || rec['system description'] || rec['system descr'] || '';
+      const platform = rec['platform'] || rec['system description'] || rec['system descr'] || rec['neighbor system-description'] || '';
+      // LLDP detail gives letters ("B,T"); CDP detail and Aruba give words ("Router Switch IGMP", "bridge, router").
+      const kind = /^\s*[A-Z](\s*,\s*[A-Z])*\s*$/.test(caps) ? kindFromLetters([caps.replace(/\s/g, '')], 'lldp') : kindFromWords(`${caps} ${platform}`);
       out.push({
-        localPort: local, remote: name || (IPV4.test(ip) ? ip : chassis ? fmtMac(chassis) : ''),
-        remotePort: rec['port id (outgoing port)'] || rec['port id'] || rec['portid'] || undefined,
-        ip: IPV4.test(ip) ? ip : undefined, platform: platform ? platform.split(/\s{2,}|,\s*(?:Version|Copyright)/)[0].slice(0, 80) : undefined,
-        kind: kindFromWords(`${caps} ${platform}`), mac: chassis || undefined,
+        localPort: local, remote: name || ip || (chassis ? fmtMac(chassis) : ''),
+        remotePort: rec['port id (outgoing port)'] || rec['port id'] || rec['portid'] || rec['neighbor port-id'] || undefined,
+        ip: ip || undefined, platform: platform ? platform.split(/\s{2,}|,\s*(?:Version|Copyright)/)[0].slice(0, 80) : undefined,
+        kind: kind ?? kindFromWords(platform), mac: chassis || undefined,
       });
     }
     rec = {};
@@ -160,7 +181,7 @@ function detailRecords(lines: string[]): Neighbor[] {
     for (const [k, v] of kv) {
       if (START_KEYS.has(k) && rec[k] !== undefined) flush();
       // The first IP is the neighbour's management address; later ones (IPv6, other entries) are left alone.
-      if (rec[k] === undefined || rec[k] === '') rec[k] = v;
+      if (rec[k] === undefined || rec[k] === '' || (IP_KEYS.has(k) && !IPV4.test(rec[k]) && IPV4.test(v))) rec[k] = v;
       lastKey = k;
     }
   }
@@ -168,7 +189,40 @@ function detailRecords(lines: string[]): Neighbor[] {
   return out;
 }
 
-type Mode = 'none' | 'cdp' | 'lldp' | 'juniper' | 'mac' | 'arp' | 'detail';
+type Mode = 'none' | 'cdp' | 'lldp' | 'cols' | 'mac' | 'arp' | 'detail';
+
+/** Tables read by where each header starts (their values can have spaces): Juniper, Aruba / HPE, AOS-CX LLDP. */
+interface Cols { local: number; chassis: number; port: number; name: number; sep?: boolean; bounds?: number[] }
+/** Where each header starts: words split by 2+ spaces (Junos "Port info"), or by one (Aruba "PortId PortDescr"). */
+const starts = (h: string, re: RegExp) => [...h.matchAll(re)].map((m) => m.index ?? 0).slice(1); // not the local port's
+const COL_TABLES: [RegExp, (h: string) => Cols][] = [
+  // Junos: Local Interface  Parent Interface  Chassis Id  Port info  System Name
+  [/^\s*Local\s+Interface\s+Parent\s+Interface\s+Chassis\s+Id/i, (h) => ({ local: 0, chassis: h.search(/Chassis\s+Id/i), port: h.search(/Port\s+info/i), name: h.search(/System\s+Name/i), bounds: starts(h, /\S+(?: \S+)*/g) })],
+  // Aruba / HPE AOS-S: LocalPort | ChassisId  PortId PortDescr SysName
+  [/^\s*LocalPort\s*\|\s*ChassisId\s+PortId/i, (h) => ({ local: 0, chassis: h.search(/ChassisId/i), port: h.search(/PortId/i), name: h.search(/SysName/i), sep: true, bounds: starts(h, /[^\s|]+/g) })],
+  // Aruba AOS-CX: LOCAL-PORT  CHASSIS-ID  PORT-ID  PORT-DESC  TTL  SYS-NAME
+  [/^\s*LOCAL-PORT\s+CHASSIS-ID\s+PORT-ID/i, (h) => ({ local: 0, chassis: h.search(/CHASSIS-ID/i), port: h.search(/PORT-ID/i), name: h.search(/SYS-NAME/i), bounds: starts(h, /\S+/g) })],
+];
+
+/** A row of such a table: each value from where its header starts to where the next one does. */
+function colRow(line: string, c: Cols): Neighbor | null {
+  const cuts = [...new Set([c.chassis, c.port, c.name, ...(c.bounds ?? [])])].filter((x) => x > 0).sort((a, b) => a - b);
+  const cut = (from: number) => {
+    if (from < 0) return '';
+    const to = cuts.find((x) => x > from) ?? line.length;
+    return line.slice(from, to).trim();
+  };
+  // The local port is the first value (Junos has its parent interface, "-" or "ae0", after it).
+  const local = line.slice(0, cuts[0] ?? line.length).replace('|', '').trim().split(/\s+/)[0] ?? '';
+  if (!local || /^-+$/.test(local)) return null;
+  // Columns cut by position: when a value overflows into the next column, fall back to splitting on 2+ spaces.
+  const chassis = cut(c.chassis), port = cut(c.port);
+  const name = c.name >= 0 ? (cuts.some((x) => x > c.name) ? cut(c.name) : line.slice(c.name).trim()) : '';
+  const mac = normMac(chassis) || normMac(chassis.replace(/\s+/g, ''));
+  const remote = name && name !== '-' ? dropSerial(name) : mac ? fmtMac(mac) : chassis;
+  if (!remote) return null;
+  return { localPort: local, remote, remotePort: port && port !== '-' ? port : undefined, mac: mac || undefined, ip: IPV4.test(chassis) ? chassis : undefined };
+}
 
 /** Reads everything pasted: any mix of the supported outputs, one after another, with or without prompt lines. */
 export function parseSwitchOutput(text: string): SwitchOutput {
@@ -177,6 +231,7 @@ export function parseSwitchOutput(text: string): SwitchOutput {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   let mode = 'none' as Mode;
   let macCols: string[] = [];
+  let cols: Cols | undefined;
   let pending: string | undefined;
   let detail: string[] = [];
   const endDetail = () => {
@@ -189,26 +244,30 @@ export function parseSwitchOutput(text: string): SwitchOutput {
   const setMode = (m: Mode) => { if (mode === 'detail' && m !== 'detail') endDetail(); mode = m; pending = undefined; };
 
   for (const raw of lines) {
-    const line = raw.replace(/\t/g, '    ');
+    // A terminal log keeps the pager: " --More-- " and the backspaces that rubbed it out.
+    const line = raw.replace(/-+\s*More\s*-+/gi, '').replace(/[ \t]*\x08+[ \t]*/g, '').replace(/\t/g, '    ');
     const prompt = PROMPT.exec(line);
     if (prompt) {
-      out.hostname ??= prompt[1];
+      if (!GENERIC_HOST.test(prompt[1])) out.hostname ??= prompt[1];
       setMode('none');
       continue;
     }
+    const colTable = COL_TABLES.find(([re]) => re.test(line));
+    if (colTable) { setMode('cols'); cols = colTable[1](line); continue; }
     // Headers start a table; "Key: value" records start a detail section.
     if (/^\s*Device[- ]ID\s+Local\s+Intrfce/i.test(line)) { setMode('cdp'); continue; }
     if (/^\s*Device[- ]ID\s+Local\s+Intf/i.test(line)) { setMode('lldp'); continue; }
-    if (/^\s*Local\s+Interface\s+Parent\s+Interface/i.test(line)) { setMode('juniper'); continue; }
-    if (/^\s*Protocol\s+Address\s+Age/i.test(line) || /Internet\s+Address\s+Physical\s+Address/i.test(line) || /^\s*Address\s+HWtype\s+HWaddress/i.test(line) || /^\s*IP\s+Address\s+MAC\s+Address/i.test(line)) { setMode('arp'); continue; }
+    if (/^\s*Protocol\s+Address\s+Age/i.test(line) || /^\s*Address\s+Age\s+MAC\s+Address\s+Interface/i.test(line) || /^\s*IPv4\s+Address\s+MAC\s+Port/i.test(line) || /Internet\s+Address\s+Physical\s+Address/i.test(line) || /^\s*Address\s+HWtype\s+HWaddress/i.test(line) || /^\s*IP\s+Address\s+MAC\s+Address/i.test(line)) { setMode('arp'); continue; }
     // (after ARP: Aruba's ARP header names a MAC address and a port too)
     if (/\bmac\s*address\b/i.test(line) && /\bports?\b/i.test(line) && !/:/.test(line)) {
       setMode('mac');
-      macCols = line.trim().toLowerCase().replace(/mac\s+address/g, 'mac').split(/\s+/);
+      macCols = line.trim().toLowerCase().replace(/mac\s+address/g, 'mac').replace(/vlan\s+id/g, 'vlan').replace(/port\/nickname/g, 'port').split(/\s+/);
       continue;
     }
-    if (/^\s*(Device ID|Local Intf|Local Port|Chassis id|System Name)\s*:/i.test(line) && mode !== 'detail') { setMode('detail'); }
-    if (/^\s*Total\s+(cdp|lldp|entries|mac)/i.test(line) || /^\s*Capability Codes/i.test(line)) continue;
+    if (/^\s*(Device ID|Local Intf|Local Port|Local Port id|Chassis id|System Name|Port|Neighbor Chassis-Name)\s*:/i.test(line) && mode !== 'detail') { setMode('detail'); }
+    // The end of a table: what is pasted after it ("Last login: …") is not a row.
+    if (/^\s*Total\s+(cdp|lldp|entries|mac|number)/i.test(line)) { setMode('none'); continue; }
+    if (/^\s*Capability Codes/i.test(line)) continue;
     if (/^\s*-{3,}[\s\-+]*$/.test(line) && mode !== 'detail') continue;
 
     switch (mode) {
@@ -223,22 +282,23 @@ export function parseSwitchOutput(text: string): SwitchOutput {
         if (n) { out.neighbors.push(n); found.add(mode === 'cdp' ? 'CDP' : 'LLDP'); }
         break;
       }
-      case 'juniper': {
-        const t = line.trim().split(/\s+/);
-        if (t.length < 5) break;
-        const chassis = normMac(t[2]);
-        out.neighbors.push({ localPort: t[0], remote: t.slice(4).join(' '), remotePort: t[3], mac: chassis || undefined });
-        found.add('LLDP');
+      case 'cols': {
+        if (!line.trim() || !cols) break;
+        const n = colRow(line, cols);
+        if (n) { out.neighbors.push(n); found.add('LLDP'); }
         break;
       }
       case 'mac': {
         const t = line.trim().split(/\s+/);
+        // A flag before the row (NX-OS "*", "+", "G"; "*" on a 6500) that has no column of its own.
+        while (t.length > macCols.length && /^[*+~GROC]$/.test(t[0])) t.shift();
         const at = (c: RegExp) => macCols.findIndex((x) => c.test(x));
         const mi = at(/^mac$/), pi = at(/^ports?$|^interface$|^port-?id$/), vi = at(/^vlan/);
-        const mac = normMac(t[mi] ?? t.find((x) => normMac(x)));
+        const mac = normMac(t[mi]) || t.map(normMac).find(Boolean) || '';
         // The ports column is usually the last: read it from the end, so extra flags before it (Nexus's "*") don't shift it.
         const port = (pi === macCols.length - 1 ? t[t.length - 1] : t[pi]) ?? '';
-        if (!mac || !port || /^(cpu|router|drop|switch|self|sup-eth)/i.test(port)) break;
+        // Not a device plugged in: the switch itself (CPU, its VLAN interface), drops.
+        if (!mac || !port || groupMac(mac) || /^(cpu|router|drop|switch|self|sup-eth|vl(an)?\s*\d)/i.test(port)) break;
         const vlan = vi >= 0 && /^\d+$/.test(t[vi] ?? '') ? t[vi] : undefined;
         out.macs.push({ mac, port, ...(vlan ? { vlan } : {}) });
         found.add('MAC table');
@@ -248,7 +308,7 @@ export function parseSwitchOutput(text: string): SwitchOutput {
         const t = line.trim().split(/\s+/);
         const ip = t.find((x) => IPV4.test(x));
         const mac = t.map(normMac).find(Boolean);
-        if (ip && mac) { out.arps.push({ ip, mac }); found.add('ARP'); }
+        if (ip && mac && !groupMac(mac)) { out.arps.push({ ip, mac }); found.add('ARP'); }
         break;
       }
       case 'detail':
@@ -272,10 +332,12 @@ export function canonPort(s: string): string {
   if (!m) return t;
   const word = m[1];
   const pre = /^(gi|gig|gigabitethernet)$/.test(word) ? 'gi' : /^(te|ten|tengig|tengigabitethernet)$/.test(word) ? 'te'
-    : /^(fa|fas|fastethernet)$/.test(word) ? 'fa' : /^(tw|twe|twentyfivegige|twentyfivegigabitethernet)$/.test(word) ? 'twe'
+    : /^(fa|fas|fastethernet)$/.test(word) ? 'fa' : /^(twe|twentyfivegige|twentyfivegigabitethernet)$/.test(word) ? 'twe'
+      : /^(tw|two|twogigabitethernet)$/.test(word) ? 'tw' : /^(fi|fiv|fivegigabitethernet)$/.test(word) ? 'fi'
       : /^(fo|for|fortygigabitethernet)$/.test(word) ? 'fo' : /^(hu|hundredgige|hundredgigabitethernet)$/.test(word) ? 'hu'
         : /^(et|eth|ethernet)$/.test(word) ? 'eth' : word;
-  return pre + m[2];
+  // Junos names a port's logical unit ("ge-0/0/3.0"): the same port.
+  return pre + (/^(ge|xe|et|mge)-$/.test(word) ? m[2].replace(/\.\d+$/, '') : m[2]);
 }
 
 export interface SwitchRows {
@@ -313,8 +375,11 @@ export function switchRows(p: Project, out: SwitchOutput, local: string): Switch
     }
     return (ip ? byIp.get(ip) : undefined) ?? (mac ? byMac.get(mac) : undefined);
   };
-  const headers = ['From device', 'From port', 'To device', 'To port', 'VLAN', 'To IP', 'To MAC', 'To model', 'To kind'];
+  const headers = ['From device', 'From port', 'To device', 'To port', 'VLAN', 'To IP', 'To MAC', 'To model', 'To kind', 'From kind'];
   const rows: string[][] = [];
+  // If the switch isn't drawn yet, it's added as a switch with enough ports for what it reported.
+  const top = Math.max(0, ...[...out.neighbors.map((n) => n.localPort), ...out.macs.map((e) => e.port)].map((x) => Number(/(\d+)\s*$/.exec(x)?.[1] ?? 0)));
+  const self = top > 24 ? 'switch-48' : 'switch-24-poe';
   const done = new Set<string>();
   const portKey = canonPort;
   for (const n of out.neighbors) {
@@ -322,7 +387,7 @@ export function switchRows(p: Project, out: SwitchOutput, local: string): Switch
     if (done.has(portKey(n.localPort))) continue;
     const d = known(n.remote, n.ip, n.mac);
     const name = d?.data.name ?? (!IPV4.test(n.remote) && n.remote.includes('.') && !normMac(n.remote) ? n.remote.split('.')[0] : n.remote);
-    rows.push([local, n.localPort, name, n.remotePort ?? '', '', n.ip ?? '', n.mac ? fmtMac(n.mac) : '', n.platform ?? '', n.kind ?? '']);
+    rows.push([local, n.localPort, name, n.remotePort ?? '', '', n.ip ?? '', n.mac ? fmtMac(n.mac) : '', n.platform ?? '', n.kind ?? '', self]);
     done.add(portKey(n.localPort));
   }
   // Ports of the MAC table: one MAC = one device plugged in.
@@ -340,7 +405,7 @@ export function switchRows(p: Project, out: SwitchOutput, local: string): Switch
     const mac = macs[0];
     const ip = ipOfMac.get(mac);
     const d = known(undefined, ip, mac);
-    rows.push([local, port, d?.data.name ?? ip ?? fmtMac(mac), '', list[0].vlan ?? '', ip ?? '', fmtMac(mac), '', '']);
+    rows.push([local, port, d?.data.name ?? ip ?? fmtMac(mac), '', list[0].vlan ?? '', ip ?? '', fmtMac(mac), '', '', self]);
   }
   return { table: { headers, rows }, busyPorts };
 }
@@ -350,5 +415,6 @@ export function findLocal(p: Project, hostname?: string): DeviceNode | undefined
   if (!hostname) return undefined;
   const all = allDevices(p);
   const h = norm(hostname);
-  return all.find((d) => norm(d.data.name ?? '') === h) ?? all.find((d) => norm(d.data.name ?? '') === h.split('.')[0]);
+  const short = (s: string) => norm(s).split('.')[0];
+  return all.find((d) => norm(d.data.name ?? '') === h) ?? all.find((d) => short(d.data.name ?? '') === short(hostname));
 }

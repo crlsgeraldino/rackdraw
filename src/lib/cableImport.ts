@@ -11,7 +11,7 @@ import { CABLE_STYLES, type CableData, type CableType, type DeviceNode, type Pro
 
 type Stencils = (id: string) => StencilDef | undefined;
 
-export type CableField = 'fromDevice' | 'fromPort' | 'toDevice' | 'toPort' | 'cable' | 'label' | 'length' | 'vlan' | 'toIp' | 'toMac' | 'toModel' | 'toKind';
+export type CableField = 'fromDevice' | 'fromPort' | 'toDevice' | 'toPort' | 'cable' | 'label' | 'length' | 'vlan' | 'toIp' | 'toMac' | 'toModel' | 'toKind' | 'fromKind';
 
 export const CABLE_FIELDS: { key: CableField; label: string; aliases: string[]; required?: boolean }[] = [
   { key: 'fromDevice', label: 'From device', aliases: ['from device', 'from', 'source', 'source device', 'device a', 'a end', 'side a', 'switch', 'device', 'origin'], required: true },
@@ -23,16 +23,19 @@ export const CABLE_FIELDS: { key: CableField; label: string; aliases: string[]; 
   { key: 'length', label: 'Length', aliases: ['length', 'cable length', 'run length', 'distance'] },
   { key: 'vlan', label: 'VLAN', aliases: ['vlan', 'vlans', 'vlan id'] },
   // Details of a device the import adds (never changed on a device already drawn).
-  { key: 'toIp', label: 'New device IP', aliases: ['to ip', 'to device ip', 'remote ip', 'neighbor ip', 'neighbour ip', 'ip', 'ip address'] },
-  { key: 'toMac', label: 'New device MAC', aliases: ['to mac', 'to device mac', 'remote mac', 'mac', 'mac address'] },
-  { key: 'toModel', label: 'New device model', aliases: ['to model', 'to device model', 'remote model', 'platform', 'model'] },
-  { key: 'toKind', label: 'New device kind', aliases: ['to kind', 'to device kind', 'remote kind', 'capability', 'capabilities', 'device kind'] },
+  // Only headers that say they are about the far end: in a contractor's schedule a plain "IP" or "Model" column is
+  // usually the From device's.
+  { key: 'toIp', label: 'New device IP', aliases: ['to ip', 'to device ip', 'remote ip', 'neighbor ip', 'neighbour ip'] },
+  { key: 'toMac', label: 'New device MAC', aliases: ['to mac', 'to device mac', 'remote mac'] },
+  { key: 'toModel', label: 'New device model', aliases: ['to model', 'to device model', 'remote model', 'remote platform'] },
+  { key: 'toKind', label: 'New device kind', aliases: ['to kind', 'to device kind', 'remote kind', 'remote capabilities'] },
+  { key: 'fromKind', label: 'New From device kind', aliases: ['from kind', 'from device kind'] },
 ];
 
 export type CableMapping = Record<CableField, number>;
 
 /** Interface names of fiber / uplink ports: 10G and faster, SFP, or a Cisco uplink module (Gi1/1/1, not Gi1/0/1). */
-export const FIBER_NAME = /^(te|tengig|xe|xg|fo|forty|hu|hundred|twe|twentyfive|tw|sfp|qsfp)|sfp|\b(10|25|40|100)g|^[a-z]+ ?\d+\/[1-9]\d*\/\d+$/;
+export const FIBER_NAME = /^(te|tengig|xe|xg|fo|forty|hu|hundred|twe|twentyfive|sfp|qsfp)|sfp|\b(10|25|40|100)g|^[a-z]+ ?\d+\/[1-9]\d*\/\d+$/;
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ');
 
@@ -77,7 +80,10 @@ export function guessStencil(name: string, fallback: string): string {
   const rules: [RegExp, string][] = [
     [/patch ?panel|\bpp\b|\bppl?\d/, 'patch-panel-24'], [/fib(er|re) ?(panel|tray|enclosure)/, 'patch-panel-fiber-24'],
     [/firewall|\bfw\b|fortigate|sonicwall|palo|asa\b|meraki mx/, 'firewall'], [/router|\brtr\b|gateway/, 'router'],
-    [/core/, 'switch-core-24sfp'], [/switch|bridge|\bsw\b|\bsw\d|\bidf\b|\bmdf\b|\bws c\d|catalyst|\bc9[2-5]00|\busw\b|aruba \d{4}|procurve|\bex\d{4}/, 'switch-24-poe'],
+    // What a name says it is beats a model number in it ("Room EX1234 PC", "Cambridge printer").
+    [/printer|\bmfp\b|copier/, 'printer'], [/camera|\bcam\b|\bcam\d/, 'camera'], [/phone|\bvoip\b/, 'phone'], [/laptop/, 'laptop'],
+    [/\bpc\b|desktop|workstation/, 'workstation'], [/\bjack\b|wall ?plate/, 'wall-jack'], [/\bwap\b|\bap\b|access point/, 'access-point'],
+    [/core/, 'switch-core-24sfp'], [/switch|\bsw\b|\bsw\d|\bidf\b|\bmdf\b|\bws c\d|catalyst|\bc9[2-5]00|\busw\b|aruba \d{4}|procurve|\bex\d{4}/, 'switch-24-poe'],
     [/\bwap\b|\bap\b|\bap\d|access point|unifi ap/, 'access-point'], [/server|\bsrv\b|esx|hyper ?v|\bdc\d?\b/, 'server'],
     [/\bnas\b|synology|qnap/, 'nas'], [/printer|\bmfp\b|copier/, 'printer'], [/camera|\bcam\b|\bcam\d/, 'camera'],
     [/phone|\bvoip\b/, 'phone'], [/\bups\b/, 'ups'], [/\bnvr\b/, 'nvr'], [/modem|\bont\b/, 'modem'],
@@ -156,7 +162,7 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
   const limit = (end: End) => (through(end) ? 2 : 1);
   const plan: CableImportPlan = { cables: [], devices: [], skipped: [] };
 
-  const findEnd = (name: string, otherPage?: string, r?: string[]): End | string => {
+  const findEnd = (name: string, otherPage?: string, r?: string[], side: 'from' | 'to' = 'to'): End | string => {
     const hits = byName.get(norm(name)) ?? [];
     if (hits.length > 1) return `"${name}" matches ${hits.length} devices; give them different names`;
     if (hits.length === 1) {
@@ -166,11 +172,14 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     const made = created.get(norm(name));
     if (made) return { id: made.id, name: made.name, pageId: made.pageId, stencil: stencil(made.stencilId) };
     if (!o.createMissing) return `no device named "${name}"`;
-    const model = r ? cell(r, 'toModel') : '', kind = r ? cell(r, 'toKind') : '';
-    // The kind a neighbour table reports (phone, access point, switch…) first, then words in its name and model.
-    const fromKind = kind ? guessStencil(kind, '') : '';
-    const nd: PlannedDevice = { id: o.newId(), name, stencilId: fromKind || guessStencil(`${name} ${model}`, o.newStencilId), pageId: otherPage ?? o.activePageId };
-    if (r) {
+    const model = r && side === 'to' ? cell(r, 'toModel') : '', kind = r ? cell(r, side === 'to' ? 'toKind' : 'fromKind') : '';
+    // A kind that is a shape's id (the switch the output came from: sized for its ports) is that shape. Otherwise
+    // words in its name first ("Lobby camera" reports itself as a host), then the kind a neighbour table reports
+    // (phone, access point, switch…), then its model.
+    const asId = side === 'from' && kind && stencil(kind) ? kind : '';
+    const fromKind = kind && !asId ? guessStencil(kind, '') : '';
+    const nd: PlannedDevice = { id: o.newId(), name, stencilId: asId || guessStencil(name, '') || fromKind || guessStencil(model, o.newStencilId), pageId: otherPage ?? o.activePageId };
+    if (r && side === 'to') {
       if (cell(r, 'toIp')) nd.ip = cell(r, 'toIp');
       if (cell(r, 'toMac')) nd.mac = cell(r, 'toMac');
       if (model) nd.model = model;
@@ -194,6 +203,11 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     const exact = ports.find((q) => norm(labelOf(q.id)) === want || norm(q.label ?? '') === want || norm(q.id) === want);
     if (exact) return { id: exact.id, label: labelOf(exact.id) };
     const num = /(\d+)\s*$/.exec(want)?.[1];
+    // "Gi2/0/14" is port 14 of the second switch in a stack: not port 14 of the one switch drawn.
+    const member = /(\d+)\/\d+\/\d+\s*$/.exec(want)?.[1];
+    if (member && +member > 1 && !ports.some((q) => /(\d+)\/\d+\/\d+\s*$/.exec(norm(labelOf(q.id)))?.[1] === member)) {
+      return `${end.name} is drawn as one switch; "${text}" is on stack member ${member} (draw it as a switch of its own)`;
+    }
     if (num) {
       const tail = (s: string) => /(\d+)\s*$/.exec(norm(s))?.[1];
       const same = ports.filter((q) => tail(labelOf(q.id)) === num || tail(q.id) === num);
@@ -206,11 +220,9 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     // A device with a single network port (a PC, a camera, an AP): that one, whatever the schedule calls it.
     const net = ports.filter((q) => q.kind === 'rj45' || q.kind === 'sfp');
     if (net.length === 1 && free(net[0].id)) return { id: net[0].id, label: labelOf(net[0].id) };
-    // A phone (LAN + PC) or a small device with two: its first free one ("Port 1", "eth0" as the device calls it).
-    if (net.length === 2 && !through(end)) {
-      const q = net.find((x) => free(x.id));
-      if (q) return { id: q.id, label: labelOf(q.id) };
-    }
+    // A phone (LAN + PC) the import adds, or one drawn: its network port, whatever the phone calls it ("Port 1",
+    // "eth0"). Never its PC port, and never a guess on other two-port devices (a router's WAN, a VPN box's outside).
+    if (net.length === 2 && /phone/.test(end.stencil?.id ?? '') && free(net[0].id)) return { id: net[0].id, label: labelOf(net[0].id) };
     return `${end.name} has no port "${text}"`;
   };
 
@@ -224,7 +236,7 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     // A new device goes on the page of the device it plugs into (one already drawn, or one this import adds).
     const homeOf = (name: string) => { const d = (byName.get(norm(name)) ?? [])[0]; return d ? pageOf.get(d.id) : created.get(norm(name))?.pageId; };
     const home = homeOf(fromName) ?? homeOf(toName);
-    const a = findEnd(fromName, home);
+    const a = findEnd(fromName, home, r, 'from');
     if (typeof a === 'string') return skip(a);
     const b = norm(toName) === norm(fromName) ? a : findEnd(toName, a.pageId, r);
     if (typeof b === 'string') return skip(b);
@@ -239,8 +251,8 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     }
     const typeText = cell(r, 'cable');
     // No type given: fiber between SFP ports, else copper.
-    const kindOf = (end: End, id?: string) => end.stencil?.ports.find((q) => q.id === id)?.kind;
-    const data: CableData = { cable: cableTypeOf(typeText) ?? (kindOf(a, ap.id) === 'sfp' && kindOf(b, bp.id) === 'sfp' ? 'Fiber' : 'Cat6') };
+    const portKind = (end: End, id?: string) => end.stencil?.ports.find((q) => q.id === id)?.kind;
+    const data: CableData = { cable: cableTypeOf(typeText) ?? (portKind(a, ap.id) === 'sfp' && portKind(b, bp.id) === 'sfp' ? 'Fiber' : 'Cat6') };
     if (cell(r, 'label')) data.label = cell(r, 'label');
     if (cell(r, 'length')) data.length = cell(r, 'length');
     if (cell(r, 'vlan')) data.vlan = cell(r, 'vlan');

@@ -9,12 +9,15 @@ import { useMemo, useRef, useState } from 'react';
 import { allDevices } from '@/lib/project';
 import { findLocal, parseSwitchOutput, switchRows } from '@/lib/switchImport';
 import { useEscape } from '@/lib/useEscape';
+import { notify } from './MessageHost';
 import { useCurrentProject } from '@/store/useDiagramStore';
 import { CableImportDialog } from './CableImportDialog';
 
 const COMMANDS = [
   ['Cisco', 'show cdp neighbors · show lldp neighbors (or … detail) · show mac address-table · show ip arp'],
-  ['Aruba / HPE', 'show lldp info remote-device · show mac-address · show arp'],
+  ['Cisco Nexus', 'show cdp / lldp neighbors (or … detail) · show mac address-table · show ip arp'],
+  ['Aruba / HPE', 'show lldp info remote-device (or … <port>) · show mac-address · show arp'],
+  ['Aruba CX', 'show lldp neighbor-info (or … <port>) · show mac-address-table · show arp'],
   ['Juniper', 'show lldp neighbors'],
   ['Windows', 'arp -a (to add IPs to the MAC table)'],
 ];
@@ -22,7 +25,8 @@ const COMMANDS = [
 export function SwitchOutputDialog({ onClose }: { onClose: () => void }) {
   const project = useCurrentProject();
   const [text, setText] = useState('');
-  const [local, setLocal] = useState<string | null>(null);
+  // The switch chosen by hand, for the output of the switch it was chosen for (another paste resets it).
+  const [pick, setPick] = useState<{ host?: string; name: string } | null>(null);
   const [next, setNext] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   useEscape(next ? () => {} : onClose);
@@ -30,6 +34,8 @@ export function SwitchOutputDialog({ onClose }: { onClose: () => void }) {
   const devices = useMemo(() => allDevices(project).filter((d) => d.data.name?.trim()).sort((a, b) => a.data.name.localeCompare(b.data.name)), [project]);
   // The switch: as chosen, else the drawn device the prompt names, else a new one by the prompt's name.
   const auto = findLocal(project, parsed.hostname)?.data.name ?? parsed.hostname ?? '';
+  const local = pick && pick.host === parsed.hostname ? pick.name : null;
+  const setLocal = (name: string | null) => setPick(name === null ? null : { host: parsed.hostname, name });
   const from = local ?? auto;
   const rows = useMemo(() => (from ? switchRows(project, parsed, from) : null), [project, parsed, from]);
   const count = rows?.table.rows.length ?? 0;
@@ -58,14 +64,14 @@ export function SwitchOutputDialog({ onClose }: { onClose: () => void }) {
               className="min-h-0 flex-1 resize-none rounded border border-gray-300 p-2 font-mono text-[11px] leading-snug"
               placeholder={'IDF1-SW#show cdp neighbors\nDevice ID        Local Intrfce     Holdtme    Capability  Platform  Port ID\nCore-SW          Gig 1/1/1         155             R S I  WS-C3850  Ten 1/0/12\n…\n\nPaste one or several outputs, one after another.'}
               value={text}
-              onChange={(e) => { setText(e.target.value); setLocal(null); }}
+              onChange={(e) => setText(e.target.value)}
               aria-label="Switch output"
               spellCheck={false}
             />
             <div className="mt-1 flex items-center gap-2 text-xs text-gray-500">
               <button className="rounded border border-gray-300 px-2 py-0.5 hover:bg-gray-50" onClick={() => fileRef.current?.click()}>Open a text file…</button>
               <span>or a saved terminal log (.txt, .log)</span>
-              <input ref={fileRef} type="file" hidden accept=".txt,.log,text/plain" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f && f.size < 20e6) { setText(await f.text()); setLocal(null); } }} />
+              <input ref={fileRef} type="file" hidden accept=".txt,.log,text/plain" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; if (f.size >= 20e6) { notify(`${f.name} is too large (${Math.round(f.size / 1e6)} MB): paste only the commands' output.`); return; } setText(await f.text()); setLocal(null); }} />
             </div>
           </div>
           <div className="w-72 shrink-0 overflow-y-auto text-sm">

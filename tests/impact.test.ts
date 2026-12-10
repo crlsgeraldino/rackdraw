@@ -75,3 +75,61 @@ describe('failure impact', () => {
     assert.ok(!sp.some((x) => x.name === 'pc1'), 'an end device takes nothing down');
   });
 });
+
+describe('failure impact: the way out', () => {
+  it('a microwave link, a remote user and a cloud service are not ways out', () => {
+    const p = project(
+      [dev('inet', 'internet'), dev('m', 'modem'), dev('fw', 'firewall'), dev('swA', 'switch-24-poe'), dev('mwA', 'microwave'), dev('mwB', 'microwave'), dev('swB', 'switch-24-poe'),
+        dev('pcB', 'workstation'), dev('ru', 'remote-user'), dev('cs', 'cloud-service'), dev('srv', 'server-1u')],
+      [cab('inet', 'm'), cab('m', 'fw'), cab('fw', 'swA'), cab('swA', 'mwA'), cab('mwA', 'mwB'), cab('mwB', 'swB'), cab('swB', 'pcB'), cab('ru', 'fw'), cab('cs', 'srv'), cab('srv', 'swA')],
+    );
+    const fw = failureImpact(p, { nodeId: 'fw' }, st).down.map((h) => h.id);
+    for (const id of ['swA', 'swB', 'pcB', 'srv']) assert.ok(fw.includes(id), `${id} in ${fw}`);
+    assert.ok(!fw.includes('ru') && !fw.includes('cs'), 'clouds and remote users are not listed as going down');
+    assert.ok(failureImpact(p, { nodeId: 'swA' }, st).down.some((h) => h.id === 'pcB'));
+    assert.ok(failureImpact(p, { nodeId: 'm' }, st).down.length > 0);
+  });
+
+  it('with no Internet drawn, a load balancer inside is not a way out; a branch on its own has its own', () => {
+    const p = project(
+      [dev('fw', 'firewall'), dev('sw', 'switch-24-poe'), dev('lb', 'load-balancer'), dev('s1', 'server-1u'), dev('fwB', 'firewall'), dev('swB', 'switch-24-poe'), dev('pcB', 'workstation')],
+      [cab('fw', 'sw'), cab('sw', 'lb'), cab('lb', 's1'), cab('fwB', 'swB'), cab('swB', 'pcB')],
+    );
+    assert.ok(failureImpact(p, { nodeId: 'fw' }, st).down.some((h) => h.id === 's1'));
+    assert.deepEqual(failureImpact(p, { nodeId: 'swB' }, st).down.map((h) => h.id), ['pcB']);
+  });
+
+  it('an offline second modem is no backup; a port label saying "mgmt" does not hide an uplink', () => {
+    const p = project(
+      [dev('inet', 'internet'), dev('m1', 'modem'), dev('m2', 'modem', { status: 'offline' }), dev('fw', 'firewall'), dev('sw', 'switch-24-poe'), dev('pc', 'workstation')],
+      [cab('inet', 'm1'), cab('inet', 'm2'), cab('m1', 'fw'), cab('m2', 'fw'), cab('fw', 'sw'), cab('sw', 'pc')],
+    );
+    (p.pages[0].nodes[4].data as Record<string, unknown>).ports = { P1: { label: 'Trunk incl. mgmt VLAN' } };
+    p.pages[0].edges[4].targetHandle = 'P1';
+    assert.ok(failureImpact(p, { nodeId: 'm1' }, st).down.some((h) => h.id === 'pc'));
+    assert.ok(singlePoints(p, st).some((x) => 'nodeId' in x.ref && x.ref.nodeId === 'fw'));
+  });
+
+  it('power: PDUs with the same id in two racks are two PDUs; PDUs plugged into each other feed nothing', () => {
+    const p = net();
+    const rack = (id: string, node: string): Rack => ({
+      id, name: id, units: 42, items: [{ id: 'p1', kind: 'pdu', u: 3, height: 1, depth: 'rear', label: 'PDU A' }, { id: 'd', kind: 'device', nodeId: node, u: 10, height: 1, depth: 'full' }],
+      power: [{ id: 'c', from: 'd', inlet: 'PSU', to: 'p1', outlet: 1 }],
+    } as Rack);
+    p.racks = [rack('r1', 'sw1'), rack('r2', 'sw2')];
+    const i = failureImpact(p, { rackId: 'r1', itemId: 'p1' }, st);
+    assert.ok(i.down.some((h) => h.id === 'sw1') && !i.down.some((h) => h.id === 'sw2'), i.down.map((h) => h.id).join());
+    assert.equal(i.name, 'PDU A (U3) in r1');
+    const q = net();
+    q.racks = [{ id: 'r', name: 'R', units: 42, items: [
+      { id: 'l1', kind: 'pdu', u: 3, height: 1, depth: 'rear', label: 'L1' }, { id: 'l2', kind: 'pdu', u: 4, height: 1, depth: 'rear', label: 'L2' },
+      { id: 'd', kind: 'device', nodeId: 'sw1', u: 10, height: 1, depth: 'full' }],
+    power: [{ id: 'a', from: 'l1', inlet: 'IN', to: 'l2', outlet: 1 }, { id: 'b', from: 'l2', inlet: 'IN', to: 'l1', outlet: 1 }, { id: 'c', from: 'd', inlet: 'PSU', to: 'l1', outlet: 2 }] } as Rack];
+    assert.ok(!failureImpact(q, { rackId: 'r', itemId: 'l2' }, st).down.some((h) => h.id === 'sw1'));
+  });
+
+  it('a device the scenario hides is still named', () => {
+    assert.equal(failureImpact(net(), { nodeId: 'old' }, st).name, 'old');
+  });
+});
+

@@ -193,3 +193,138 @@ describe('switch output import', () => {
     assert.equal(plan.cables.find((c) => c.target === 'pc')?.data.vlan, '10');
   });
 });
+
+describe('switch output: what the testers pasted', () => {
+  it('Junos: several commands in one paste, ports with spaces, no system name', () => {
+    const o = parseSwitchOutput([
+      'admin@EX4300> show lldp neighbors',
+      'Local Interface    Parent Interface    Chassis Id          Port info          System Name',
+      'ge-0/0/1           -                   00:11:22:33:44:01   ge-0/0/0           ex-dist-1',
+      'ge-0/0/2           -                   00:04:f2:aa:bb:cc   Port 1             Polycom-VVX',
+      'ge-0/0/5           -                   00:11:22:33:44:05   eth0               -',
+      '',
+      'admin@EX4300> show ethernet-switching table',
+      'MAC flags (S - static MAC, D - dynamic MAC, L - locally learned)',
+      'Ethernet switching table : 3 entries, 3 learned',
+      'Routing instance : default-switch',
+      '   Vlan                MAC                 MAC      Age    Logical',
+      '   name                address             flags           interface',
+      '   default             00:aa:bb:cc:dd:ee   D        -      ge-0/0/3.0',
+    ].join('\n'));
+    assert.equal(o.hostname, 'EX4300');
+    assert.deepEqual(o.neighbors.map((n) => [n.localPort, n.remote, n.remotePort]), [
+      ['ge-0/0/1', 'ex-dist-1', 'ge-0/0/0'], ['ge-0/0/2', 'Polycom-VVX', 'Port 1'], ['ge-0/0/5', '00:11:22:33:44:05', 'eth0'],
+    ]);
+  });
+
+  it('Aruba / HPE summary and AOS-CX, IPv4 after IPv6, Comware MACs', () => {
+    const aos = parseSwitchOutput([
+      'HP-2930# show lldp info remote-device',
+      '  LocalPort | ChassisId                 PortId PortDescr SysName',
+      '  --------- + ------------------------- ------ --------- ----------------------',
+      '  1         | 00 11 22 33 44 55         1      1         sw2',
+    ].join('\n'));
+    assert.deepEqual(aos.neighbors.map((n) => [n.localPort, n.remote]), [['1', 'sw2']]);
+    const cx = parseSwitchOutput([
+      'CX6300# show lldp neighbor-info',
+      'LOCAL-PORT  CHASSIS-ID         PORT-ID      PORT-DESC    TTL   SYS-NAME',
+      '------------------------------------------------------------------------',
+      '1/1/1       00:11:22:33:44:66  1/1/49       1/1/49       120   core-cx',
+    ].join('\n'));
+    assert.deepEqual(cx.neighbors.map((n) => [n.localPort, n.remote, n.remotePort]), [['1/1/1', 'core-cx', '1/1/49']]);
+    const ap = parseSwitchOutput([
+      'sw# show lldp info remote-device 24',
+      '  Local Port   : 24',
+      '  ChassisType  : mac-address',
+      '  ChassisId    : 20 4c 03 11 22 33',
+      '  SysName      : ',
+      '  Remote Management Address',
+      '     Type    : ipv6',
+      '     Address : fe80::224c:3ff:fe11:2233',
+      '     Type    : ipv4',
+      '     Address : 10.1.1.50',
+    ].join('\n'));
+    assert.equal(ap.neighbors[0]?.ip, '10.1.1.50');
+    assert.equal(normMac('0011-2233-4455'), '001122334455');
+  });
+
+  it('Cisco: NX-OS flags in the MAC table, NX-OS LLDP and CDP detail, AP capabilities, serials, pager, prompts', () => {
+    const mac = parseSwitchOutput([
+      'N9K# show mac address-table',
+      '   VLAN     MAC Address      Type      age     Secure NTFY Ports',
+      '---------+-----------------+--------+---------+------+----+------------------',
+      '*   10     0050.5689.1234   dynamic  0         F      F    Eth1/5',
+      'G    -     0011.2233.4455   static   -         F      F    sup-eth1(R)',
+    ].join('\n'));
+    assert.deepEqual(mac.macs, [{ mac: '005056891234', port: 'Eth1/5', vlan: '10' }]);
+    const lldp = parseSwitchOutput([
+      'N9K# show lldp neighbors detail',
+      'Chassis id: 0011.2233.4401',
+      'Port id: Ethernet1/49',
+      'Local Port id: Eth1/1',
+      'System Name: N9K-2(FDO21120U5D)',
+      'Enabled Capabilities: B, R',
+      'Management Address: 10.0.0.2',
+      '',
+      'Chassis id: 0004.f2aa.bbcc',
+      'Port id: 0004.f2aa.bbcc',
+      'Local Port id: Eth1/2',
+      'System Name: SEP0004F2AABBCC',
+      'Enabled Capabilities: B,T',
+    ].join('\n'));
+    assert.deepEqual(lldp.neighbors.map((n) => [n.localPort, n.remote, n.kind]), [['Eth1/1', 'N9K-2', 'switch'], ['Eth1/2', 'SEP0004F2AABBCC', 'phone']]);
+    const cdp = parseSwitchOutput([
+      'N9K# show cdp neighbors detail',
+      'Device ID:FL2-NORTH',
+      'Interface: Ethernet1/49, Port ID (outgoing port): GigabitEthernet0',
+      'Platform: cisco AIR-AP2802I-B-K9, Capabilities: Trans-Bridge Source-Route-Bridge IGMP',
+      'IPv4 Address: 10.0.0.9',
+    ].join('\n'));
+    assert.deepEqual(cdp.neighbors.map((n) => [n.localPort, n.remotePort, n.ip, n.kind]), [['Ethernet1/49', 'GigabitEthernet0', '10.0.0.9', 'access point']]);
+    const paged = parseSwitchOutput([
+      'SW1(config)#do show cdp neighbors',
+      'Device ID        Local Intrfce     Holdtme    Capability  Platform  Port ID',
+      ' --More-- \x08\x08\x08\x08\x08\x08\x08\x08\x08   \x08\x08\x08\x08\x08\x08\x08\x08\x08SEP001122334455  Gig 1/0/6  150  H P M  IP Phone  Port 1',
+      'AP-1             Gig 1/0/7         120        T B I       C9120AXI- Gig 0',
+      'Total cdp entries displayed : 2',
+      'Last login: Tue Dec 9 10:12:44 2026 from 10.9.9.9',
+    ].join('\n'));
+    assert.equal(paged.hostname, 'SW1');
+    assert.deepEqual(paged.neighbors.map((n) => [n.remote, n.kind]), [['SEP001122334455', 'phone'], ['AP-1', 'access point']]);
+    assert.equal(canonPort('Two 1/0/3'), canonPort('Tw1/0/3'));
+    assert.notEqual(canonPort('Tw1/0/3'), canonPort('Twe1/0/3'));
+    assert.equal(canonPort('ge-0/0/3.0'), canonPort('ge-0/0/3'));
+    assert.equal(findLocal(project([dev('s', 'switch-24', { name: 'sw1.corp.local' })]), 'SW1')?.id, 's');
+    assert.equal(parseSwitchOutput('console#show mac address-table').hostname, undefined);
+  });
+
+  it('cable schedules: no guessed ports on routers, plain IP / Model columns left alone, names beat models and kinds', () => {
+    const p = project([dev('sw', 'switch-24-poe', { name: 'SW' }), dev('rt', 'wifi-router', { name: 'Home router' }), dev('ph', 'phone', { name: 'Desk phone' })]);
+    const opts = { activePageId: 'pg', createMissing: true, newStencilId: 'workstation', newId: (() => { let i = 0; return () => `n${i++}`; })() };
+    const headers = ['From', 'Port', 'To', 'Jack', 'IP', 'MAC', 'Model'];
+    const m = autoMapCables(headers);
+    assert.equal(m.toIp, -1); assert.equal(m.toModel, -1);
+    const plan = planCableImport(p, { headers, rows: [
+      ['SW', '5', 'Home router', 'LAN 3', '', '', ''], ['SW', '6', 'Desk phone', 'LAN', '', '', ''], ['SW', '7', 'Desk phone', 'Port 1', '', '', ''],
+      ['SW', '8', 'Front desk PC', '', '10.0.0.2', '', 'Catalyst 9300'], ['SW', 'Gi2/0/14', 'Bridge St office PC', '', '', '', ''],
+    ] }, m, st, opts);
+    assert.ok(plan.skipped.some((x) => /Home router has no port/.test(x.reason)), JSON.stringify(plan.skipped));
+    assert.ok(plan.skipped.some((x) => x.row === 4), 'the phone has one network port: the second cable is not put on its PC port');
+    assert.equal(plan.devices.find((d) => d.name === 'Front desk PC')?.stencilId, 'workstation');
+    assert.ok(plan.skipped.some((x) => /stack member 2/.test(x.reason)), JSON.stringify(plan.skipped));
+    const t = { headers: ['From device', 'From port', 'To device', 'To port', 'To kind'], rows: [['SW', '9', 'Lobby camera', 'eth0', 'workstation']] };
+    assert.equal(planCableImport(p, t, autoMapCables(t.headers), st, opts).devices[0]?.stencilId, 'camera');
+  });
+
+  it('a switch that is not drawn yet is added as a switch with enough ports', () => {
+    const lines = ['BIG2#show cdp neighbors', 'Device ID        Local Intrfce     Holdtme    Capability  Platform  Port ID'];
+    for (let i = 1; i <= 30; i++) lines.push(`PC-${i}           Gig 1/0/${i}        150        H           Dell      eth0`);
+    const p = project([]);
+    const { table } = switchRows(p, parseSwitchOutput(lines.join('\n')), 'BIG2');
+    const opts = { activePageId: 'pg', createMissing: true, newStencilId: 'workstation', newId: (() => { let i = 0; return () => `n${i++}`; })() };
+    const plan = planCableImport(p, table, autoMapCables(table.headers), st, opts);
+    assert.equal(plan.cables.length, 30, JSON.stringify(plan.skipped.slice(0, 2)));
+    assert.equal(plan.devices.find((d) => d.name === 'BIG2')?.stencilId, 'switch-48');
+  });
+});
+

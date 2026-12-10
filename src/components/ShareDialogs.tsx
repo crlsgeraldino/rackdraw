@@ -34,7 +34,11 @@ export function ContractorCopyDialog({ onClose, onDone }: { onClose: () => void;
   const project = useCurrentProject();
   const [o, setO] = useState<RedactOptions>(ALL_REDACT);
   const make = () => {
-    const copy = redactProject(project, o);
+    // A second copy gets a number, so the client list doesn't show two of the same name.
+    const taken = new Set(Object.values(useDiagram.getState().projects).map((x) => x.name));
+    let copyName = `${project.name} (contractor copy)`;
+    for (let n = 2; taken.has(copyName); n++) copyName = `${project.name} (contractor copy ${n})`;
+    const copy = redactProject(project, o, copyName);
     useDiagram.getState().importProject(copy);
     onClose();
     onDone?.();
@@ -57,7 +61,7 @@ export function ContractorCopyDialog({ onClose, onDone }: { onClose: () => void;
           <span><span className="font-medium text-gray-900">{f.label}</span><span className="block text-xs text-gray-500">{f.sub}</span></span>
         </label>
       ))}
-      <p className="mt-3 rounded bg-gray-50 p-2 text-xs text-gray-600">The copy is a new client named “{project.name} (contractor copy)”. Check it before sending: text inside pictures and imported PDFs can&apos;t be cleaned.</p>
+      <p className="mt-3 rounded bg-gray-50 p-2 text-xs text-gray-600">The copy is a new client named “{project.name} (contractor copy)”. Check it before sending: names, circuit IDs and passwords typed into note and table shapes, and text inside pictures and imported PDFs, can&apos;t be found and cleaned.</p>
     </Shell>
   );
 }
@@ -78,7 +82,7 @@ export function ITGlueDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       footer={<>
         <button className="rounded px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100" onClick={onClose}>Cancel</button>
-        <button className="rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50" disabled={!x.configurations.length && !x.contacts.length} onClick={save}>Save .zip</button>
+        <button className="rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50" disabled={!o.organization.trim()} onClick={save}>Save .zip</button>
       </>}
     >
       <label className="mb-3 block">
@@ -90,8 +94,8 @@ export function ITGlueDialog({ onClose }: { onClose: () => void }) {
       <ul className="mb-3 space-y-0.5 rounded bg-gray-50 p-2 text-xs text-gray-700">
         <li><b>{x.configurations.length}</b> configuration{x.configurations.length === 1 ? '' : 's'}: name, type, status, IP, gateway (from the IP plan), MAC, serial, asset tag, make and model, rack position, dates, notes and your own fields</li>
         <li><b>{x.contacts.length}</b> contact{x.contacts.length === 1 ? '' : 's'}</li>
-        <li><b>1</b> location: {project.site || 'Main office'}{project.address ? `, ${project.address}` : ''}, with the site access notes</li>
-        {(s.passive + s.endpoints + s.retired) > 0 && <li className="text-gray-500">Left out: {[s.passive && `${s.passive} patch panels / jacks`, s.endpoints && `${s.endpoints} end devices`, s.retired && `${s.retired} retired`].filter(Boolean).join(', ')}</li>}
+        <li><b>1</b> location: {x.locations[0][1]}{x.locations[0][3] ? `, ${x.locations[0][3]}` : ''}, with the site access notes</li>
+        {(s.passive + s.endpoints + s.retired + s.unnamed) > 0 && <li className="text-gray-500">Left out: {[s.passive && `${s.passive} patch panels, jacks and accessories`, s.endpoints && `${s.endpoints} end devices`, s.retired && `${s.retired} retired`, s.unnamed && `${s.unnamed} without a name`].filter(Boolean).join(', ')}</li>}
       </ul>
       <p className="text-xs text-gray-500">In IT Glue: Account → Import, locations first, then contacts, then configurations. Imports there can&apos;t be undone, so try a test organization first if unsure. Passwords are never exported.</p>
     </Shell>

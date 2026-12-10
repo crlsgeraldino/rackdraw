@@ -17,12 +17,15 @@ type Stencils = (id: string) => StencilDef | undefined;
 
 export type CutoverSection = 'prep' | 'install' | 'move' | 'connect' | 'disconnect' | 'remove' | 'verify';
 
+/** The order of the work: a removed cable comes out before anything is plugged into its port. */
+export const CUTOVER_ORDER: CutoverSection[] = ['prep', 'install', 'disconnect', 'move', 'connect', 'remove', 'verify'];
+
 export const SECTION_TITLES: Record<CutoverSection, string> = {
   prep: 'Before you start',
   install: 'Mount and power the new equipment',
+  disconnect: 'Disconnect cables being removed',
   move: 'Move cables',
   connect: 'Run and connect new cables',
-  disconnect: 'Disconnect cables being removed',
   remove: 'Remove retired equipment',
   verify: 'Check',
 };
@@ -53,7 +56,13 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
   const mount = new Map<string, { rack: string; label: string; u: number; itemId: string; rackId: string }>();
   for (const r of p.racks ?? []) for (const it of r.items) if (it.nodeId) mount.set(it.nodeId, { rack: r.name, label: rackLabel(it), u: it.u, itemId: it.id, rackId: r.id });
   const dev = (id: string) => { const n = byId.get(id); return n?.type === 'device' ? n : undefined; };
-  const name = (id: string) => dev(id)?.data.name || 'Item';
+  const name = (id: string) => {
+    const n = byId.get(id);
+    if (n?.type === 'device') return n.data.name?.trim() || stencil(n.data.stencilId)?.name || 'Device';
+    const t = (n?.data as { text?: string; label?: string } | undefined);
+    return (t?.text || t?.label || '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Shape';
+  };
+  const cmp = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
   const where = (id: string) => {
     const m = mount.get(id);
     if (m) return `${m.rack} ${m.label}`;
@@ -67,9 +76,11 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
   };
   const cableDetail = (e: CableEdge) => [e.data?.cable, e.data?.length, e.data?.label && `label ${e.data.label}`, e.data?.vlan && `VLAN ${e.data.vlan}`].filter(Boolean).join(' · ');
   const sortKey = (id: string) => { const m = mount.get(id); return m ? `0 ${m.rack} ${String(999 - m.u).padStart(3, '0')}` : `1 ${where(id)} ${name(id)}`; };
+  /** Rack top-down, then port by port (1, 2, 10, not 1, 10, 2). */
+  const byEnds = (a: CableEdge, b: CableEdge) => cmp(sortKey(a.source), sortKey(b.source)) || cmp(ends(a).map((x) => x.text).join(' '), ends(b).map((x) => x.text).join(' '));
 
-  const added = [...byId.values()].filter((n): n is DeviceNode => n.type === 'device' && deviceChange(n) === 'new').sort((a, b) => sortKey(a.id).localeCompare(sortKey(b.id)));
-  const retired = [...byId.values()].filter((n): n is DeviceNode => n.type === 'device' && deviceChange(n) === 'remove').sort((a, b) => sortKey(a.id).localeCompare(sortKey(b.id)));
+  const added = [...byId.values()].filter((n): n is DeviceNode => n.type === 'device' && deviceChange(n) === 'new').sort((a, b) => cmp(sortKey(a.id), sortKey(b.id)));
+  const retired = [...byId.values()].filter((n): n is DeviceNode => n.type === 'device' && deviceChange(n) === 'remove').sort((a, b) => cmp(sortKey(a.id), sortKey(b.id)));
   const edges = p.pages.flatMap((pg) => pg.edges);
   const newCables = edges.filter((e) => cableChange(e, byId) === 'new');
   const goneCables = edges.filter((e) => cableChange(e, byId) === 'remove');
@@ -92,7 +103,7 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
     usedNew.add(c.n.id); usedGone.add(c.g.id);
     moves.push({ at: c.at, from: c.from, to: c.to, gone: c.g, made: c.n });
   }
-  moves.sort((a, b) => sortKey(a.at.id).localeCompare(sortKey(b.at.id)) || a.at.text.localeCompare(b.at.text, undefined, { numeric: true }));
+  moves.sort((a, b) => cmp(sortKey(a.at.id), sortKey(b.at.id)) || cmp(a.at.text, b.at.text));
 
   const steps: CutoverStep[] = [];
   const add = (section: CutoverSection, text: string, whereText: string, detail = '', undo = '') => steps.push({ section, text, where: whereText, detail, undo });
@@ -100,8 +111,12 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
   // Before you start.
   const touched = new Set<string>();
   for (const e of [...newCables, ...goneCables]) { touched.add(e.source); touched.add(e.target); }
-  const network = [...touched].map(dev).filter((d): d is DeviceNode => !!d && !deviceChange(d) && ['edge', 'switch', 'core', 'wan'].includes(kindOf(d, stencil(d.data.stencilId))));
-  if (network.length) add('prep', `Back up the configuration of ${network.map((d) => d.data.name).join(', ')}`, '', 'Before any cable is moved, so the job can be undone.');
+  // Network equipment the job touches, the one coming out too (its VLANs and settings go to the new one; it's the
+  // way back). Not the ISP's modem: not ours to back up.
+  for (const d of retired) touched.add(d.id);
+  const network = [...touched].map(dev).filter((d): d is DeviceNode => !!d && deviceChange(d) !== 'new' && ['edge', 'switch', 'core'].includes(kindOf(d, stencil(d.data.stencilId))))
+    .sort((a, b) => cmp(name(a.id), name(b.id)));
+  if (network.length) add('prep', `Back up the configuration of ${network.map((d) => name(d.id)).join(', ')}`, '', 'Before any cable is moved, so the job can be undone.');
   const contact = firstContact(p);
   if (contact) add('prep', `Confirm the work window with ${contact}`, p.site ?? '', 'Users on the moved ports lose their connection for a moment.');
   const access = accessLines(p.access);
@@ -122,9 +137,29 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
         return [x.id, sourceOf(x, xd, xd ? stencil(xd.data.stencilId) : undefined)?.label ?? xd?.data.name ?? x.label ?? 'PDU'];
       }));
       const inlets = new Map(inletsOf(it, d, st).map((i) => [i.id, i.label]));
-      power = (rack.power ?? []).filter((c) => c.from === it.id).map((c) => `${inlets.get(c.inlet) ?? c.inlet} → ${names.get(c.to)} outlet ${c.outlet}`).join('; ');
+      power = (rack.power ?? []).filter((c) => c.from === it.id).map((c) => `${inlets.get(c.inlet) ?? c.inlet} → ${names.get(c.to) ?? 'PDU'} outlet ${c.outlet}`).join('; ');
     }
-    add('install', `${m ? 'Mount' : 'Install'} ${d.data.name}${d.data.model ? ` (${d.data.model})` : ''}`, where(d.id), [power && `Power: ${power}`, d.data.ip && `IP ${d.data.ip}`].filter(Boolean).join(' · '), `Remove ${d.data.name}`);
+    add('install', `${m ? 'Mount' : 'Install'} ${name(d.id)}${d.data.model ? ` (${d.data.model})` : ''}`, where(d.id), [power && `Power: ${power}`, d.data.ip && `IP ${d.data.ip}`].filter(Boolean).join(' · '), `Remove ${name(d.id)}`);
+  }
+  // Equipment that stays but is plugged into a new UPS or PDU: re-plug it (one at a time if it has two supplies).
+  for (const r of p.racks ?? []) {
+    const item = new Map(r.items.map((x) => [x.id, x]));
+    for (const c of r.power ?? []) {
+      const fromIt = item.get(c.from), toIt = item.get(c.to);
+      const fromDev = fromIt?.nodeId ? dev(fromIt.nodeId) : undefined, toDev = toIt?.nodeId ? dev(toIt.nodeId) : undefined;
+      const supplyNew = toDev ? deviceChange(toDev) === 'new' : false;
+      if (!fromIt || !toIt || !supplyNew || (fromDev && deviceChange(fromDev))) continue;
+      const who = fromDev ? name(fromDev.id) : fromIt.label || 'Equipment';
+      const inlet = fromDev ? inletsOf(fromIt, fromDev, stencil(fromDev.data.stencilId)).find((i) => i.id === c.inlet)?.label ?? c.inlet : c.inlet;
+      const to = sourceOf(toIt, toDev, toDev ? stencil(toDev.data.stencilId) : undefined)?.label ?? (toDev ? name(toDev.id) : 'PDU');
+      add('install', `Re-plug ${who} ${inlet} into ${to} outlet ${c.outlet}`, `${r.name} ${rackLabel(fromIt)}`, 'One supply at a time on equipment with two, so it stays on', `Plug ${who} ${inlet} back into its old supply`);
+    }
+  }
+
+  // Removed cables come out first, so the ports are free for the moves and the new cables.
+  for (const e of goneCables.filter((x) => !usedGone.has(x.id)).sort(byEnds)) {
+    const [a, b] = ends(e);
+    add('disconnect', `Disconnect and remove the cable ${a.text} – ${b.text}`, where(e.source), cableDetail(e), `Plug ${a.text} back into ${b.text}`);
   }
 
   // Moves.
@@ -133,25 +168,21 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
   // New cables: those to new equipment first (it's just been mounted), in rack order.
   const fresh = newCables.filter((e) => !usedNew.has(e.id)).sort((a, b) => {
     const na = Number(!(deviceChange(byId.get(a.source)) || deviceChange(byId.get(a.target)))), nb = Number(!(deviceChange(byId.get(b.source)) || deviceChange(byId.get(b.target))));
-    return na - nb || sortKey(a.source).localeCompare(sortKey(b.source));
+    return na - nb || byEnds(a, b);
   });
   for (const e of fresh) {
     const [a, b] = ends(e);
     add('connect', `Connect ${a.text} to ${b.text}`, where(e.source), cableDetail(e), `Unplug ${a.text} – ${b.text}`);
   }
-  for (const e of goneCables.filter((x) => !usedGone.has(x.id)).sort((a, b) => sortKey(a.source).localeCompare(sortKey(b.source)))) {
-    const [a, b] = ends(e);
-    add('disconnect', `Disconnect and remove the cable ${a.text} – ${b.text}`, where(e.source), cableDetail(e), `Plug ${a.text} back into ${b.text}`);
-  }
-  for (const d of retired) add('remove', `Remove ${d.data.name}${d.data.model ? ` (${d.data.model})` : ''}`, where(d.id), d.data.serial ? `Serial ${d.data.serial}: note it for disposal` : '', `Put ${d.data.name} back`);
+  for (const d of retired) add('remove', `Remove ${name(d.id)}${d.data.model ? ` (${d.data.model})` : ''}`, where(d.id), [`Unplug its power`, d.data.serial && `serial ${d.data.serial}: note it for disposal`].filter(Boolean).join(' · '), `Put ${name(d.id)} back`);
 
   // Checks: every device at the end of a moved or new cable, and the new equipment.
   const check = new Map<string, DeviceNode>();
   for (const d of added) check.set(d.id, d);
   for (const e of [...newCables]) for (const id of [e.source, e.target]) { const d = dev(id); if (d && !deviceChange(d) && !isPassThrough(d, stencil(d.data.stencilId))) check.set(id, d); }
   for (const mv of moves) if (mv.to.device && !mv.to.passive) check.set(mv.to.id, mv.to.device);
-  for (const d of [...check.values()].sort((a, b) => a.data.name.localeCompare(b.data.name))) {
-    add('verify', `${d.data.name} is online`, where(d.id), d.data.ip ? `ping ${d.data.ip}` : 'link light on, reachable');
+  for (const d of [...check.values()].sort((a, b) => cmp(sortKey(a.id), sortKey(b.id)) || cmp(name(a.id), name(b.id)))) {
+    add('verify', `${name(d.id)} is online`, where(d.id), d.data.ip ? `ping ${d.data.ip}` : 'link light on, reachable');
   }
   if (steps.some((s) => s.section !== 'prep')) add('verify', 'Update the documentation: mark the planned equipment Active, delete the retired equipment and removed cables', '', 'Review → Scenario shows what is still marked');
 

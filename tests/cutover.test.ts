@@ -60,7 +60,7 @@ describe('cutover plan', () => {
     assert.equal(install.where, 'Rack 1 U20');
     assert.match(install.detail, /Power: .*PDU A.* outlet 3/);
     assert.equal(plan.steps.find((s) => s.section === 'connect')!.detail, 'Cat6 · 40 ft · label C-08');
-    assert.match(plan.steps.find((s) => s.section === 'remove')!.detail, /Serial X1/);
+    assert.match(plan.steps.find((s) => s.section === 'remove')!.detail, /serial X1/);
     const prep = plan.steps.filter((s) => s.section === 'prep').map((s) => s.text);
     assert.ok(prep.some((t) => t.includes('Back up the configuration of') && t.includes('FW01')), prep.join('\n'));
     assert.ok(prep.some((t) => t.includes('Dana')));
@@ -69,7 +69,8 @@ describe('cutover plan', () => {
     assert.ok(checks.includes('Front desk is online') && checks.includes('New switch is online'));
     // Order of sections as a tech works.
     const order = [...new Set(plan.steps.map((s) => s.section))];
-    assert.deepEqual(order, ['prep', 'install', 'move', 'connect', 'disconnect', 'remove', 'verify']);
+    assert.deepEqual(order, ['prep', 'install', 'disconnect', 'move', 'connect', 'remove', 'verify']);
+    assert.ok(prep.some((t) => t.includes('Back up the configuration of') && t.includes('Old switch')), 'the switch coming out is backed up too');
     const back = rollbackSteps(plan);
     assert.match(back[0].undo, /Put Old switch back/);
     assert.match(back[back.length - 1].undo, /Remove New switch/);
@@ -81,5 +82,22 @@ describe('cutover plan', () => {
     q.pages[0].edges = q.pages[0].edges.map((e) => ({ ...e, data: { ...e.data!, change: undefined } }));
     const plan = cutoverPlan(q, st);
     assert.ok(plan.steps.every((s) => s.section === 'prep'));
+  });
+
+  it('a cable replaced in place comes out before the new one goes in; ports in number order; re-plugs into a new UPS', () => {
+    const q = p();
+    q.pages[0].edges.push(cab('pp', 'PP10', 'fw', 'HA', { change: 'remove' }), cab('pp', 'PP10', 'fw', 'HA', { change: 'new', cable: 'Cat6A' }));
+    for (const port of ['PP12', 'PP2', 'PP11']) q.pages[0].edges.push(cab('pc', 'NIC', 'pp', port, { change: 'new' }));
+    q.pages[0].nodes.push(dev('ups', 'ups-1u', { name: 'New UPS', status: 'planned' }), dev('srv', 'server-1u', { name: 'File server' }));
+    q.racks![0].items.push({ id: 'i-ups', kind: 'device', nodeId: 'ups', u: 1, height: 1, depth: 'full' }, { id: 'i-srv', kind: 'device', nodeId: 'srv', u: 10, height: 1, depth: 'full' });
+    q.racks![0].power!.push({ id: 'c2', from: 'i-srv', inlet: 'PSU', to: 'i-ups', outlet: 2 });
+    const plan = cutoverPlan(q, st);
+    const texts = plan.steps.map((s) => s.text);
+    const out = texts.findIndex((t) => t.startsWith('Disconnect') && t.includes('port 10'));
+    const inn = texts.findIndex((t) => t.startsWith('Connect') && t.includes('port 10'));
+    assert.ok(out >= 0 && inn > out, texts.join('\n'));
+    const ports = plan.steps.filter((s) => s.section === 'connect' && s.text.startsWith('Connect Front desk')).map((s) => s.text.match(/port (\d+)/)![1]);
+    assert.deepEqual(ports, ['2', '8', '11', '12']);
+    assert.ok(texts.some((t) => t.startsWith('Re-plug File server') && t.includes('outlet 2')), texts.join('\n'));
   });
 });

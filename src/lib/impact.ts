@@ -37,23 +37,41 @@ export interface Impact {
   outName: string;
 }
 
-const NOT_DATA = new Set(['console', 'mgmt']);
+/** A management link: by hand, or to a port made for it. A port label that merely mentions "mgmt" isn't enough. */
+const MGMT_PORT = /mgmt|oob|ipmi|idrac|\bilo\b|bmc/i;
+/** Not links that carry the network. */
+const NOT_NETWORK_CABLE = new Set(['Console', 'USB', 'Bluetooth']);
+
+/** The Internet: the way out of every site. */
+const OUT = new Set(['internet', 'carrier-cloud']);
+/** The carrier's hand-off on the client's side: the way out when the Internet itself isn't drawn. */
+const HANDOFF = new Set(['modem', 'metro-ntu', 'csu-dsu', 'satellite']);
+/** The edge that can be the way out when nothing of the carrier is drawn (not a load balancer or a VPN box inside). */
+const EDGE_OUT = new Set(['firewall', 'router', 'sdwan', 'lte-router', 'wifi-router']);
+/** Not equipment that fails on its own or goes down: the Internet, carrier clouds, cloud services, remote users. */
+const CLOUDS = new Set(['internet', 'carrier-cloud', 'mpls-cloud', 'cloud-service', 'remote-user']);
 
 interface Model {
   devices: Map<string, DeviceNode>;
   pageOf: Map<string, string>;
   adj: Map<string, Set<string>>;
   roots: string[];
+  /** Per device: the names of the way out of its part of the network (a site on its own has its own). */
+  outOf: Map<string, string[]>;
   outName: string;
-  /** Power: rack item id → its device (if any); a device's inlets plugged in → the item ids feeding them. */
+  /** Power, by "rackId:itemId": its device (if any); a device's supplies plugged in → the items feeding each. */
   itemNode: Map<string, string | undefined>;
   nodeItem: Map<string, string>;
   feeds: Map<string, string[][]>;
   itemNames: Map<string, string>;
   passive: Set<string>;
+  clouds: Set<string>;
+  /** Every device's name, also those the scenario hides. */
+  names: Map<string, string>;
 }
 
 const models = new WeakMap<Project, Map<string, Model>>();
+const ik = (rackId: string, itemId: string) => `${rackId}:${itemId}`;
 
 function model(p: Project, stencil: Stencils, scenario?: Scenario): Model {
   let per = models.get(p);
@@ -67,11 +85,18 @@ function model(p: Project, stencil: Stencils, scenario?: Scenario): Model {
   const devices = new Map<string, DeviceNode>();
   const pageOf = new Map<string, string>();
   const passive = new Set<string>();
+  const clouds = new Set<string>();
+  const names = new Map<string, string>();
   for (const pg of p.pages) for (const n of pg.nodes) {
-    if (n.type !== 'device' || hiddenIn(view, deviceChange(n))) continue;
+    if (n.type !== 'device') continue;
+    const st = stencil(n.data.stencilId);
+    names.set(n.id, n.data.name?.trim() || st?.name || 'Device');
+    // Already off: it carries nothing and backs nothing up.
+    if (hiddenIn(view, deviceChange(n)) || n.data.status === 'offline') continue;
     devices.set(n.id, n);
     pageOf.set(n.id, pg.id);
-    if (isPassThrough(n, stencil(n.data.stencilId))) passive.add(n.id);
+    if (isPassThrough(n, st)) passive.add(n.id);
+    if (CLOUDS.has(n.data.stencilId)) clouds.add(n.id);
   }
   const adj = new Map<string, Set<string>>();
   const link = (a: string, b: string) => {
@@ -81,51 +106,87 @@ function model(p: Project, stencil: Stencils, scenario?: Scenario): Model {
   for (const pg of p.pages) for (const e of pg.edges) {
     if (!devices.has(e.source) || !devices.has(e.target) || e.source === e.target) continue;
     if (hiddenIn(view, cableChange(e, byId))) continue;
+    if (NOT_NETWORK_CABLE.has(e.data?.cable ?? '')) continue;
     const role = edgeRole(pg.nodes, e, stencil);
-    if (role && NOT_DATA.has(role)) continue;
-    if (e.data?.cable === 'Console') continue;
+    if (role === 'console') continue;
+    if (role === 'mgmt' && (e.data?.role === 'mgmt' || MGMT_PORT.test(`${e.sourceHandle ?? ''} ${e.targetHandle ?? ''}`))) continue;
     link(e.source, e.target);
     link(e.target, e.source);
   }
-  // The way out: the carrier side, else the edge (firewalls, routers), else the core, else the best-connected device.
+  // The way out, part by part (a branch drawn on its own page with no link to HQ has its own): the Internet, else the
+  // carrier's hand-off, else the firewall or router, else the core, else the best-connected device.
   const kinds = new Map([...devices].map(([id, d]) => [id, kindOf(d, stencil(d.data.stencilId))]));
-  const connected = [...devices.keys()].filter((id) => adj.has(id));
-  const pick = (k: string[]) => connected.filter((id) => k.includes(kinds.get(id)!));
-  let roots = pick(['wan']);
-  let outName = 'the Internet / carrier';
-  if (!roots.length) { roots = pick(['edge']); outName = roots.map((id) => devices.get(id)!.data.name).join(' / '); }
-  if (!roots.length) { roots = pick(['core']); outName = roots.map((id) => devices.get(id)!.data.name).join(' / '); }
-  if (!roots.length && connected.length) {
-    const best = connected.reduce((a, b) => ((adj.get(b)?.size ?? 0) > (adj.get(a)?.size ?? 0) ? b : a));
-    roots = [best];
-    outName = devices.get(best)!.data.name;
+  const idOf = (id: string) => devices.get(id)!.data.stencilId;
+  const isEdgeOut = (id: string) => EDGE_OUT.has(idOf(id)) || (!!stencil(idOf(id))?.custom && kinds.get(id) === 'edge');
+  const roots: string[] = [];
+  const outOf = new Map<string, string[]>();
+  const done = new Set<string>();
+  for (const start of devices.keys()) {
+    if (done.has(start) || !adj.has(start)) continue;
+    const part: string[] = [];
+    const queue = [start];
+    done.add(start);
+    while (queue.length) {
+      const at = queue.shift()!;
+      part.push(at);
+      for (const n of adj.get(at) ?? []) if (!done.has(n)) { done.add(n); queue.push(n); }
+    }
+    const tiers = [
+      part.filter((id) => OUT.has(idOf(id))),
+      part.filter((id) => HANDOFF.has(idOf(id))),
+      part.filter(isEdgeOut),
+      part.filter((id) => kinds.get(id) === 'core'),
+    ];
+    let out = tiers.find((t) => t.length) ?? [];
+    if (!out.length) {
+      const can = part.filter((id) => !passive.has(id) && !clouds.has(id));
+      if (can.length) out = [can.reduce((a, b) => ((adj.get(b)?.size ?? 0) > (adj.get(a)?.size ?? 0) ? b : a))];
+    }
+    roots.push(...out);
+    const label = out.some((id) => OUT.has(idOf(id))) ? ['the Internet'] : out.map((id) => names.get(id)!);
+    for (const id of part) outOf.set(id, label);
   }
-  // Power, rack by rack.
+  const outName = [...new Set([...outOf.values()].flat())].join(' / ');
+  // Power, rack by rack. An item is keyed by its rack too (item ids are only unique within a rack).
   const itemNode = new Map<string, string | undefined>();
   const nodeItem = new Map<string, string>();
-  const feeds = new Map<string, string[][]>();
+  let feeds = new Map<string, string[][]>();
   const itemNames = new Map<string, string>();
   for (const r of p.racks ?? []) {
     const cords = validCords(r, devices, stencil);
+    const used = new Map<string, number>();
     for (const it of r.items) {
       const d = it.nodeId ? devices.get(it.nodeId) : undefined;
       if (it.nodeId && !d) continue;
-      itemNode.set(it.id, it.nodeId);
-      if (it.nodeId) nodeItem.set(it.nodeId, it.id);
+      const k = ik(r.id, it.id);
+      itemNode.set(k, it.nodeId);
+      if (it.nodeId) nodeItem.set(it.nodeId, k);
       const src = sourceOf(it, d, d ? stencil(d.data.stencilId) : undefined);
-      itemNames.set(it.id, d?.data.name ?? `${src?.label ?? it.label ?? 'PDU'} in ${r.name}`);
+      let nm = d ? names.get(d.id)! : `${src?.label ?? it.label ?? 'PDU'} in ${r.name}`;
+      const n = (used.get(nm) ?? 0) + 1;
+      used.set(nm, n);
+      if (n > 1) nm = d ? nm : `${src?.label ?? it.label ?? 'PDU'} (${n}) in ${r.name}`;
+      itemNames.set(k, nm);
       const inlets = inletsOf(it, d, d ? stencil(d.data.stencilId) : undefined);
       // Each plugged-in supply and what feeds it. A supply that isn't plugged in doesn't power anything.
-      const plugged = inlets.map((inl) => cords.filter((c) => c.from === it.id && c.inlet === inl.id).map((c) => c.to)).filter((x) => x.length);
-      if (plugged.length) feeds.set(it.id, plugged);
+      const plugged = inlets.map((inl) => cords.filter((c) => c.from === it.id && c.inlet === inl.id).map((c) => ik(r.id, c.to))).filter((x) => x.length);
+      if (plugged.length) feeds.set(k, plugged);
     }
   }
-  const m: Model = { devices, pageOf, adj, roots, outName, itemNode, nodeItem, feeds, itemNames, passive };
+  // What has power at all: anything not plugged into another item is on the wall (or the drawing doesn't say). PDUs
+  // plugged only into each other have none, so nothing behind them is "fed by" them.
+  const live = new Set([...itemNode.keys()].filter((k) => !feeds.has(k)));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const [k, sup] of feeds) if (!live.has(k) && sup.some((srcs) => srcs.some((x) => live.has(x)))) { live.add(k); changed = true; }
+  }
+  feeds = new Map([...feeds].filter(([k]) => live.has(k)).map(([k, sup]) => [k, sup.map((srcs) => srcs.filter((x) => live.has(x))).filter((x) => x.length)] as [string, string[][]]).filter(([, sup]) => sup.length));
+  const m: Model = { devices, pageOf, adj, roots, outOf, outName, itemNode, nodeItem, feeds, itemNames, passive, clouds, names };
   per.set(key, m);
   return m;
 }
 
-const nameOf = (m: Model, ref: FailRef) => ('nodeId' in ref ? m.devices.get(ref.nodeId)?.data.name ?? 'Device' : m.itemNames.get(ref.itemId) ?? 'PDU');
+const nameOf = (m: Model, ref: FailRef) => ('nodeId' in ref ? m.names.get(ref.nodeId) ?? 'Device' : m.itemNames.get(ik(ref.rackId, ref.itemId)) ?? 'PDU');
 
 /** Rack items without power when `deadItems` fail (a PDU fed by a UPS that failed goes too), to a fixed point. */
 function powerLoss(m: Model, dead: Set<string>): { off: Set<string>; partial: Map<string, string[]> } {
@@ -157,25 +218,38 @@ function reach(m: Model, gone: Set<string>): Map<string, number> {
 }
 
 const baseReach = new WeakMap<Model, Map<string, number>>();
-/** Not equipment that fails on its own: the Internet, a carrier's cloud, a cloud service, remote users. */
-const CLOUDS = new Set(['internet', 'carrier-cloud', 'mpls-cloud', 'cloud-service', 'remote-user']);
+
+/** Equipment linked to `id`, looking through patch panels and jacks (a server patched to two switches). */
+function neighbours(m: Model, id: string): Set<string> {
+  const out = new Set<string>();
+  const seen = new Set([id]);
+  const queue = [...(m.adj.get(id) ?? [])];
+  while (queue.length) {
+    const n = queue.shift()!;
+    if (seen.has(n)) continue;
+    seen.add(n);
+    if (m.passive.has(n)) queue.push(...(m.adj.get(n) ?? []));
+    else out.add(n);
+  }
+  return out;
+}
 
 /** What fails with `ref`. */
 export function failureImpact(p: Project, ref: FailRef, stencil: Stencils, scenario?: Scenario): Impact {
   const m = model(p, stencil, scenario);
   const failedNode = 'nodeId' in ref ? ref.nodeId : m.itemNode.get(ref.itemId);
-  const failedItem = 'nodeId' in ref ? m.nodeItem.get(ref.nodeId) : ref.itemId;
+  const failedItem = 'nodeId' in ref ? m.nodeItem.get(ref.nodeId) : ik(ref.rackId, ref.itemId);
   const name = nameOf(m, ref);
   const { off, partial } = powerLoss(m, new Set(failedItem ? [failedItem] : []));
   const down: Hit[] = [];
   const backup: Hit[] = [];
-  const hit = (id: string, why: Hit['why'], detail: string): Hit => ({ id, name: m.devices.get(id)!.data.name, pageId: m.pageOf.get(id)!, why, detail });
+  const hit = (id: string, why: Hit['why'], detail: string): Hit => ({ id, name: m.names.get(id)!, pageId: m.pageOf.get(id)!, why, detail });
   const gone = new Set<string>(failedNode ? [failedNode] : []);
   for (const item of off) {
     const nid = m.itemNode.get(item);
     if (!nid || nid === failedNode) continue;
     gone.add(nid);
-    if (!m.passive.has(nid)) down.push(hit(nid, 'power', `all its power comes through ${name}`));
+    if (!m.passive.has(nid) && !m.clouds.has(nid)) down.push(hit(nid, 'power', `all its power comes through ${name}`));
   }
   for (const [item, lost] of partial) {
     const nid = m.itemNode.get(item);
@@ -186,14 +260,20 @@ export function failureImpact(p: Project, ref: FailRef, stencil: Stencils, scena
   const after = reach(m, gone);
   const roots = new Set(m.roots);
   for (const id of before.keys()) {
-    if (gone.has(id) || after.has(id) || m.passive.has(id)) continue;
-    down.push(hit(id, 'network', roots.has(failedNode ?? '') && m.roots.length === 1 ? `no way out without ${name}` : `cut off from ${m.outName}`));
+    if (gone.has(id) || after.has(id) || m.passive.has(id) || m.clouds.has(id)) continue;
+    const out = (m.outOf.get(id) ?? []).filter((x) => x !== name);
+    down.push(hit(id, 'network', !out.length || (roots.has(failedNode ?? '') && (m.outOf.get(id) ?? []).length === 1) ? `no way out without ${name}` : `cut off from ${out.join(' / ')}`));
   }
-  // Still up, but it was linked to what went and no nearer the way out (not upstream of it): on its other path now.
-  const depth = failedNode ? before.get(failedNode) : undefined;
-  for (const id of failedNode ? m.adj.get(failedNode) ?? [] : []) {
-    if (depth === undefined || (before.get(id) ?? -1) < depth) continue;
-    if (after.has(id) && !m.passive.has(id) && !backup.some((b) => b.id === id)) backup.push(hit(id, 'network', `loses its link to ${name}, still connected another way`));
+  // Still up, but it was linked to what went (by a cable, or through a patch panel) and no nearer the way out (not
+  // upstream of it): on its other path now. For everything that went, also what lost its power.
+  for (const g of gone) {
+    const depth = before.get(g);
+    if (depth === undefined) continue;
+    const gName = m.names.get(g)!;
+    for (const id of neighbours(m, g)) {
+      if (gone.has(id) || roots.has(id) || m.clouds.has(id) || (before.get(id) ?? -1) < depth) continue;
+      if (after.has(id) && !backup.some((b) => b.id === id)) backup.push(hit(id, 'network', `loses its link to ${gName}, still connected another way`));
+    }
   }
   const order = (a: Hit, b: Hit) => a.name.localeCompare(b.name);
   const isDown = new Set(down.map((h) => h.id));
@@ -211,8 +291,8 @@ export interface SinglePoint {
 /** Every device and rack PDU whose failure takes something else down, the worst first. */
 export function singlePoints(p: Project, stencil: Stencils, scenario?: Scenario): SinglePoint[] {
   const m = model(p, stencil, scenario);
-  const refs: FailRef[] = [...m.devices.keys()].filter((id) => !m.passive.has(id) && !CLOUDS.has(m.devices.get(id)!.data.stencilId)).map((nodeId) => ({ nodeId }));
-  for (const r of p.racks ?? []) for (const it of r.items) if (it.kind === 'pdu' && [...m.feeds.values()].some((s) => s.some((x) => x.includes(it.id)))) refs.push({ rackId: r.id, itemId: it.id });
+  const refs: FailRef[] = [...m.devices.keys()].filter((id) => !m.passive.has(id) && !m.clouds.has(id)).map((nodeId) => ({ nodeId }));
+  for (const r of p.racks ?? []) for (const it of r.items) if (it.kind === 'pdu' && [...m.feeds.values()].some((s) => s.some((x) => x.includes(ik(r.id, it.id))))) refs.push({ rackId: r.id, itemId: it.id });
   const out: SinglePoint[] = [];
   for (const ref of refs) {
     const impact = failureImpact(p, ref, stencil, scenario);

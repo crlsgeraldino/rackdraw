@@ -4,10 +4,10 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { unzipSync, strFromU8 } from 'fflate';
-import { configType, itGlueCsv, itGlueRows, itGlueZip, manufacturerOf } from '../src/lib/itglue';
+import { configType, itGlueCsv, itGlueRows, itGlueZip, manufacturerOf, splitName } from '../src/lib/itglue';
 import { ALL_REDACT, redactProject, scrubAddresses } from '../src/lib/redact';
 import { STENCIL_MAP } from '../src/lib/stencils';
-import type { CableEdge, DeviceNode, Project } from '../src/lib/types';
+import type { CableEdge, DeviceNode, Project, StencilDef } from '../src/lib/types';
 
 const st = (id: string) => STENCIL_MAP[id];
 const dev = (id: string, stencilId: string, extra: Record<string, unknown> = {}): DeviceNode =>
@@ -78,7 +78,7 @@ describe('IT Glue export', () => {
 
   it('configurations, contacts and the location, as IT Glue reads them', () => {
     const x = itGlueRows(client(), st, { organization: 'Acme Dental, Inc.', endpoints: true, retired: false });
-    assert.deepEqual(x.skipped, { passive: 1, endpoints: 0, retired: 1 });
+    assert.deepEqual(x.skipped, { passive: 1, endpoints: 0, retired: 1, unnamed: 0 });
     const names = x.configurations.map((r) => r[1]);
     assert.deepEqual(names, ['FW01', 'Core SW', 'Front Desk']);
     const sw = x.configurations[1];
@@ -95,5 +95,45 @@ describe('IT Glue export', () => {
     assert.deepEqual(Object.keys(files).sort(), ['README - import into IT Glue.txt', 'configurations.csv', 'contacts.csv', 'locations.csv']);
     assert.ok(strFromU8(files['configurations.csv']).startsWith('organization,name,configuration_type,'));
     assert.ok(!strFromU8(files['configurations.csv']).startsWith('\ufeff'));
+  });
+
+  it('IT Glue: no two configurations with the same match key, plain IPs, names split sensibly, safe cells', () => {
+    const p = client();
+    p.pages[0].nodes.push(dev('sw2', 'switch-48', { name: 'Core SW', ip: '10.0.10.3/24' }), dev('ph', 'smartphone', { name: 'Boss phone' }),
+      dev('srv', 'my-img', { name: 'Dell PowerEdge R740 server' }), dev('sfp', 'sfp-module', { name: 'SFP1' }));
+    p.site = 'S'.repeat(130);
+    const custom = (id: string) => (id === 'my-img' ? ({ ...STENCIL_MAP['workstation'], id, name: 'R740', category: 'Imported', custom: true }) as unknown as StencilDef : st(id));
+    const x = itGlueRows(p, custom, { organization: 'Acme', endpoints: false, retired: false });
+    const names = x.configurations.map((r) => r[1]);
+    assert.ok(names.includes('Core SW') && names.includes('Core SW (10.0.10.3)'), names.join('|'));
+    assert.equal(x.configurations.find((r) => r[1] === 'Core SW (10.0.10.3)')?.[5], '10.0.10.3', 'no /24 on primary_ip');
+    assert.equal(x.configurations.find((r) => r[1].startsWith('Dell'))?.[2], 'Server', 'an imported server shape is a Server, not an end device');
+    assert.ok(!names.includes('SFP1'), 'a module is not a configuration');
+    assert.equal(configType(dev('m', 'smartphone'), st('smartphone')), 'Mobile Device');
+    assert.ok(x.locations[0][1].length <= 100);
+    assert.equal(x.configurations[1][4], '', '"Core SW" is not a host name');
+    assert.deepEqual(splitName('Dr. Jane van der Berg'), ['Jane', 'van der Berg']);
+    assert.deepEqual(splitName('Smith, John'), ['John', 'Smith']);
+    assert.deepEqual(splitName('Bob Jones Jr.'), ['Bob', 'Jones Jr.']);
+    assert.deepEqual(splitName('Cher'), ['Cher', '']);
+    assert.equal(itGlueCsv(['a'], [['-cmd|calc'], ['+SUM(1)'], ['+1 (555) 010-0100'], ['-5']]), "a\r\n'-cmd|calc\r\n'+SUM(1)\r\n+1 (555) 010-0100\r\n-5\r\n");
+  });
+
+  it('contractor copy: addresses go from every text field, the change log goes, off-page links stay', () => {
+    const p = client();
+    p.notes = 'core at 10.9.9.9';
+    p.changeLog = [{ id: 'c', at: 0, kind: 'edit', summary: 'x', detail: 'Serial: SN1 → SN2' }] as unknown as Project['changeLog'];
+    p.pages[0].name = 'VLAN 10.0.10.0/24';
+    (p.pages[0].nodes[2].data as Record<string, unknown>).name = 'PC ip10.0.10.20';
+    p.pages[0].nodes.push({ id: 'o', type: 'shape', position: { x: 0, y: 0 }, data: { kind: 'offpage', text: 'To IDF', link: 'page:pg2' } } as never);
+    p.pages[0].nodes.push({ id: 'img', type: 'shape', position: { x: 0, y: 0 }, data: { kind: 'image', src: 'data:image/png;base64,AAAA' } } as never);
+    p.compliance = { flows: [{ id: 'f', name: 'Backup to 203.0.113.77', from: 'ext:203.0.113.77', to: 'sw', notes: 'x' }] } as unknown as Project['compliance'];
+    const only = redactProject(p, { ...ALL_REDACT, notes: false, people: false, money: false, identifiers: false, photos: false, myFields: false });
+    const json = JSON.stringify(only);
+    for (const leak of ['10.9.9.9', '10.0.10.0', 'ip10.0.10.20', '203.0.113.77', 'SN2']) assert.ok(!json.includes(leak), leak);
+    const all = redactProject(p, ALL_REDACT);
+    assert.equal((all.pages[0].nodes.find((n) => n.id === 'o')?.data as { link?: string }).link, 'page:pg2');
+    assert.ok(!all.pages[0].nodes.some((n) => n.id === 'img'), 'pasted pictures go with photos');
+    assert.equal(scrubAddresses('fe80::1 and 2001:db8::5 at 10:30, 001122334455'), 'x::x and x::x at 10:30, xx:xx:xx:xx:xx:xx');
   });
 });

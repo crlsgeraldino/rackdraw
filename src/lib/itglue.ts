@@ -20,7 +20,7 @@ type Stencils = (id: string) => StencilDef | undefined;
 
 export const CONFIG_HEADER = ['organization', 'name', 'configuration_type', 'configuration_status', 'hostname', 'primary_ip', 'default_gateway', 'mac_address', 'serial_number', 'asset_tag', 'manufacturer', 'model', 'operating_system_notes', 'position', 'notes', 'purchased_at', 'warranty_expires_at', 'location'];
 export const CONTACT_HEADER = ['organization', 'first_name', 'last_name', 'title', 'location', 'primary_email', 'primary_phone', 'notes'];
-export const LOCATION_HEADER = ['organization', 'name', 'primary', 'address_1', 'notes'];
+export const LOCATION_HEADER = ['organization', 'name', 'primary', 'address_1', 'address_2', 'notes'];
 
 export interface ITGlueOptions {
   /** The organisation's name exactly as in IT Glue. */
@@ -32,20 +32,38 @@ export interface ITGlueOptions {
 }
 
 /** Built-in shapes that aren't equipment the client owns: clouds, the Internet, remote users. */
-const NOT_GEAR = new Set(['internet', 'carrier-cloud', 'mpls-cloud', 'cloud-service', 'remote-user']);
+const NOT_GEAR = new Set(['internet', 'carrier-cloud', 'mpls-cloud', 'cloud-service', 'remote-user', 'building']);
+/** Accessories that aren't configurations of their own (a module, a headset, a hub on a desk). */
+const ACCESSORY = new Set(['sfp-module', 'headset', 'keyboard-mouse', 'bt-adapter', 'usb-hub']);
 
 const TYPE_BY_ID: [RegExp, string][] = [
-  [/^firewall|^sdwan|^vpn/, 'Firewall'], [/router/, 'Router'], [/^switch/, 'Switch'], [/^access-point|^wap|mesh/, 'Wireless Access Point'],
+  [/^tablet|^smartphone|^smartwatch|^hotspot/, 'Mobile Device'], [/^load-balancer/, 'Load Balancer'], [/^wlc/, 'Wireless Controller'],
+  [/^firewall|^sdwan|^vpn/, 'Firewall'], [/router/, 'Router'], [/^switch/, 'Switch'], [/^access-point|^wap|mesh|^wireless-bridge|^range-extender/, 'Wireless Access Point'],
   [/^server|^hypervisor/, 'Server'], [/^nas|^san|tape/, 'Storage'], [/^ups/, 'UPS'], [/^pdu/, 'PDU'], [/^printer|mfp|copier/, 'Printer'],
-  [/phone|pbx/, 'Phone'], [/camera|^nvr|^dvr/, 'Camera'], [/^laptop/, 'Laptop'], [/^workstation|^desktop|^pc/, 'Workstation'],
-  [/^modem|^ont|^metro|^csu/, 'Modem'], [/^kvm|console-server/, 'KVM'], [/^tablet|^smartphone/, 'Mobile Device'],
+  [/phone|pbx/, 'Phone'], [/camera|^nvr|^dvr/, 'Camera'], [/access-control|alarm|badge/, 'Security Device'], [/^laptop/, 'Laptop'],
+  [/^workstation|^desktop|^pc/, 'Workstation'], [/^display|^conference/, 'AV Equipment'], [/^iot/, 'IoT Device'], [/^pos-/, 'POS Terminal'],
+  [/^modem|^ont|^metro|^csu/, 'Modem'], [/^kvm|console-server/, 'KVM'],
 ];
+/** For shapes the user made or imported: the type from the shape's or the device's name. */
+const TYPE_BY_NAME: [RegExp, string][] = [
+  [/\b(firewall|fortigate|sonicwall|firebox|palo alto)\b/, 'Firewall'], [/\brouter\b/, 'Router'], [/\b(access point|wap|ap)\b/, 'Wireless Access Point'],
+  [/\bswitch\b/, 'Switch'], [/\b(server|poweredge|proliant|hypervisor|esxi)\b/, 'Server'], [/\b(nas|san|synology|qnap)\b/, 'Storage'],
+  [/\b(ups|smart-ups)\b/, 'UPS'], [/\bpdu\b/, 'PDU'], [/\b(printer|laserjet|mfp|copier|plotter)\b/, 'Printer'],
+  [/\b(smartphone|iphone|tablet|ipad)\b/, 'Mobile Device'], [/\b(phone|handset|voip)\b/, 'Phone'], [/\b(camera|nvr|dvr)\b/, 'Camera'],
+  [/\b(laptop|notebook|thinkpad)\b/, 'Laptop'], [/\b(workstation|desktop|pc|optiplex|thinkcentre)\b/, 'Workstation'], [/\bmodem\b/, 'Modem'],
+];
+/** Types counted as end devices (left out unless "PCs, phones, printers…" is ticked). */
+const ENDPOINT_TYPES = ['Workstation', 'Laptop', 'Phone', 'Printer', 'Camera', 'Mobile Device', 'Security Device', 'AV Equipment', 'IoT Device', 'POS Terminal'];
 
 /** IT Glue's configuration type for a device ("Switch", "Firewall", "Server"…). */
 export function configType(d: DeviceNode, st: StencilDef | undefined): string {
   const id = st?.custom ? '' : d.data.stencilId;
   const hit = TYPE_BY_ID.find(([re]) => re.test(id));
   if (hit) return hit[1];
+  if (st?.custom || !st) {
+    const named = TYPE_BY_NAME.find(([re]) => re.test(`${st?.name ?? ''} ${d.data.name ?? ''} ${d.data.model ?? ''}`.toLowerCase()));
+    if (named) return named[1];
+  }
   const k = kindOf(d, st);
   const byKind: Record<string, string> = { edge: 'Firewall', switch: 'Switch', core: 'Switch', storage: 'Storage', server: 'Server', ap: 'Wireless Access Point', managed: 'Managed Device', wan: 'Modem' };
   if (byKind[k]) return byKind[k];
@@ -54,13 +72,13 @@ export function configType(d: DeviceNode, st: StencilDef | undefined): string {
 }
 
 const VENDORS: [RegExp, string][] = [
-  [/\bmeraki\b/i, 'Cisco Meraki'], [/\bcisco\b|\bcatalyst\b|\bws-c\d|\bisr\d|\basa\s?\d|\bc9[2-5]00/i, 'Cisco'], [/\bfortinet\b|\bforti(gate|switch|ap)\b|\bf[gs]-?\d/i, 'Fortinet'],
+  [/\bmeraki\b/i, 'Cisco Meraki'], [/\bcisco\b|\bcatalyst\b|\bsg[235]\d0\b|\bws-c\d|\bisr\d|\basa\s?\d|\bc9[2-5]00/i, 'Cisco'], [/\bfortinet\b|\bforti(gate|switch|ap)\b|\bf[gs]-?\d/i, 'Fortinet'],
   [/\bsonicwall\b|\b(tz|nsa)\s?\d{3}/i, 'SonicWall'], [/\bubiquiti\b|\bunifi\b|\busw\b|\bu6\b|\budm\b|\busg\b|\bedgerouter\b/i, 'Ubiquiti'], [/\baruba\b|\binstant on\b/i, 'Aruba'],
   [/\bhpe?\b|\bprocurve\b|\bproliant\b/i, 'HP'], [/\bdell\b|\bpoweredge\b|\boptiplex\b|\blatitude\b/i, 'Dell'], [/\blenovo\b|\bthinkpad\b|\bthinkcentre\b/i, 'Lenovo'],
   [/\bjuniper\b|\bsrx\d|\bex\d{4}/i, 'Juniper'], [/\bpalo alto\b|\bpa-\d/i, 'Palo Alto Networks'], [/\bwatchguard\b|\bfirebox\b/i, 'WatchGuard'], [/\bnetgear\b/i, 'Netgear'],
-  [/\btp-?link\b|\bomada\b/i, 'TP-Link'], [/\bruckus\b/i, 'Ruckus'], [/\bsynology\b/i, 'Synology'], [/\bqnap\b/i, 'QNAP'], [/\bapc\b|\bsmart-ups\b/i, 'APC'],
+  [/\btp-?link\b|\bomada\b/i, 'TP-Link'], [/\bruckus\b/i, 'Ruckus'], [/\bsynology\b/i, 'Synology'], [/\bqnap\b/i, 'QNAP'], [/\bapc\b|\bsmart-ups\b|\bsm[tx]\d{3,4}/i, 'APC'],
   [/\beaton\b/i, 'Eaton'], [/\bcyberpower\b/i, 'CyberPower'], [/\baxis\b/i, 'Axis'], [/\bhikvision\b/i, 'Hikvision'], [/\bpoly(com)?\b/i, 'Poly'], [/\byealink\b/i, 'Yealink'],
-  [/\bmikrotik\b/i, 'MikroTik'], [/\bdatto\b/i, 'Datto'], [/\bbrother\b/i, 'Brother'], [/\bxerox\b/i, 'Xerox'], [/\bcanon\b/i, 'Canon'], [/\bricoh\b/i, 'Ricoh'],
+  [/\bmikrotik\b/i, 'MikroTik'], [/\bdatto\b/i, 'Datto'], [/\bbrother\b(?!-in-law)/i, 'Brother'], [/\bxerox\b/i, 'Xerox'], [/\bcanon\b/i, 'Canon'], [/\bricoh\b/i, 'Ricoh'],
 ];
 
 /** The manufacturer: the shape's vendor, else a known name in the model or shape name. */
@@ -72,68 +90,100 @@ export function manufacturerOf(d: DeviceNode, st: StencilDef | undefined): strin
 
 const STATUS: Record<string, string> = { active: 'Active', planned: 'Planned', offline: 'Inactive', retired: 'Retired' };
 const isoDate = (s?: string) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s.trim()) ? s.trim() : '');
-const hostLike = (s: string) => /^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$/.test(s);
+/** A name that reads like a host name ("CORE-SW1", "fw01.example.local"), not a word like "Switch". */
+const hostLike = (s: string) => /^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$/.test(s) && /[\d.-]/.test(s);
+/** An IP without its /prefix (IT Glue wants a plain address). */
+const plainIp = (s?: string) => (s ?? '').trim().replace(/\/\d{1,3}$/, '');
+/** IT Glue's location names are at most 100 characters. */
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+const PARTICLES = new Set(['van', 'von', 'der', 'den', 'de', 'del', 'della', 'da', 'di', 'du', 'la', 'le', 'st', 'st.', 'bin', 'al', 'ten', 'ter', 'dos', 'das']);
+const SUFFIX = /^(jr|sr|ii|iii|iv|phd|md|esq)\.?$/i;
+const TITLE = /^(mr|mrs|ms|miss|dr|prof|sir)\.?$/i;
+/** First and last name from one "Name" field: "Smith, John", "Dr. Jane van der Berg", "Bob Jones Jr.". */
+export function splitName(full: string): [string, string] {
+  const comma = full.match(/^([^,]+),\s*([^,]+)$/);
+  if (comma && !SUFFIX.test(comma[2].trim())) return [comma[2].trim(), comma[1].trim()];
+  const w = full.trim().replace(/,/g, '').split(/\s+/).filter((x) => !TITLE.test(x));
+  if (!w.length) return [full.trim(), ''];
+  let end = w.length;
+  while (end > 1 && SUFFIX.test(w[end - 1])) end--;
+  if (end === 1) return [w[0], w.slice(1).join(' ')];
+  let start = end - 1;
+  while (start > 1 && PARTICLES.has(w[start - 1].toLowerCase())) start--;
+  return [w.slice(0, start).join(' '), w.slice(start).join(' ')];
+}
 
 export interface ITGlueExport {
   configurations: string[][];
   contacts: string[][];
   locations: string[][];
   /** Devices left out, and why, for the dialog. */
-  skipped: { passive: number; endpoints: number; retired: number };
+  skipped: { passive: number; endpoints: number; retired: number; unnamed: number };
 }
 
 export function itGlueRows(p: Project, stencil: Stencils, o: ITGlueOptions): ITGlueExport {
   const org = o.organization.trim();
-  const location = (p.site || '').trim() || 'Main office';
+  const location = clip((p.site || '').trim() || 'Main office', 100);
   const mounts = new Map<string, string>();
   for (const r of p.racks ?? []) for (const it of r.items) if (it.nodeId) mounts.set(it.nodeId, `${r.name} ${rackLabel(it)}`);
-  const skipped = { passive: 0, endpoints: 0, retired: 0 };
+  const skipped = { passive: 0, endpoints: 0, retired: 0, unnamed: 0 };
+  const names = new Map<string, number>();
   const configurations: string[][] = [];
   const seen = new Set<string>();
   for (const pg of p.pages) for (const n of pg.nodes) {
     if (n.type !== 'device' || seen.has(n.id)) continue;
     seen.add(n.id);
     const d = n.data, st = stencil(d.stencilId);
-    if (NOT_GEAR.has(d.stencilId) || !d.name?.trim()) continue;
-    if (isPassThrough(n, st)) { skipped.passive++; continue; }
+    if (NOT_GEAR.has(d.stencilId)) continue;
+    if (!d.name?.trim()) { skipped.unnamed++; continue; }
+    if (isPassThrough(n, st) || ACCESSORY.has(d.stencilId)) { skipped.passive++; continue; }
     if (d.status === 'retired' && !o.retired) { skipped.retired++; continue; }
     const type = configType(n, st);
-    const endpoint = ['Workstation', 'Laptop', 'Phone', 'Printer', 'Camera', 'Mobile Device', 'Other'].includes(type);
+    const endpoint = ENDPOINT_TYPES.includes(type) || (type === 'Other' && kindOf(n, st) === 'endpoint');
     if (endpoint && !o.endpoints) { skipped.endpoints++; continue; }
     const make = manufacturerOf(n, st);
     const model = (d.model ?? '').trim();
     const both = !!(make && model);
-    const gateway = d.ip ? vlanOfIp(d.ip, p.vlans ?? [])?.gateway ?? '' : '';
+    const ip = plainIp(d.ip);
+    const gateway = ip ? vlanOfIp(ip, p.vlans ?? [])?.gateway ?? '' : '';
+    // IT Glue matches configurations on organisation + type + name: two "Switch"es would become one.
+    const base = d.name.trim();
+    const key = `${type}\u0000${base.toLowerCase()}`;
+    const dup = (names.get(key) ?? 0) + 1;
+    names.set(key, dup);
+    const name = dup === 1 ? base : `${base} (${ip || (d.serial ?? '').trim() || dup})`;
+    const badDate = (label: string, v?: string) => (v?.trim() && !isoDate(v) ? `${label}: ${v.trim()}` : '');
     const notes = [
       d.notes?.trim(),
       !both && model ? `Model: ${model}` : '',
       ...(d.extraFields ?? []).filter((f) => f.label.trim() && f.value.trim()).map((f) => `${f.label}: ${f.value}`),
       d.endOfLife ? `End of life: ${d.endOfLife}` : '',
       d.location?.trim() ? `Location: ${d.location.trim()}` : '',
+      badDate('Purchased', d.purchaseDate), badDate('Warranty ends', d.warrantyEnd),
+      dup > 1 ? `Named "${base}" in RackDraw (renamed: another ${type.toLowerCase()} has the same name)` : '',
       `From RackDraw: page "${pg.name}"`,
     ].filter(Boolean).join('\n');
     configurations.push([
-      org, d.name.trim(), type, STATUS[d.status ?? 'active'] ?? 'Active', hostLike(d.name.trim()) ? d.name.trim() : '',
-      (d.ip ?? '').trim(), gateway, (d.mac ?? '').trim(), (d.serial ?? '').trim(), (d.assetTag ?? '').trim(),
+      org, name, type, STATUS[d.status ?? 'active'] ?? 'Active', hostLike(base) ? base : '',
+      ip, gateway, (d.mac ?? '').trim(), (d.serial ?? '').trim(), (d.assetTag ?? '').trim(),
       both ? make : '', both ? model : '', '', mounts.get(n.id) ?? '', notes, isoDate(d.purchaseDate), isoDate(d.warrantyEnd), location,
     ]);
   }
   const contacts = (p.contacts ?? []).filter((c) => c.name?.trim()).map((c) => {
-    const parts = c.name.trim().split(/\s+/);
-    const first = parts.length > 1 ? parts.slice(0, -1).join(' ') : parts[0];
-    const last = parts.length > 1 ? parts[parts.length - 1] : '';
+    const [first, last] = splitName(c.name);
     const notes = [c.afterHours && 'Call after hours / in an emergency', c.notes].filter(Boolean).join('\n');
     return [org, first, last, c.role ?? '', location, c.email ?? '', c.phone ?? '', notes];
   });
   const access = accessLines(p.access).map(([k, v]) => `${k}: ${v}`).join('\n');
-  const locations = [[org, location, 'TRUE', (p.address ?? '').trim(), access]];
+  const lines = (p.address ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const locations = [[org, location, 'TRUE', lines[0] ?? '', lines.slice(1).join(', '), access]];
   return { configurations, contacts, locations, skipped };
 }
 
 const README = (o: ITGlueOptions) => `How to import these into IT Glue
 ================================
 
-Made by RackDraw for the organization "${o.organization}".
+Made by RackDraw for the organization "${o.organization.trim().replace(/\s+/g, ' ')}".
 
 1. In IT Glue: Account > Import (an Administrator, or a Manager with access to all organizations).
 2. Import locations.csv first, then contacts.csv, then configurations.csv.
@@ -150,7 +200,7 @@ Passwords are not included: RackDraw never stores them.
  * other CSV exports would put a quote mark in front); a cell starting with "=" or "@" is still made harmless.
  */
 const cell = (v: string) => {
-  const s = /^[=@]/.test(v) ? `'${v}` : v;
+  const s = /^[=@\t\r-]/.test(v) && !/^-?\d/.test(v) ? `'${v}` : /^\+/.test(v) && !/^\+[\d\s().-]+$/.test(v) ? `'${v}` : v;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 export const itGlueCsv = (header: string[], rows: string[][]) => [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';

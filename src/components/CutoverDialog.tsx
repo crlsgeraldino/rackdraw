@@ -6,20 +6,20 @@
  */
 import { useMemo, useState } from 'react';
 import { csvOf } from '@/lib/csv';
-import { cutoverPlan, rollbackSteps, SECTION_TITLES, type CutoverSection, type CutoverStep } from '@/lib/cutover';
+import { CUTOVER_ORDER, cutoverPlan, rollbackSteps, SECTION_TITLES, type CutoverSection, type CutoverStep } from '@/lib/cutover';
 import { writeDocx, type DocBlock } from '@/lib/docx';
 import { downloadBlob, safeName } from '@/lib/export';
 import { useEscape } from '@/lib/useEscape';
 import { getStencil, useCurrentProject } from '@/store/useDiagramStore';
 
-const ORDER: CutoverSection[] = ['prep', 'install', 'move', 'connect', 'disconnect', 'remove', 'verify'];
+const ORDER: CutoverSection[] = CUTOVER_ORDER;
 
 export function CutoverDialog({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
   const project = useCurrentProject();
   const plan = useMemo(() => cutoverPlan(project, getStencil), [project]);
   const back = useMemo(() => rollbackSteps(plan), [plan]);
-  const [done, setDone] = useState<Set<number>>(new Set());
+  const [done, setDone] = useState<Set<string>>(new Set());
   const work = plan.steps.some((s) => s.section !== 'prep');
   const numbered = useMemo(() => plan.steps.map((s, i) => ({ s, n: i + 1 })), [plan]);
   const title = `Cutover plan: ${project.name}${project.site ? ` (${project.site})` : ''}`;
@@ -29,7 +29,9 @@ export function CutoverDialog({ onClose }: { onClose: () => void }) {
     c.disconnect && `${c.disconnect} to remove`, c.remove && `${c.remove} device${c.remove === 1 ? '' : 's'} to take out`,
   ].filter(Boolean).join(' · ');
 
-  const toggle = (i: number) => setDone((d) => { const n = new Set(d); if (n.has(i)) n.delete(i); else n.add(i); return n; });
+  // A tick belongs to its step, not its number: an undo while the dialog is open renumbers the steps.
+  const tick = (s: CutoverStep) => `${s.section}|${s.text}`;
+  const toggle = (i: string) => setDone((d) => { const n = new Set(d); if (n.has(i)) n.delete(i); else n.add(i); return n; });
 
   const word = () => {
     const blocks: DocBlock[] = [
@@ -54,8 +56,8 @@ export function CutoverDialog({ onClose }: { onClose: () => void }) {
   };
 
   const row = ({ s, n }: { s: CutoverStep; n: number }) => (
-    <tr key={n} className={`border-b border-gray-100 align-top ${done.has(n) ? 'text-gray-400 line-through' : ''}`}>
-      <td className="py-1 pr-2"><input type="checkbox" checked={done.has(n)} onChange={() => toggle(n)} aria-label={`Done: ${s.text}`} /></td>
+    <tr key={n} className={`border-b border-gray-100 align-top ${done.has(tick(s)) ? 'text-gray-400 line-through' : ''}`}>
+      <td className="py-1 pr-2"><input type="checkbox" checked={done.has(tick(s))} onChange={() => toggle(tick(s))} aria-label={`Done: ${s.text}`} /></td>
       <td className="py-1 pr-2 text-gray-500">{n}</td>
       <td className="py-1 pr-2">{s.text}</td>
       <td className="py-1 pr-2 text-gray-600">{s.where}</td>
@@ -77,7 +79,7 @@ export function CutoverDialog({ onClose }: { onClose: () => void }) {
           {!work ? (
             <div className="mx-auto max-w-lg py-8 text-center text-gray-600">
               <p className="mb-2 font-medium text-gray-800">Nothing is planned yet.</p>
-              <p className="text-xs">Mark the new equipment <b>Planned</b> and the equipment going <b>Retired</b> (Status in Shape Data), and cables <b>New</b> or <b>Remove</b> (right-click a cable, or its Shape Data). A cable that moves is drawn twice: the old one marked Remove and the new one marked New, both on the same port. Review → Scenario → Changes shows them.</p>
+              <p className="text-xs">Mark the new equipment <b>Planned</b> and the equipment going <b>Retired</b> (Status in Shape Data), and cables <b>New</b> or <b>Remove</b> (Change, in the cable&apos;s Shape Data). A cable that moves is drawn twice: the old one marked Remove and the new one marked New, both on the same port. Review → Scenario → Changes shows them.</p>
             </div>
           ) : (
             <>
@@ -100,7 +102,7 @@ export function CutoverDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
         <footer className="flex items-center justify-between border-t border-gray-200 px-4 py-2.5">
-          <span className="text-xs text-gray-500">{work ? `${done.size} of ${plan.steps.length} ticked (not saved: tick them on the printed copy)` : ''}</span>
+          <span className="text-xs text-gray-500">{work ? `${plan.steps.filter((s) => done.has(tick(s))).length} of ${plan.steps.length} ticked (not saved: tick them on the printed copy)` : ''}</span>
           <div className="flex gap-2">
             <button className="rounded px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50" disabled={!work} onClick={csv}>CSV</button>
             <button className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50" disabled={!work} onClick={word}>Word (.docx)</button>
