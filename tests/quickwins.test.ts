@@ -23,6 +23,16 @@ let n = 0;
 const opts = (createMissing = false) => ({ createMissing, newStencilId: 'workstation', activePageId: 'pg', newId: () => `new${n++}` });
 
 describe('cable schedule import', () => {
+  it('a repeat import says "already drawn"; SFP to SFP in one rack is a DAC, between racks fiber', () => {
+    const h = ['From device', 'From port', 'To device', 'To port'];
+    const q = project([dev('a', 'switch-core-24sfp', { name: 'Core A' }), dev('b', 'switch-core-24sfp', { name: 'Core B' }), dev('c', 'switch-core-24sfp', { name: 'Core C' }), dev('ap', 'access-point', { name: 'AP-Hall' })],
+      [{ id: 'x', type: 'cable', source: 'a', target: 'ap', sourceHandle: 'Q4', targetHandle: 'ETH', data: { cable: 'Cat6' } } as unknown as CableEdge],
+      { racks: [{ id: 'r1', name: 'R1', units: 42, items: [{ id: 'i1', kind: 'device', nodeId: 'a', u: 40, height: 1, depth: 'full' }, { id: 'i2', kind: 'device', nodeId: 'b', u: 38, height: 1, depth: 'full' }] },
+        { id: 'r2', name: 'R2', units: 42, items: [{ id: 'i3', kind: 'device', nodeId: 'c', u: 40, height: 1, depth: 'full' }] }] as Rack[] });
+    const plan = planCableImport(q, { headers: h, rows: [['Core A', '1', 'Core B', '1'], ['Core A', '2', 'Core C', '1'], ['Core A', 'Q4', 'AP-Hall', 'Gig 0']] }, autoMapCables(h), st, opts());
+    assert.deepEqual(plan.cables.map((c) => c.data?.cable), ['DAC', 'Fiber']);
+    assert.deepEqual(plan.skipped.map((x) => x.reason), ['this cable is already drawn']);
+  });
   const headers = ['Source Device', 'Source Port', 'Destination', 'Destination Port', 'Media', 'Cable ID', 'Length'];
   const p = () => project([dev('sw', 'switch-24-poe', { name: 'Core SW' }), dev('pp', 'patch-panel-24', { name: 'Panel A' })]);
 

@@ -4,8 +4,8 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { unzipSync, strFromU8 } from 'fflate';
-import { configType, itGlueCsv, itGlueRows, itGlueZip, manufacturerOf, splitName } from '../src/lib/itglue';
-import { ALL_REDACT, redactProject, scrubAddresses } from '../src/lib/redact';
+import { configType, itGlueCsv, itGlueRows, itGlueZip, itgPhone, manufacturerOf, splitName } from '../src/lib/itglue';
+import { ALL_REDACT, redactProject, scrubAddresses, scrubIds, scrubSecrets } from '../src/lib/redact';
 import { STENCIL_MAP } from '../src/lib/stencils';
 import type { CableEdge, DeviceNode, Project, StencilDef } from '../src/lib/types';
 
@@ -136,4 +136,32 @@ describe('IT Glue export', () => {
     assert.ok(!all.pages[0].nodes.some((n) => n.id === 'img'), 'pasted pictures go with photos');
     assert.equal(scrubAddresses('fe80::1 and 2001:db8::5 at 10:30, 001122334455'), 'x::x and x::x at 10:30, xx:xx:xx:xx:xx:xx');
   });
+
+  it('IT Glue phones drop the +1 country code', () => {
+    assert.equal(itgPhone('+1 (212) 555-0100'), '212-555-0100');
+    assert.equal(itgPhone('212.555.0100 ext 22'), '212-555-0100 x22');
+    assert.equal(itgPhone('+44 20 7946 0958'), '+44 20 7946 0958');
+    assert.equal(itgPhone(''), '');
+  });
+  it('contractor copy scrubs typed secrets, labelled ids and known client values, keeps version numbers', () => {
+    assert.equal(scrubAddresses('IOS 15.2.7.3 on 10.0.0.1'), 'IOS 15.2.7.3 on x.x.x.x');
+    assert.equal(scrubAddresses('firmware v6.5.54.1'), 'firmware v6.5.54.1');
+    assert.equal(scrubSecrets('Door code: 4471#, wifi password Summer2026!'), 'Door code: (removed), wifi password (removed)');
+    assert.equal(scrubSecrets('door code with the manager'), 'door code with the manager');
+    assert.equal(scrubIds('Circuit ID: CKT-998877 and serial cable'), 'Circuit ID: (removed) and serial cable');
+  });
+
+  it('text in note and table shapes loses the client values it repeats', () => {
+    const p = client();
+    const n = p.pages[0].nodes;
+    (n.find((x) => x.id === 'n')!.data as { text: string }).text = 'Ask Dana Q. Smith. FW serial SN1234, circuit C-9001 · door code: 4471 · IOS 15.2.7.3';
+    (n.find((x) => x.id === 'fw')!.data as { serial: string }).serial = 'SN1234';
+    (n.find((x) => x.id === 't')!.data as { cells: string[][] }).cells = [['Contact', 'Phone'], ['Dana Q. Smith', '+1 555 0100']];
+    const c = redactProject(p, { ...ALL_REDACT, notes: false });
+    const all = JSON.stringify(c);
+    assert.ok(all.includes('Ask (removed)'), all);
+    for (const gone of ['Dana Q. Smith', 'SN1234', 'C-9001', '4471', '555 0100']) assert.ok(!all.includes(gone), gone);
+    assert.ok(all.includes('IOS 15.2.7.3'));
+  });
 });
+

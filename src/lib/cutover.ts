@@ -121,6 +121,17 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
   if (contact) add('prep', `Confirm the work window with ${contact}`, p.site ?? '', 'Users on the moved ports lose their connection for a moment.');
   const access = accessLines(p.access);
   if (access.length) add('prep', 'Site access', p.site ?? '', access.map(([k, v]) => `${k}: ${v}`).join(' · '));
+  // Two new cables drawn on one port (one on a patch panel's front and back is fine): the drawing needs a look first.
+  const onPort = new Map<string, number>();
+  for (const e of newCables) for (const [id, h] of [[e.source, e.sourceHandle], [e.target, e.targetHandle]] as const) {
+    if (!h) continue;
+    const k = `${id}\u0000${h}`;
+    onPort.set(k, (onPort.get(k) ?? 0) + 1);
+  }
+  const crowded = [...onPort].filter(([k, n]) => { const [id] = k.split('\u0000'); return n > (end(id).passive ? 2 : 1); })
+    .map(([k]) => { const [id, h] = k.split('\u0000'); return end(id, h).text; });
+  const dupes = newCables.filter((e, i) => newCables.findIndex((x) => x.source === e.source && x.target === e.target && x.sourceHandle === e.sourceHandle && x.targetHandle === e.targetHandle) !== i).length;
+  if (crowded.length || dupes) add('prep', `Check the drawing first: ${[crowded.length && `two new cables on ${crowded.join(', ')}`, dupes && `${dupes} new cable${dupes === 1 ? ' is' : 's are'} drawn twice`].filter(Boolean).join('; ')}`, '', 'One port takes one cable: fix the drawing so the steps below are right.');
   const labelled = newCables.filter((e) => e.data?.label).length;
   if (labelled) add('prep', `Print ${labelled} cable label${labelled === 1 ? '' : 's'} (Data → Labels)`, '', 'Both ends of each new cable.');
 
@@ -162,8 +173,13 @@ export function cutoverPlan(p: Project, stencil: Stencils): CutoverPlan {
     add('disconnect', `Disconnect and remove the cable ${a.text} – ${b.text}`, where(e.source), cableDetail(e), `Plug ${a.text} back into ${b.text}`);
   }
 
-  // Moves.
-  for (const mv of moves) add('move', `At ${mv.at.text}: move the cable from ${mv.from.text} to ${mv.to.text}`, where(mv.at.id), cableDetail(mv.made), `At ${mv.at.text}: move it back to ${mv.from.text}`);
+  // Moves. A move onto a port another move frees (two cords swapped) can't be done as written: say so.
+  const same = (x: End, y: End) => x.id === y.id && x.handle === y.handle;
+  for (const mv of moves) {
+    const freedBy = moves.find((o) => o !== mv && same(o.from, mv.to));
+    const swap = freedBy ? `${mv.to.text} is still in use until the cable at ${freedBy.at.text} is moved: unplug both first, then plug each into its new port` : '';
+    add('move', `At ${mv.at.text}: move the cable from ${mv.from.text} to ${mv.to.text}`, where(mv.at.id), [cableDetail(mv.made), swap].filter(Boolean).join(' · '), `At ${mv.at.text}: move it back to ${mv.from.text}`);
+  }
 
   // New cables: those to new equipment first (it's just been mounted), in rack order.
   const fresh = newCables.filter((e) => !usedNew.has(e.id)).sort((a, b) => {

@@ -66,10 +66,11 @@ export function ImpactLayer() {
     const esc = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[aria-modal="true"], [role=alertdialog]')) return;
-      if (!t?.closest('input, textarea, select')) showImpact(null);
+      // First Escape clears this; the VLAN Focus bar (if on too) waits for the next one.
+      if (!t?.closest('input, textarea, select')) { e.preventDefault(); showImpact(null); }
     };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
+    window.addEventListener('keydown', esc, true);
+    return () => window.removeEventListener('keydown', esc, true);
   }, [ref]);
 
   if (!ref || !impact) return null;
@@ -84,11 +85,13 @@ export function ImpactLayer() {
       <Panel position="top-center" style={focusOn ? { marginTop: 52 } : undefined}>
         <div ref={barRef} role="status" aria-label="Failure impact" className="relative flex items-center gap-2 whitespace-nowrap rounded-full border border-red-300 bg-red-50 py-1 pl-3 pr-1.5 text-xs text-red-900 shadow-sm">
           <span>
+            {impact.hidden ? <><b>{impact.name}</b> is {impact.hidden === 'offline' ? 'offline' : impact.hidden === 'planned' ? 'planned, not in the current network' : 'retired, not in the network after the changes'}: its failure changes nothing here (Review → Scenario)</> : <>
             If <b>{impact.name}</b> fails:{' '}
             {impact.down.length ? <><b>{impact.down.length}</b> device{impact.down.length === 1 ? '' : 's'} go{impact.down.length === 1 ? 'es' : ''} down</> : 'nothing else goes down'}
             {power > 0 && <> ({power} lose power)</>}
             {impact.backup.length > 0 && <> · <span className="text-amber-700"><b>{impact.backup.length}</b> on {impact.backup.length === 1 ? 'its' : 'their'} backup</span></>}
             {elsewhere > 0 && <> · {elsewhere} on other pages</>}
+            </>}
           </span>
           {(impact.down.length > 0 || impact.backup.length > 0) && (
             <button type="button" className="rounded-full px-2 py-0.5 font-medium text-red-800 hover:bg-red-100" onClick={() => setOpen((o) => !o)} aria-expanded={open}>Details {open ? '▴' : '▾'}</button>

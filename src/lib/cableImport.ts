@@ -141,6 +141,8 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
   const cell = (r: string[], f: CableField) => (m[f] >= 0 ? (r[m[f]] ?? '').trim() : '');
   const pageOf = new Map<string, string>();
   for (const pg of p.pages) for (const n of pg.nodes) pageOf.set(n.id, pg.id);
+  const rackOf = new Map<string, string>();
+  for (const rk of p.racks ?? []) for (const it of rk.items) if (it.nodeId) rackOf.set(it.nodeId, rk.id);
   const byName = new Map<string, DeviceNode[]>();
   for (const d of allDevices(p)) {
     const k = norm(d.data.name ?? '');
@@ -151,7 +153,11 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
   const portKey = (id: string, h?: string) => `${id}|${h ?? ''}`;
   const pairKey = (a: string, ah: string | undefined, b: string, bh: string | undefined) => [portKey(a, ah), portKey(b, bh)].sort().join('~');
   const pairs = new Set<string>();
+  // Device pairs already joined by a cable, and the port names the import gave (a repeat import reads the same rows).
+  const joined = new Set<string>();
+  const devKey = (a: string, b: string) => [a, b].sort().join('~');
   for (const pg of p.pages) for (const e of pg.edges) {
+    joined.add(devKey(e.source, e.target));
     onPort.set(portKey(e.source, e.sourceHandle ?? undefined), (onPort.get(portKey(e.source, e.sourceHandle ?? undefined)) ?? 0) + 1);
     onPort.set(portKey(e.target, e.targetHandle ?? undefined), (onPort.get(portKey(e.target, e.targetHandle ?? undefined)) ?? 0) + 1);
     pairs.add(pairKey(e.source, e.sourceHandle ?? undefined, e.target, e.targetHandle ?? undefined));
@@ -218,11 +224,12 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
       if (pick) return { id: pick.id, label: labelOf(pick.id) };
     }
     // A device with a single network port (a PC, a camera, an AP): that one, whatever the schedule calls it.
+    // (Taken already: still that port, so the row is skipped as drawn already or as a port in use, not as "no port".)
     const net = ports.filter((q) => q.kind === 'rj45' || q.kind === 'sfp');
-    if (net.length === 1 && free(net[0].id)) return { id: net[0].id, label: labelOf(net[0].id) };
+    if (net.length === 1) return { id: net[0].id, label: labelOf(net[0].id) };
     // A phone (LAN + PC) the import adds, or one drawn: its network port, whatever the phone calls it ("Port 1",
     // "eth0"). Never its PC port, and never a guess on other two-port devices (a router's WAN, a VPN box's outside).
-    if (net.length === 2 && /phone/.test(end.stencil?.id ?? '') && free(net[0].id)) return { id: net[0].id, label: labelOf(net[0].id) };
+    if (net.length === 2 && /phone/.test(end.stencil?.id ?? '')) return { id: net[0].id, label: labelOf(net[0].id) };
     return `${end.name} has no port "${text}"`;
   };
 
@@ -241,18 +248,21 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     const b = norm(toName) === norm(fromName) ? a : findEnd(toName, a.pageId, r);
     if (typeof b === 'string') return skip(b);
     if (a.pageId !== b.pageId) return skip(`${a.name} and ${b.name} are on different pages`);
+    // A port that can't be matched between two devices already cabled together: this cable, drawn already.
+    const drawn = joined.has(devKey(a.id, b.id));
     const ap = findPort(a, cell(r, 'fromPort'));
-    if (typeof ap === 'string') return skip(ap);
+    if (typeof ap === 'string') return skip(drawn ? 'this cable is already drawn' : ap);
     const bp = findPort(b, cell(r, 'toPort'));
-    if (typeof bp === 'string') return skip(bp);
+    if (typeof bp === 'string') return skip(drawn ? 'this cable is already drawn' : bp);
     if (pairs.has(pairKey(a.id, ap.id, b.id, bp.id))) return skip('this cable is already drawn');
     for (const [end, port] of [[a, ap], [b, bp]] as const) {
-      if (port.id && (onPort.get(portKey(end.id, port.id)) ?? 0) >= limit(end)) return skip(`${end.name} ${port.label} already has a cable`);
+      if (port.id && (onPort.get(portKey(end.id, port.id)) ?? 0) >= limit(end)) return skip(drawn ? 'this cable is already drawn' : `${end.name} ${port.label} already has a cable`);
     }
     const typeText = cell(r, 'cable');
-    // No type given: fiber between SFP ports, else copper.
+    // No type given: between SFP ports a DAC in one rack, fiber between racks or rooms; else copper.
     const portKind = (end: End, id?: string) => end.stencil?.ports.find((q) => q.id === id)?.kind;
-    const data: CableData = { cable: cableTypeOf(typeText) ?? (portKind(a, ap.id) === 'sfp' && portKind(b, bp.id) === 'sfp' ? 'Fiber' : 'Cat6') };
+    const sameRack = !!rackOf.get(a.id) && rackOf.get(a.id) === rackOf.get(b.id);
+    const data: CableData = { cable: cableTypeOf(typeText) ?? (portKind(a, ap.id) === 'sfp' && portKind(b, bp.id) === 'sfp' ? (sameRack ? 'DAC' : 'Fiber') : 'Cat6') };
     if (cell(r, 'label')) data.label = cell(r, 'label');
     if (cell(r, 'length')) data.length = cell(r, 'length');
     if (cell(r, 'vlan')) data.vlan = cell(r, 'vlan');

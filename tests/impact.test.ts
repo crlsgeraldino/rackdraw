@@ -131,5 +131,26 @@ describe('failure impact: the way out', () => {
   it('a device the scenario hides is still named', () => {
     assert.equal(failureImpact(net(), { nodeId: 'old' }, st).name, 'old');
   });
+
+  it('off-page connectors and a device repeated on two pages join the pages', () => {
+    const shape = (id: string, link: string, text = 'To floor 2') => ({ id, type: 'shape', position: { x: 0, y: 0 }, data: { kind: 'offpage', link, text } });
+    const p = project([dev('inet', 'internet'), dev('fw', 'firewall'), dev('core', 'switch-core-24sfp', { name: 'Core' })], [cab('inet', 'fw'), cab('fw', 'core')]);
+    p.pages[0].nodes.push(shape('o1', 'page:pg2') as unknown as DeviceNode);
+    p.pages[0].edges.push(cab('core', 'o1'));
+    p.pages.push({ id: 'pg2', name: 'Floor 2', kind: 'network', nodes: [shape('o2', 'page:pg', 'To floor 2') as unknown as DeviceNode, dev('sw2', 'switch-24-poe'), dev('pc2', 'workstation')], edges: [cab('o2', 'sw2'), cab('sw2', 'pc2')] } as Project['pages'][0]);
+    p.pages.push({ id: 'pg3', name: 'Detail', kind: 'network', nodes: [dev('core2', 'switch-core-24sfp', { name: 'Core' }), dev('sw3', 'switch-24-poe')], edges: [cab('core2', 'sw3')] } as Project['pages'][0]);
+    const i = failureImpact(p, { nodeId: 'core' }, st);
+    assert.deepEqual(i.down.map((h) => h.id).sort(), ['pc2', 'sw2', 'sw3'].sort());
+  });
+
+  it('an HA sync link is not a way out; planned or offline gear changes nothing', () => {
+    const p = project([dev('inet', 'internet'), dev('fw', 'firewall'), dev('fw2', 'firewall', { status: 'offline' }), dev('sw', 'switch-24-poe')],
+      [cab('inet', 'fw'), cab('fw', 'sw'), cab('fw2', 'sw', { role: 'ha' })]);
+    const i = failureImpact(p, { nodeId: 'fw' }, st);
+    assert.deepEqual(i.down.map((h) => h.id), ['sw']);
+    const off = failureImpact(p, { nodeId: 'fw2' }, st);
+    assert.equal(off.hidden, 'offline');
+    assert.equal(off.down.length, 0);
+  });
 });
 

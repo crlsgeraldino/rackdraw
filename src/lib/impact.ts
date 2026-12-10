@@ -35,6 +35,8 @@ export interface Impact {
   backup: Hit[];
   /** What "the way out" is on this drawing, for the explanation ("the Internet", "FW01"). */
   outName: string;
+  /** The device isn't in the network the scenario shows (planned, in Current; retired, after the changes). */
+  hidden?: 'planned' | 'retired' | 'offline';
 }
 
 /** A management link: by hand, or to a port made for it. A port label that merely mentions "mgmt" isn't enough. */
@@ -61,13 +63,17 @@ interface Model {
   outName: string;
   /** Power, by "rackId:itemId": its device (if any); a device's supplies plugged in → the items feeding each. */
   itemNode: Map<string, string | undefined>;
-  nodeItem: Map<string, string>;
+  nodeItem: Map<string, string[]>;
   feeds: Map<string, string[][]>;
   itemNames: Map<string, string>;
   passive: Set<string>;
   clouds: Set<string>;
   /** Every device's name, also those the scenario hides. */
   names: Map<string, string>;
+  /** Why a device isn't in the model. */
+  left: Map<string, 'planned' | 'retired' | 'offline'>;
+  /** The same equipment drawn on other pages. */
+  copies: Map<string, string[]>;
 }
 
 const models = new WeakMap<Project, Map<string, Model>>();
@@ -87,12 +93,14 @@ function model(p: Project, stencil: Stencils, scenario?: Scenario): Model {
   const passive = new Set<string>();
   const clouds = new Set<string>();
   const names = new Map<string, string>();
+  const left = new Map<string, 'planned' | 'retired' | 'offline'>();
   for (const pg of p.pages) for (const n of pg.nodes) {
     if (n.type !== 'device') continue;
     const st = stencil(n.data.stencilId);
     names.set(n.id, n.data.name?.trim() || st?.name || 'Device');
     // Already off: it carries nothing and backs nothing up.
-    if (hiddenIn(view, deviceChange(n)) || n.data.status === 'offline') continue;
+    if (hiddenIn(view, deviceChange(n))) { left.set(n.id, deviceChange(n) === 'new' ? 'planned' : 'retired'); continue; }
+    if (n.data.status === 'offline') { left.set(n.id, 'offline'); continue; }
     devices.set(n.id, n);
     pageOf.set(n.id, pg.id);
     if (isPassThrough(n, st)) passive.add(n.id);
@@ -103,15 +111,42 @@ function model(p: Project, stencil: Stencils, scenario?: Scenario): Model {
     if (!adj.has(a)) adj.set(a, new Set());
     adj.get(a)!.add(b);
   };
+  // Cables to an off-page connector: the devices on each side, to join with the page it points to.
+  const offpage = new Map<string, { page: string; to?: string; text: string; devs: Set<string> }>();
+  for (const pg of p.pages) for (const n of pg.nodes) {
+    const d = n.data as { kind?: string; link?: string; text?: string };
+    if (n.type === 'shape' && d.kind === 'offpage') offpage.set(n.id, { page: pg.id, to: d.link?.startsWith('page:') ? d.link.slice(5) : undefined, text: (d.text ?? '').trim().toLowerCase(), devs: new Set() });
+  }
   for (const pg of p.pages) for (const e of pg.edges) {
-    if (!devices.has(e.source) || !devices.has(e.target) || e.source === e.target) continue;
-    if (hiddenIn(view, cableChange(e, byId))) continue;
-    if (NOT_NETWORK_CABLE.has(e.data?.cable ?? '')) continue;
+    if (e.source === e.target || hiddenIn(view, cableChange(e, byId)) || NOT_NETWORK_CABLE.has(e.data?.cable ?? '')) continue;
+    const op = offpage.get(e.source) ?? offpage.get(e.target);
+    if (op) { const other = offpage.has(e.source) ? e.target : e.source; if (devices.has(other)) op.devs.add(other); continue; }
+    if (!devices.has(e.source) || !devices.has(e.target)) continue;
     const role = edgeRole(pg.nodes, e, stencil);
     if (role === 'console') continue;
+    // HA sync and management links don't carry the users' traffic. A port label that merely mentions "mgmt" isn't one.
+    if (role === 'ha') continue;
     if (role === 'mgmt' && (e.data?.role === 'mgmt' || MGMT_PORT.test(`${e.sourceHandle ?? ''} ${e.targetHandle ?? ''}`))) continue;
     link(e.source, e.target);
     link(e.target, e.source);
+  }
+  // An off-page connector and the one on the page it points to that points back (by its text when there are several).
+  for (const [id, a] of offpage) {
+    if (!a.to) continue;
+    const back = [...offpage].filter(([oid, b]) => oid !== id && b.page === a.to && b.to === a.page);
+    const pair = back.length === 1 ? back[0][1] : back.find(([, b]) => b.text === a.text)?.[1];
+    if (pair) for (const x of a.devs) for (const y of pair.devs) { link(x, y); link(y, x); }
+  }
+  // The same equipment drawn on two pages (a detail page repeats the core switch): one device.
+  const sameName = new Map<string, string[]>();
+  const copies = new Map<string, string[]>();
+  for (const [id] of devices) {
+    const k = (devices.get(id)!.data.name ?? '').trim().toLowerCase();
+    if (k && !passive.has(id)) sameName.set(k, [...(sameName.get(k) ?? []), id]);
+  }
+  for (const ids of sameName.values()) {
+    if (new Set(ids.map((id) => pageOf.get(id))).size !== ids.length) continue; // two of a name on one page: two devices
+    for (const a of ids) { copies.set(a, ids.filter((b) => b !== a)); for (const b of ids) if (a !== b) link(a, b); }
   }
   // The way out, part by part (a branch drawn on its own page with no link to HQ has its own): the Internet, else the
   // carrier's hand-off, else the firewall or router, else the core, else the best-connected device.
@@ -149,7 +184,7 @@ function model(p: Project, stencil: Stencils, scenario?: Scenario): Model {
   const outName = [...new Set([...outOf.values()].flat())].join(' / ');
   // Power, rack by rack. An item is keyed by its rack too (item ids are only unique within a rack).
   const itemNode = new Map<string, string | undefined>();
-  const nodeItem = new Map<string, string>();
+  const nodeItem = new Map<string, string[]>();
   let feeds = new Map<string, string[][]>();
   const itemNames = new Map<string, string>();
   for (const r of p.racks ?? []) {
@@ -160,7 +195,7 @@ function model(p: Project, stencil: Stencils, scenario?: Scenario): Model {
       if (it.nodeId && !d) continue;
       const k = ik(r.id, it.id);
       itemNode.set(k, it.nodeId);
-      if (it.nodeId) nodeItem.set(it.nodeId, k);
+      if (it.nodeId) nodeItem.set(it.nodeId, [...(nodeItem.get(it.nodeId) ?? []), k]);
       const src = sourceOf(it, d, d ? stencil(d.data.stencilId) : undefined);
       let nm = d ? names.get(d.id)! : `${src?.label ?? it.label ?? 'PDU'} in ${r.name}`;
       const n = (used.get(nm) ?? 0) + 1;
@@ -181,7 +216,7 @@ function model(p: Project, stencil: Stencils, scenario?: Scenario): Model {
     for (const [k, sup] of feeds) if (!live.has(k) && sup.some((srcs) => srcs.some((x) => live.has(x)))) { live.add(k); changed = true; }
   }
   feeds = new Map([...feeds].filter(([k]) => live.has(k)).map(([k, sup]) => [k, sup.map((srcs) => srcs.filter((x) => live.has(x))).filter((x) => x.length)] as [string, string[][]]).filter(([, sup]) => sup.length));
-  const m: Model = { devices, pageOf, adj, roots, outOf, outName, itemNode, nodeItem, feeds, itemNames, passive, clouds, names };
+  const m: Model = { devices, pageOf, adj, roots, outOf, outName, itemNode, nodeItem, feeds, itemNames, passive, clouds, names, left, copies };
   per.set(key, m);
   return m;
 }
@@ -238,16 +273,20 @@ function neighbours(m: Model, id: string): Set<string> {
 export function failureImpact(p: Project, ref: FailRef, stencil: Stencils, scenario?: Scenario): Impact {
   const m = model(p, stencil, scenario);
   const failedNode = 'nodeId' in ref ? ref.nodeId : m.itemNode.get(ref.itemId);
-  const failedItem = 'nodeId' in ref ? m.nodeItem.get(ref.nodeId) : ik(ref.rackId, ref.itemId);
+  const failedItems = 'nodeId' in ref ? m.nodeItem.get(ref.nodeId) ?? [] : [ik(ref.rackId, ref.itemId)];
   const name = nameOf(m, ref);
-  const { off, partial } = powerLoss(m, new Set(failedItem ? [failedItem] : []));
+  if ('nodeId' in ref && m.left.has(ref.nodeId)) return { name, down: [], backup: [], outName: m.outName, hidden: m.left.get(ref.nodeId) };
+  const { off, partial } = powerLoss(m, new Set(failedItems));
   const down: Hit[] = [];
   const backup: Hit[] = [];
   const hit = (id: string, why: Hit['why'], detail: string): Hit => ({ id, name: m.names.get(id)!, pageId: m.pageOf.get(id)!, why, detail });
-  const gone = new Set<string>(failedNode ? [failedNode] : []);
+  // The failed device and its drawings on other pages: one piece of equipment.
+  const gone = new Set<string>(failedNode ? [failedNode, ...(m.copies.get(failedNode) ?? [])] : []);
   for (const item of off) {
     const nid = m.itemNode.get(item);
-    if (!nid || nid === failedNode) continue;
+    if (!nid || gone.has(nid)) continue;
+    // Mounted in two racks: down only when every place it is plugged in has lost power.
+    if (!(m.nodeItem.get(nid) ?? []).every((k) => off.has(k))) continue;
     gone.add(nid);
     if (!m.passive.has(nid) && !m.clouds.has(nid)) down.push(hit(nid, 'power', `all its power comes through ${name}`));
   }
@@ -291,7 +330,12 @@ export interface SinglePoint {
 /** Every device and rack PDU whose failure takes something else down, the worst first. */
 export function singlePoints(p: Project, stencil: Stencils, scenario?: Scenario): SinglePoint[] {
   const m = model(p, stencil, scenario);
-  const refs: FailRef[] = [...m.devices.keys()].filter((id) => !m.passive.has(id) && !m.clouds.has(id)).map((nodeId) => ({ nodeId }));
+  const seen = new Set<string>();
+  const refs: FailRef[] = [...m.devices.keys()].filter((id) => {
+    if (m.passive.has(id) || m.clouds.has(id) || seen.has(id)) return false;
+    for (const c of m.copies.get(id) ?? []) seen.add(c); // listed once, not once per page
+    return true;
+  }).map((nodeId) => ({ nodeId }));
   for (const r of p.racks ?? []) for (const it of r.items) if (it.kind === 'pdu' && [...m.feeds.values()].some((s) => s.some((x) => x.includes(ik(r.id, it.id))))) refs.push({ rackId: r.id, itemId: it.id });
   const out: SinglePoint[] = [];
   for (const ref of refs) {

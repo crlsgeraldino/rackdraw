@@ -326,5 +326,113 @@ describe('switch output: what the testers pasted', () => {
     assert.equal(plan.cables.length, 30, JSON.stringify(plan.skipped.slice(0, 2)));
     assert.equal(plan.devices.find((d) => d.name === 'BIG2')?.stencilId, 'switch-48');
   });
+
+  it('Dell, UniFi / Netgear, Cisco SB, Extreme, FortiSwitch, Comware, MikroTik, Junos detail and tables, Linux', () => {
+    const n = (txt: string[]) => parseSwitchOutput(txt.join('\n')).neighbors.map((x) => [x.localPort, x.remote, x.remotePort ?? '']);
+    assert.deepEqual(n([
+      'OS10# show lldp neighbors',
+      'Loc PortID          Rem Host Name        Rem Port Id                 Rem Chassis Id',
+      '--------------------------------------------------------------------------------------',
+      'ethernet1/1/1       S4148-2              ethernet1/1/1               90:b1:1c:f4:a5:23',
+    ]), [['ethernet1/1/1', 'S4148-2', 'ethernet1/1/1']]);
+    assert.deepEqual(n([
+      '(UBNT EdgeSwitch) #show lldp remote-device all',
+      'Interface RemID   Chassis ID          Port ID           System Name',
+      '--------- ------- ------------------- ----------------- -----------------',
+      '0/1       1       00:11:22:33:44:55   0/24              core-sw',
+    ]), [['0/1', 'core-sw', '0/24']]);
+    const sb = parseSwitchOutput(['SG350#show lldp neighbors',
+      '  Port        Device ID          Port ID          System Name    Capabilities  TTL',
+      '--------- ----------------- ----------------- ----------------- ------------ -----',
+      'gi1/0/1    00:11:22:33:44:55  gi1/0/24          switch2          B, R         98'].join('\n')).neighbors;
+    assert.deepEqual(sb.map((x) => [x.localPort, x.remote, x.remotePort, x.kind]), [['gi1/0/1', 'switch2', 'gi1/0/24', 'switch']]);
+    assert.deepEqual(n([
+      'X460.1 # show lldp neighbors',
+      'Port     Chassis ID           Port ID              TTL  Age  System Name',
+      '===============================================================================',
+      '1:1      00:04:96:1F:A5:43    1:1                  120   23  X460-48t',
+    ]), [['1:1', 'X460-48t', '1:1']]);
+    const fs = parseSwitchOutput(['FS224D # get switch lldp neighbors-summary',
+      '  Portname    Status   Device-name               TTL   Capability  MED-type  Port-ID',
+      '  __________  _______  ________________________  ____  __________  ________  _______',
+      '  port1       Up       FS224D3W00000001          120   BR          -         port1'].join('\n')).neighbors;
+    assert.deepEqual(fs.map((x) => [x.localPort, x.remote, x.remotePort]), [['port1', 'FS224D3W00000001', 'port1']]);
+    assert.deepEqual(n([
+      '<HPE>display lldp neighbor-information list',
+      'System Name         Local Interface Chassis ID      Port ID',
+      'Sysname-2           GE1/0/1         3822-d666-ba00  GigabitEthernet1/0/2',
+    ]), [['GE1/0/1', 'Sysname-2', 'GigabitEthernet1/0/2']]);
+    assert.deepEqual(n([
+      '<HPE>display lldp neighbor-information',
+      'LLDP neighbor-information of port 1[GigabitEthernet1/0/1]:',
+      ' Chassis ID              : 3822-d666-ba00',
+      ' Port ID                 : GigabitEthernet1/0/2',
+      ' System name             : Sysname-2',
+      ' Management address      : 10.0.0.2',
+    ]), [['GigabitEthernet1/0/1', 'Sysname-2', 'GigabitEthernet1/0/2']]);
+    assert.deepEqual(n([
+      '[admin@MikroTik] > /ip neighbor print',
+      ' # INTERFACE ADDRESS          MAC-ADDRESS       IDENTITY   VERSION    BOARD',
+      ' 0 ether1    192.168.88.2     00:0C:42:00:00:01 hAP-office 6.48.6     RB951',
+    ]), [['ether1', 'hAP-office', '']]);
+    assert.deepEqual(n([
+      'admin@EX> show lldp neighbors interface ge-0/0/1',
+      'LLDP Neighbor Information:',
+      'Local Information:',
+      'Index: 2 Time to live: 120 Time mark: Tue Dec  9 10:00:00 2026 Age: 20 secs',
+      'Local Interface    : ge-0/0/1',
+      'Chassis ID         : 00:11:22:33:44:01',
+      'Port ID            : ge-0/0/0',
+      'System name        : ex-dist-1',
+    ]), [['ge-0/0/1', 'ex-dist-1', 'ge-0/0/0']]);
+    const tables = parseSwitchOutput([
+      'admin@EX> show ethernet-switching table',
+      '   Vlan                MAC                 MAC      Age    Logical',
+      '   name                address             flags           interface',
+      '   default             00:aa:bb:cc:dd:ee   D        -      ge-0/0/3.0',
+      'admin@EX> show arp no-resolve',
+      'MAC Address       Address         Interface         Flags',
+      '00:aa:bb:cc:dd:ee 10.0.0.30       irb.0             none',
+      'X460.1 # show fdb',
+      'MAC                     VLAN Name( Tag)  Age  Flags         Port / Virtual Port List',
+      '00:04:96:1f:a5:44       Default(0001) 0000  d m           1:7',
+      '[admin@MikroTik] > /interface bridge host print',
+      ' #       MAC-ADDRESS        VID ON-INTERFACE            BRIDGE',
+      ' 0   D   B8:69:F4:11:22:33      ether2                  bridge',
+      ' 1   DL  B8:69:F4:00:00:01      bridge                  bridge',
+      'OS10# show mac address-table',
+      'VlanId        Mac Address           Type          Interface',
+      '1             00:00:15:c6:ca:49     dynamic       ethernet1/1/5',
+      'FS224D # diagnose switch mac-address list',
+      'MAC: 00:0c:29:aa:bb:cc  VLAN: 10 Port: port3(port-id 3)',
+      '$ ip neigh',
+      '192.168.1.50 dev eth0 lladdr 00:11:22:33:44:99 REACHABLE',
+    ].join('\n'));
+    assert.deepEqual(tables.macs.map((x) => [x.mac, x.port]), [
+      ['00aabbccddee', 'ge-0/0/3.0'], ['000496 1fa544'.replace(' ', ''), '1:7'], ['b869f4112233', 'ether2'], ['000015c6ca49', 'ethernet1/1/5'], ['000c29aabbcc', 'port3'],
+    ]);
+    assert.deepEqual(tables.arps.map((x) => x.ip), ['10.0.0.30', '192.168.1.50']);
+  });
+
+  it('the ARP tables the dialog lists', () => {
+    const o = parseSwitchOutput([
+      'X460.1 # show iparp',
+      'VR       Destination      Mac                Age  Static  VLAN     VID   Port',
+      'VR-Default 10.0.0.1       00:04:96:aa:bb:01  1    NO      Default  1     1:1',
+      '[admin@MikroTik] > /ip arp print',
+      ' #   ADDRESS         MAC-ADDRESS       INTERFACE',
+      ' 0 D 192.168.88.10   00:11:22:33:44:02 bridge',
+      'SG350#show arp',
+      'VLAN    Interface     IP address        HW address          status',
+      'vlan 1  gi1/0/1       10.0.0.5          00:11:22:33:44:03   dynamic',
+      'OS10# show ip arp',
+      'Address        Hardware Address    Interface       Egress Interface',
+      '10.0.0.6       00:11:22:33:44:04   vlan1           ethernet1/1/1',
+      'OS6#show arp',
+      'IP Address       MAC Address        Interface  Type   Age',
+      '10.0.0.7         0011.2233.4405     Vl1        Dynamic 0h 1m',
+    ].join('\n'));
+    assert.deepEqual(o.arps.map((x) => x.ip), ['10.0.0.1', '192.168.88.10', '10.0.0.5', '10.0.0.6', '10.0.0.7']);
+  });
 });
 

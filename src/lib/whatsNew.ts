@@ -14,10 +14,10 @@ export const RELEASES: ReleaseNotes[] = [
     version: '1.25.0',
     title: 'Switch output, failure impact and cutover plans',
     items: [
-      'Data → Excel Data → Import from switch output: paste show cdp / lldp neighbors, the MAC address table and the ARP table, and the cables (and missing devices) are drawn for you. Nothing connects to the switch.',
+      'Data → Excel Data → Import from switch output: paste show cdp / lldp neighbors, the MAC address table and the ARP table (Cisco, Aruba / HPE, Juniper, Dell, UniFi / Netgear, Extreme, FortiSwitch, MikroTik), and the cables (and missing devices) are drawn for you. Nothing connects to the switch.',
       'Right-click a device → What if this fails?: what goes down (cables and rack power cords) is outlined in red, what runs on a backup in amber. Review → Failure Impact lists every single point of failure.',
       'Review → Cutover Plan: the job from Current vs Proposed as a numbered work order (mount, move each cable from port to port, connect, remove, check), with the way back. Word or CSV.',
-      'File → Contractor copy: a copy of the client without IPs, serials, contacts, costs and notes, to send to a cabling contractor or a prospect.',
+      'File → Contractor copy: a copy of the client without IPs, serials, contacts, costs and notes (also where they were typed into shapes), to send to a cabling contractor or a prospect.',
       'File → Export for IT Glue: equipment, contacts and the site as IT Glue import files.',
     ],
   },

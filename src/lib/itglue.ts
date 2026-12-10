@@ -52,6 +52,21 @@ const TYPE_BY_NAME: [RegExp, string][] = [
   [/\b(smartphone|iphone|tablet|ipad)\b/, 'Mobile Device'], [/\b(phone|handset|voip)\b/, 'Phone'], [/\b(camera|nvr|dvr)\b/, 'Camera'],
   [/\b(laptop|notebook|thinkpad)\b/, 'Laptop'], [/\b(workstation|desktop|pc|optiplex|thinkcentre)\b/, 'Workstation'], [/\bmodem\b/, 'Modem'],
 ];
+/**
+ * IT Glue wants the area code and number, without the country code: "+1 (212) 555-0100" → "212-555-0100".
+ * Other numbers (other countries, short ones) are kept as typed.
+ */
+export function itgPhone(raw: string): string {
+  const t = raw.trim();
+  if (!t) return '';
+  const ext = /\s*(?:x|ext\.?|extension)\s*(\d+)\s*$/i.exec(t);
+  const body = ext ? t.slice(0, ext.index) : t;
+  const digits = body.replace(/\D/g, '');
+  const nanp = digits.length === 11 && digits[0] === '1' ? digits.slice(1) : digits.length === 10 && !body.trim().startsWith('+') ? digits : '';
+  const out = nanp ? `${nanp.slice(0, 3)}-${nanp.slice(3, 6)}-${nanp.slice(6)}` : body.trim();
+  return ext ? `${out} x${ext[1]}` : out;
+}
+
 /** Types counted as end devices (left out unless "PCs, phones, printers…" is ticked). */
 const ENDPOINT_TYPES = ['Workstation', 'Laptop', 'Phone', 'Printer', 'Camera', 'Mobile Device', 'Security Device', 'AV Equipment', 'IoT Device', 'POS Terminal'];
 
@@ -172,7 +187,7 @@ export function itGlueRows(p: Project, stencil: Stencils, o: ITGlueOptions): ITG
   const contacts = (p.contacts ?? []).filter((c) => c.name?.trim()).map((c) => {
     const [first, last] = splitName(c.name);
     const notes = [c.afterHours && 'Call after hours / in an emergency', c.notes].filter(Boolean).join('\n');
-    return [org, first, last, c.role ?? '', location, c.email ?? '', c.phone ?? '', notes];
+    return [org, first, last, c.role ?? '', location, c.email ?? '', itgPhone(c.phone ?? ''), notes];
   });
   const access = accessLines(p.access).map(([k, v]) => `${k}: ${v}`).join('\n');
   const lines = (p.address ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);

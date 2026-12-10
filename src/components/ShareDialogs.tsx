@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { notify } from '@/components/MessageHost';
 import { downloadBlob, safeName } from '@/lib/export';
 import { itGlueRows, itGlueZip, type ITGlueOptions } from '@/lib/itglue';
-import { ALL_REDACT, REDACT_OPTIONS, redactProject, type RedactOptions } from '@/lib/redact';
+import { DEFAULT_REDACT, REDACT_OPTIONS, redactProject, type RedactOptions } from '@/lib/redact';
 import { useEscape } from '@/lib/useEscape';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
@@ -32,7 +32,7 @@ function Shell({ title, sub, onClose, children, footer }: { title: string; sub: 
 
 export function ContractorCopyDialog({ onClose, onDone }: { onClose: () => void; onDone?: () => void }) {
   const project = useCurrentProject();
-  const [o, setO] = useState<RedactOptions>(ALL_REDACT);
+  const [o, setO] = useState<RedactOptions>(DEFAULT_REDACT);
   const make = () => {
     // A second copy gets a number, so the client list doesn't show two of the same name.
     const taken = new Set(Object.values(useDiagram.getState().projects).map((x) => x.name));

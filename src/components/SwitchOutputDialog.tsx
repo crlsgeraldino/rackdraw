@@ -14,12 +14,18 @@ import { useCurrentProject } from '@/store/useDiagramStore';
 import { CableImportDialog } from './CableImportDialog';
 
 const COMMANDS = [
-  ['Cisco', 'show cdp neighbors · show lldp neighbors (or … detail) · show mac address-table · show ip arp'],
-  ['Cisco Nexus', 'show cdp / lldp neighbors (or … detail) · show mac address-table · show ip arp'],
+  ['Cisco (IOS, Nexus)', 'show cdp neighbors · show lldp neighbors (or … detail) · show mac address-table · show ip arp'],
+  ['Cisco small business', 'show lldp neighbors · show mac address-table · show arp'],
   ['Aruba / HPE', 'show lldp info remote-device (or … <port>) · show mac-address · show arp'],
   ['Aruba CX', 'show lldp neighbor-info (or … <port>) · show mac-address-table · show arp'],
-  ['Juniper', 'show lldp neighbors'],
-  ['Windows', 'arp -a (to add IPs to the MAC table)'],
+  ['HPE Comware', 'display lldp neighbor-information (list) · display mac-address · display arp'],
+  ['Juniper', 'show lldp neighbors (or … interface <port>) · show ethernet-switching table · show arp no-resolve'],
+  ['Dell', 'show lldp neighbors (OS10) · show lldp remote-device all (OS6) · show mac address-table · show arp'],
+  ['UniFi / Netgear', 'show lldp remote-device all · show mac-addr-table · show arp'],
+  ['Extreme', 'show lldp neighbors · show fdb · show iparp'],
+  ['FortiSwitch', 'get switch lldp neighbors-summary · diagnose switch mac-address list'],
+  ['MikroTik', '/ip neighbor print · /interface bridge host print · /ip arp print'],
+  ['Windows / Linux', 'arp -a · ip neigh (to add IPs to the MAC table)'],
 ];
 
 export function SwitchOutputDialog({ onClose }: { onClose: () => void }) {

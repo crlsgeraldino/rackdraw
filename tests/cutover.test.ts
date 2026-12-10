@@ -100,4 +100,17 @@ describe('cutover plan', () => {
     assert.deepEqual(ports, ['2', '8', '11', '12']);
     assert.ok(texts.some((t) => t.startsWith('Re-plug File server') && t.includes('outlet 2')), texts.join('\n'));
   });
+
+  it('a swap says to unplug both first; two new cables on one port are flagged', () => {
+    const q = p();
+    q.pages[0].nodes.push(dev('sw', 'switch-24-poe', { name: 'Access SW' }));
+    q.pages[0].edges.push(cab('pp', 'PP1', 'sw', 'P1', { change: 'remove' }), cab('pp', 'PP2', 'sw', 'P2', { change: 'remove' }),
+      cab('pp', 'PP1', 'sw', 'P2', { change: 'new' }), cab('pp', 'PP2', 'sw', 'P1', { change: 'new' }),
+      cab('pc', 'NIC', 'fw', 'HA', { change: 'new' }), cab('prn', 'NIC', 'fw', 'HA', { change: 'new' }));
+    const plan = cutoverPlan(q, st);
+    const swaps = plan.steps.filter((s) => s.section === 'move' && /unplug both first/.test(s.detail));
+    assert.equal(swaps.length, 2, plan.steps.map((s) => `${s.text} | ${s.detail}`).join('\n'));
+    assert.ok(plan.steps.some((s) => s.section === 'prep' && /two new cables on .*FW01 HA/.test(s.text)), plan.steps.map((s) => s.text).join('\n'));
+  });
 });
+

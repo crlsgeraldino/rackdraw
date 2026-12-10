@@ -65,7 +65,9 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
   to device and port, type, label, length, VLAN) becomes cables; devices are found by name and ports by label
   ("Gi1/0/14", "14"), rows that can't be drawn are listed with the reason, and missing devices can be added.
 - **Import from switch output** (Data → Excel Data): paste what a switch printed - `show cdp neighbors`, `show lldp
-  neighbors` (or their detail forms; Cisco, Aruba / HPE, Juniper), the MAC address table and the ARP table - and its
+  neighbors` (or their detail forms; Cisco IOS / Nexus / small business, Aruba / HPE / Comware, Juniper, Dell,
+  UniFi / Netgear, Extreme, FortiSwitch, MikroTik; `arp -a` and `ip neigh` too), the MAC address table and the ARP
+  table - and its
   neighbours become cables, ports with one device behind them are matched by MAC or IP, and devices the drawing doesn't
   have can be added (phones, access points, switches and routers get the right shape). Offline: nothing logs in.
 - **Failure impact** (right-click a device → What if this fails?, or Review → Failure Impact): what goes down when a
@@ -146,8 +148,9 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
 - **Check Diagram** (Review): duplicate IPs, IPs outside the plan, ports used twice, unconnected uplinks, VLAN
   mismatches, warranties ending, missing details; click a problem to go to it.
 - **Share** (File → Share): a **Contractor copy** - a copy of the client without IP and MAC addresses (also those
-  typed into shapes and notes), serials, contacts and site access, costs, notes and photos, for a cabling contractor
-  or a prospect - and **Export for IT Glue**: the equipment (type, status, IP, gateway, MAC, serial, make and model,
+  typed into shapes and notes; version numbers like "IOS 15.2.7.3" stay), serials, contacts and site access, costs,
+  notes and photos - and anything typed in shapes that repeats them, plus passwords and door codes typed after their
+  label - for a cabling contractor or a prospect (floor plan backgrounds stay unless ticked) - and **Export for IT Glue**: the equipment (type, status, IP, gateway, MAC, serial, make and model,
   rack position, dates), contacts and the site as IT Glue's configuration, contact and location import files.
 - **Templates** (File → New): small, medium and large networks with racks and IP plans, a PAN-to-WAN reference, a
   server rack and a floor plan; save your own clients as templates.
