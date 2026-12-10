@@ -157,7 +157,7 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
           )}
           <span className="flex-1" />
           <button className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40" disabled={!map} onClick={copy}>Copy</button>
-          <button className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40" disabled={!devices.length} onClick={() => downloadBlob(`${safeName(project.name)} port maps.csv`, new Blob(['﻿' + portMapCsv(allMaps())], { type: 'text/csv;charset=utf-8' }))}>
+          <button className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40" disabled={!devices.length} onClick={() => downloadBlob(`${safeName(project.name)} port maps.csv`, new Blob(['\ufeff' + portMapCsv(allMaps())], { type: 'text/csv;charset=utf-8' }))}>
             CSV (all)
           </button>
           <button className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40" disabled={!devices.length} onClick={() => printSheets(portMapHtml(allMaps(), project.name, onlyUsed))}>

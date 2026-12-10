@@ -55,7 +55,7 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
   const [header, data] = tab === 'devices' ? [DEV_HEADER, devRows] : tab === 'circuits' ? [CIR_HEADER, cirRows] : tab === 'renewals' ? [RENEWAL_HEADER, renewalTable(renewals)] : [FORECAST_HEADER, forecastRows(forecast)];
   const file = `${safeName(project.name)}-${tab === 'devices' ? 'lifecycle' : tab === 'circuits' ? 'circuits' : tab === 'renewals' ? 'renewals' : 'replacement-forecast'}`;
   const toExcel = () => downloadBlob(`${file}.xlsx`, new Blob([writeXlsx(tab === 'devices' ? 'Lifecycle' : tab === 'circuits' ? 'Circuits' : tab === 'renewals' ? 'Renewals' : 'Replacement forecast', header, data) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const toCsv = () => downloadBlob(`${file}.csv`, new Blob(['﻿' + csvOf([header, ...data])], { type: 'text/csv;charset=utf-8' }));
+  const toCsv = () => downloadBlob(`${file}.csv`, new Blob(['\ufeff' + csvOf([header, ...data])], { type: 'text/csv;charset=utf-8' }));
   const goTo = (deviceId: string) => {
     const pg = project.pages.find((x) => x.nodes.some((n) => n.id === deviceId));
     if (!pg) return;

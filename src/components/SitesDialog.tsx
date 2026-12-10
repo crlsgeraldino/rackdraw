@@ -33,7 +33,7 @@ export function SitesDialog({ onClose }: { onClose: () => void }) {
   const table = () => [SITE_TABLE, ...siteTableRows(sites, currency), [], ['Link from', 'To', 'Cables', 'Types'], ...links.map((l) => [l.a, l.b, String(l.cables), l.types])];
   const csv = () => {
     // csvMinimal guards cells Excel would read as a formula ("-1 Basement", "=..."), as the other exports do.
-    downloadBlob(`${safeName(project.name)} sites.csv`, new Blob(['﻿' + table().map((r) => r.map(csvMinimal).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    downloadBlob(`${safeName(project.name)} sites.csv`, new Blob(['\ufeff' + table().map((r) => r.map(csvMinimal).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   };
   const copy = async () => {
     try {

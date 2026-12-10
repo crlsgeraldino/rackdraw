@@ -198,7 +198,7 @@ export function ChangeLogDialog({ onClose }: { onClose: () => void }) {
           <button
             type="button" disabled={!shown.length}
             className="rounded border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-40"
-            onClick={() => downloadBlob(`${safeName(project.name)} change log.csv`, new Blob(['﻿' + changeLogCsv(shown)], { type: 'text/csv;charset=utf-8' }))}
+            onClick={() => downloadBlob(`${safeName(project.name)} change log.csv`, new Blob(['\ufeff' + changeLogCsv(shown)], { type: 'text/csv;charset=utf-8' }))}
           >
             CSV{shown.length !== log.length ? ' (filtered)' : ''}
           </button>

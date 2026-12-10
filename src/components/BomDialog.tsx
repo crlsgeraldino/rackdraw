@@ -80,7 +80,7 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
   const toExcel = () => downloadBlob(`${file}.xlsx`, new Blob([writeXlsx(tab === 'capacity' ? 'Port capacity' : 'Quote', header, rows) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const toCsv = () => {
     const csv = csvOf([header, ...rows]);
-    downloadBlob(`${file}.csv`, new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    downloadBlob(`${file}.csv`, new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
   };
   const copy = async () => {
     try {

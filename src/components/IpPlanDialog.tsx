@@ -62,7 +62,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
   const [header, rows] = tab === 'plan' ? [PLAN_HEADER, planRows] : [IP_HEADER, ipRows];
   const file = `${safeName(project.name)}-${tab === 'plan' ? 'ip-plan' : 'ip-addresses'}`;
   const toExcel = () => downloadBlob(`${file}.xlsx`, new Blob([writeXlsx(tab === 'plan' ? 'IP plan' : 'IP addresses', header, rows) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const toCsv = () => downloadBlob(`${file}.csv`, new Blob(['﻿' + csvOf([header, ...rows])], { type: 'text/csv;charset=utf-8' }));
+  const toCsv = () => downloadBlob(`${file}.csv`, new Blob(['\ufeff' + csvOf([header, ...rows])], { type: 'text/csv;charset=utf-8' }));
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(tsvOf([header, ...rows]));
