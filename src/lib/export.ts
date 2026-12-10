@@ -1,4 +1,6 @@
 import { expandHF, hasHeaderFooter } from './headerFooter';
+import { accessLines, CONTACT_HEADER, contactTable, RENEWAL_HEADER, renewalRows, renewalTable } from './clientInfo';
+import { printScale } from './printScale';
 import { patchRows, rackCables, rackPortStates } from './rackPatching';
 import { allPaths, pathLength, type TraceHop } from './trace';
 import { bomRows, quotedBom } from './bom';
@@ -30,6 +32,7 @@ import { isRackdrawPackage, packRackdraw, RACKDRAW_EXT, RACKDRAW_MIME, RackdrawF
 import { FRAME_COLOR, isDocumented, portLink, type AppNode, type CableData, type Page, type Project, type Rack, type StencilDef, type StencilLibraryFile } from './types';
 import { safeColor } from './safe';
 import { borderHasTitle, borderLayout, borderText, type BorderPart } from './borders';
+import { pageBackground, projectBackground } from './backgrounds';
 import { csvOf } from './csv';
 import { photoForReport, photoSubjects } from './photos';
 import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
@@ -251,7 +254,7 @@ export function rackRows(p: Project) {
       return {
         rack: r.name,
         position: rackLabel(it),
-        height: `${it.height}U`,
+        height: it.zeroU ? '0U' : `${it.height}U`,
         depth: it.depth === 'full' ? 'Full' : it.depth === 'front' ? 'Front' : 'Rear',
         item: it.kind === 'device' ? d?.name ?? 'Missing device' : it.label ?? it.kind,
         model: d?.model ?? '',
@@ -290,7 +293,7 @@ export function cablePathRows(p: Project) {
 /* ---------- rack elevations ---------- */
 
 /** Renders a rack's front and rear elevations side by side into a PNG, using the same component as the screen. */
-export async function renderRack(p: Project, stored: Rack, scenario = p.display?.scenario) {
+export async function renderRack(p: Project, stored: Rack, scenario = p.display?.scenario, o: { svg?: boolean } = {}) {
   const devices = new Map(allDevices(p).map((n) => [n.id, n]));
   // The rack as the scenario shows it (Review → Scenario), as on screen.
   const scn = rackInScenario(stored, devices as Map<string, AppNode>, scenario);
@@ -314,10 +317,25 @@ export async function renderRack(p: Project, stored: Rack, scenario = p.display?
     );
     const size = rackSize(rack);
     const gap = 40;
-    const k = 2; // print resolution
+    if (o.svg) {
+      // Both faces side by side in one SVG: printed as lines and text, so it stays sharp at any size.
+      const faces = [...(host.firstElementChild?.children ?? [])] as SVGSVGElement[];
+      const width = size.width * 2 + gap;
+      const inner = faces.map((svg, i) => {
+        const c = svg.cloneNode(true) as SVGSVGElement;
+        c.setAttribute('x', String(i * (size.width + gap)));
+        c.setAttribute('y', '0');
+        c.setAttribute('width', String(size.width));
+        c.setAttribute('height', String(size.height));
+        return new XMLSerializer().serializeToString(c);
+      }).join('');
+      const markup = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${size.height}" viewBox="0 0 ${width} ${size.height}"><rect width="100%" height="100%" fill="#fff"/>${inner}</svg>`;
+      return { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`, width, height: size.height };
+    }
+    const k = printScale(size.width * 2 + gap, size.height); // print resolution
     const canvas = document.createElement('canvas');
-    canvas.width = (size.width * 2 + gap) * k;
-    canvas.height = size.height * k;
+    canvas.width = Math.round((size.width * 2 + gap) * k);
+    canvas.height = Math.round(size.height * k);
     const ctx = canvas.getContext('2d')!;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -341,20 +359,24 @@ export async function renderRack(p: Project, stored: Rack, scenario = p.display?
 /** What a "selection only" picture keeps: these items, and the cables between them. */
 export interface Only { nodes: Set<string>; edges: Set<string> }
 
-async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only) {
-  const pad = 60;
-  const width = Math.max(800, Math.ceil(bounds.width + pad * 2));
-  const height = Math.max(500, Math.ceil(bounds.height + pad * 2));
+/** Size (CSS px) of the picture taken of `bounds`, with a margin around the drawing. */
+const PAD = 60;
+const pictureSize = (bounds: Rect) => ({ width: Math.max(800, Math.ceil(bounds.width + PAD * 2)), height: Math.max(500, Math.ceil(bounds.height + PAD * 2)) });
+
+async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only, transparent = false, pixelRatio = 2) {
+  const pad = PAD;
+  const { width, height } = pictureSize(bounds);
   const vp = getViewportForBounds(bounds, width, height, 0.2, 2, `${pad}px`);
   const el = document.querySelector<HTMLElement>('.react-flow__viewport');
   if (!el) throw new Error('Canvas not found');
   // The page colour (Design → Backgrounds), as drawn on the sheet.
   const sheetBg = document.querySelector<HTMLElement>('.nc-page-sheet')?.style.backgroundColor || '#ffffff';
   const opts = {
-    backgroundColor: sheetBg,
+    // Transparent for report sheets that draw a background design behind the picture.
+    backgroundColor: transparent ? undefined : sheetBg,
     width,
     height,
-    pixelRatio: 2,
+    pixelRatio,
     style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
     // Leave out resize handles and connection dots (shown on selected items).
     // Non-printing layers (Layer Properties → Print) are tagged nc-noprint; their cables are SVG elements.
@@ -367,6 +389,7 @@ async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only) {
     for (const n of el.querySelectorAll<HTMLElement>('.react-flow__node')) if (!only.nodes.has(n.dataset.id ?? '')) hidden.push(n);
     for (const g of el.querySelectorAll('g.react-flow__edge')) if (!only.edges.has(g.getAttribute('data-id') ?? '')) hidden.push(g.closest('svg') ?? g);
     for (const l of document.querySelectorAll('[data-edge-label]')) if (!only.edges.has(l.getAttribute('data-edge-label') ?? '')) hidden.push(l);
+    for (const c of el.querySelectorAll('.nc-camera-views path')) if (!only.nodes.has(c.getAttribute('data-camera') ?? '')) hidden.push(c);
     hidden.forEach((h) => h.classList.add('nc-export-hide'));
   }
   document.body.classList.add('nc-exporting');
@@ -382,6 +405,12 @@ export async function exportImage(kind: 'png' | 'svg', p: Project, bounds: Rect,
   const { url } = await renderViewport(kind, bounds, only);
   const suffix = only ? '-selection' : p.pages.length > 1 && pageName ? `-${safeName(pageName)}` : '';
   download(`${safeName(p.name)}${suffix}.${kind}`, url);
+}
+
+/** Title of a page's sheet in every report (PDF, print, Word, slides): per page when the drawing has several. */
+export function pageSheetTitle(p: Project, pg: Page) {
+  if (p.pages.filter((x) => !x.background).length <= 1) return 'Network diagram';
+  return `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}`;
 }
 
 /* ---------- title block ---------- */
@@ -404,13 +433,17 @@ export function titleBlockCells(p: Project, sheetTitle: string, sheet?: string):
 /* ---------- PDF ---------- */
 
 /** Captures the canvas for one page (the editor switches to it first), or null if the page is empty. */
-export type PageRenderer = (page: Page) => Promise<{ url: string; width: number; height: number } | null>;
+/** `svg`: capture as SVG (drawn as lines and text when printed, so it stays sharp) rather than a PNG. */
+export type PageRenderer = (page: Page, o?: { transparent?: boolean; svg?: boolean }) => Promise<{ url: string; width: number; height: number } | null>;
 
 /** Captures the live canvas showing `bounds`. */
-export const renderCanvasPng = (bounds: Rect) => renderViewport('png', bounds);
+export const renderCanvasPng = (bounds: Rect, transparent = false) => {
+  const { width, height } = pictureSize(bounds);
+  return renderViewport('png', bounds, undefined, transparent, printScale(width, height));
+};
 
 /** Captures the live canvas as SVG, with the transform used (to place things on the picture). */
-export const renderCanvasSvg = (bounds: Rect) => renderViewport('svg', bounds);
+export const renderCanvasSvg = (bounds: Rect, transparent = false) => renderViewport('svg', bounds, undefined, transparent);
 
 /**
  * Options for the PDF report. `proposal`: every diagram page and rack twice, as the network is today and after the job,
@@ -420,6 +453,11 @@ export interface PdfOptions { proposal?: { show: (s: Scenario | undefined) => Pr
 
 const VIEW_NAME: Record<Scenario, string> = { current: 'current', proposed: 'proposed', changes: 'changes' };
 const VIEW_NO: Record<Scenario, string> = { current: 'C', proposed: 'P', changes: 'X' };
+
+/** The desktop app turns an SVG picture into a one-page PDF of lines and text (electron/main.cjs); not in a browser. */
+type SvgToPdf = (svg: string, width: number, height: number) => Promise<Uint8Array>;
+const desktopSvgToPdf = (): SvgToPdf | undefined =>
+  typeof window === 'undefined' ? undefined : (window as unknown as { rackdrawDesktop?: { svgToPdf?: SvgToPdf } }).rackdrawDesktop?.svgToPdf;
 
 export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfOptions = {}) {
   const { jsPDF } = await import('jspdf');
@@ -457,13 +495,16 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     drawCover(doc, p, W, H);
   }
 
-  const header = (title: string, no = '') => {
+  // Design → Backgrounds: drawn on the picture sheets (diagram pages and racks), behind the heading and picture.
+  const bgDesign = pageBackground(p) !== 'none';
+  const header = (title: string, no = '', art = false) => {
     const at = doc.getCurrentPageInfo().pageNumber - 1;
     sheetTitles[at] = title;
     sheetNos[at] = no;
     if (no && !sheets.some((x) => x.no === no)) sheets.push({ no, title, page: at + 1 });
     // Design → Backgrounds.
     if (look?.pageColor && look.pageColor.toLowerCase() !== '#ffffff') { doc.setFillColor(safeColor(look.pageColor, '#ffffff')); doc.rect(0, 0, W, H, 'F'); }
+    if (art && bgDesign) drawBorderPdf(doc, projectBackground(p, W, H));
     // The border design writes the title (drawn once every sheet exists, for "Page n of m").
     if (titled) return;
     doc.setFont('helvetica', 'bold');
@@ -477,11 +518,35 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     doc.setTextColor(0);
   };
 
-  const picture = (title: string, img: { url: string; width: number; height: number }, no = '') => {
+  /**
+   * Diagram and rack pictures: in the desktop app as lines and text (a one-page PDF from Chromium, placed on the sheet
+   * once the report is finished), else, or if that fails, as a picture at print resolution.
+   */
+  const toVector = desktopSvgToPdf();
+  /** `over`: drawn over the picture (the page legend), on a spare sheet placed on top and then removed. */
+  type Vector = { page: number; x: number; y: number; w: number; h: number; pdf: Uint8Array; over?: () => void };
+  const vectors: Vector[] = [];
+  type Art = { url: string; width: number; height: number };
+  const sharp = async (svg: () => Promise<Art | null>, png: () => Promise<Art | null>): Promise<(Art & { pdf?: Uint8Array }) | null> => {
+    if (toVector) {
+      try {
+        const art = await svg();
+        if (!art) return null;
+        return { ...art, pdf: await toVector(art.url, art.width, art.height) };
+      } catch { /* the picture instead */ }
+    }
+    return png();
+  };
+  const picture = (title: string, img: Art & { pdf?: Uint8Array }, no = ''): Vector | undefined => {
     newPage();
-    header(title, no);
+    header(title, no, true);
     const top = pictureTop;
     const ratio = Math.min((R - L) / img.width, (bottom - top) / img.height);
+    if (img.pdf) {
+      const v: Vector = { page: doc.getCurrentPageInfo().pageNumber, x: L, y: top, w: img.width * ratio, h: img.height * ratio, pdf: img.pdf };
+      vectors.push(v);
+      return v;
+    }
     doc.addImage(img.url, 'PNG', L, top, img.width * ratio, img.height * ratio, undefined, 'FAST');
   };
 
@@ -533,11 +598,13 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
       // The logical page shows networks, not equipment: once is enough.
       for (const v of pg.kind === 'logical' ? [undefined] : views) {
         if (opts.proposal) await opts.proposal.show(v);
-        const img = await renderPage(pg);
+        const img = await sharp(() => renderPage(pg, { transparent: bgDesign, svg: true }), () => renderPage(pg, { transparent: bgDesign }));
         if (!img) continue;
-        const t = viewed(p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}` : 'Network diagram', pageSheetNumber(p, pg), v);
-        picture(t.title, img, t.no);
-        legend(pg, v);
+        const t = viewed(pageSheetTitle(p, pg), pageSheetNumber(p, pg), v);
+        const vec = picture(t.title, img, t.no);
+        // Over the picture: drawn now, or over the sharp picture once it is placed (see the end).
+        if (vec) vec.over = () => legend(pg, v);
+        else legend(pg, v);
       }
     }
   } finally {
@@ -548,7 +615,9 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     const no = sheetNo(SHEET_PREFIX.rack, ++rackN);
     for (const v of views) {
       const t = viewed(['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), no, v);
-      picture(t.title, await renderRack(p, rack, v ?? p.display?.scenario), t.no);
+      const scn = v ?? p.display?.scenario;
+      const img = await sharp(() => renderRack(p, rack, scn, { svg: true }), () => renderRack(p, rack, scn));
+      if (img) picture(t.title, img, t.no);
     }
   }
 
@@ -611,6 +680,9 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
   };
 
   const avail = R - L;
+  // Who to call and how to get in come first: what a technician on the way to site needs.
+  table('Contacts', CONTACT_HEADER, [0.17, 0.15, 0.13, 0.2, 0.08, 0.27].map((f) => f * avail), contactTable(p.contacts ?? []));
+  table('Site access', ['Topic', 'Details'], [0.2, 0.8].map((f) => f * avail), accessLines(p.access));
   table('Devices', ['Name', 'Type', 'Model', 'IP', 'Serial', 'Asset tag', 'Rack'], [0.18, 0.16, 0.14, 0.12, 0.13, 0.1, 0.17].map((f) => f * avail),
     deviceRows(p).map((d) => [d.name, d.type, d.model, d.ip, d.serial, d.assetTag, d.rack || d.location]));
   table('Rack contents', ['Rack', 'Position', 'Depth', 'Item', 'Model', 'Serial', 'Asset tag', 'Power'], [0.13, 0.1, 0.07, 0.2, 0.15, 0.14, 0.11, 0.1].map((f) => f * avail),
@@ -656,6 +728,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     table('Circuits', ['On', 'Carrier', 'Circuit ID', 'Type', 'Bandwidth', 'Support phone', 'Contract ends', 'Monthly'], [0.15, 0.15, 0.13, 0.15, 0.1, 0.12, 0.12, 0.08].map((f) => f * avail),
       lc.circuits.map((r) => [r.device, r.carrier, r.circuitId, r.kind, r.bandwidth, r.support, r.contractEnd, r.monthly === '' ? '' : String(r.monthly)]));
   }
+  table('Renewals', RENEWAL_HEADER, [0.12, 0.2, 0.11, 0.09, 0.1, 0.05, 0.07, 0.07, 0.19].map((f) => f * avail), renewalTable(renewalRows(p)).map((r) => r.map(String)));
   table('Connections', ['Page', 'From', 'Port', 'To', 'Port', 'Cable', 'Function', 'VLAN', 'Length', 'Label'], [0.09, 0.15, 0.07, 0.15, 0.07, 0.08, 0.1, 0.07, 0.08, 0.14].map((f) => f * avail),
     connectionRows(p).map((c) => [c.page, c.fromDevice, c.fromPort, c.toDevice, c.toPort, c.cable, c.role, c.vlan, c.length, c.label]));
   table('Port notes', ['Device', 'Port', 'Uplink', 'Link', 'Connected to', 'IP', 'VLAN', 'Notes'], [0.15, 0.07, 0.07, 0.13, 0.2, 0.11, 0.06, 0.21].map((f) => f * avail),
@@ -673,6 +746,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     sheetTitles.splice(1, 0, ...Array<string>(n).fill('Sheet index'));
     sheetNos.splice(1, 0, ...Array<string>(n).fill(''));
     for (const x of sheets) x.page += n;
+    for (const v of vectors) v.page += n;
     let pg = 2;
     doc.setPage(pg);
     header('Sheet index');
@@ -730,7 +804,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
       const ctx = { page: i, pages: total, sheet: sheetTitles[i - 1] ?? '' };
       ([[hf!.header, 20], [hf!.footer, H - 14]] as const).forEach(([parts, y]) => {
         parts.forEach((t, k) => {
-          const s = expandHF(t, p, ctx);
+          const s = pdfText(expandHF(t, p, ctx));
           if (s) doc.text(s, k === 0 ? m : k === 1 ? W / 2 : W - m, y, { align: k === 0 ? 'left' : k === 1 ? 'center' : 'right' });
         });
       });
@@ -746,7 +820,29 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     }
   }
 
-  doc.save(`${safeName(p.name)}.pdf`);
+  const name = `${safeName(p.name)}.pdf`;
+  if (!vectors.length) { doc.save(name); return; }
+  // The sharp pictures go on their sheets (pdf-lib measures from the bottom of the page, jsPDF from the top).
+  // What goes over a sharp picture (its legend) is drawn on a spare sheet at the end, laid over it, then removed.
+  const spares = new Map<Vector, number>();
+  for (const v of vectors) {
+    if (!v.over) continue;
+    doc.addPage();
+    v.over();
+    spares.set(v, doc.getNumberOfPages());
+  }
+  const { PDFDocument } = await import('pdf-lib');
+  const out = await PDFDocument.load(doc.output('arraybuffer'));
+  for (const v of vectors) {
+    const [art] = await out.embedPdf(v.pdf, [0]);
+    const page = out.getPage(v.page - 1);
+    page.drawPage(art, { x: v.x, y: page.getHeight() - v.y - v.h, width: v.w, height: v.h });
+    const spare = spares.get(v);
+    if (spare) page.drawPage(await out.embedPage(out.getPage(spare - 1)));
+  }
+  for (const n of [...spares.values()].sort((a, b) => b - a)) out.removePage(n - 1);
+  // Plain objects (no object streams), as jsPDF writes them: readable by older PDF viewers and print tools too.
+  downloadBlob(name, new Blob([(await out.save({ useObjectStreams: false })) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }));
 }
 
 type Pdf = InstanceType<typeof import('jspdf').jsPDF>;
@@ -810,6 +906,11 @@ function drawBorderPdf(doc: Pdf, parts: BorderPart[]) {
       const style = p.fill && p.stroke ? 'FD' : p.fill ? 'F' : 'S';
       if (p.r) doc.roundedRect(p.x, p.y, p.w, p.h, p.r, p.r, style);
       else doc.rect(p.x, p.y, p.w, p.h, style);
+    } else if (p.t === 'poly') {
+      if (p.pts.length < 3) continue;
+      doc.setFillColor(p.fill);
+      const deltas = p.pts.slice(1).map(([x, y], i) => [x - p.pts[i][0], y - p.pts[i][1]]);
+      doc.lines(deltas, p.pts[0][0], p.pts[0][1], [1, 1], 'F', true);
     } else if (p.t === 'line') {
       doc.setDrawColor(p.stroke);
       doc.setLineWidth(p.width);
@@ -818,7 +919,7 @@ function drawBorderPdf(doc: Pdf, parts: BorderPart[]) {
       doc.setFont('helvetica', p.bold ? 'bold' : 'normal');
       doc.setFontSize(p.size);
       doc.setTextColor(p.color);
-      doc.text(p.text, p.x, p.y, p.up ? { angle: 90 } : { align: p.anchor === 'middle' ? 'center' : p.anchor === 'end' ? 'right' : 'left' });
+      doc.text(pdfText(p.text), p.x, p.y, p.up ? { angle: 90 } : { align: p.anchor === 'middle' ? 'center' : p.anchor === 'end' ? 'right' : 'left' });
     }
   }
   doc.setTextColor(0);
@@ -831,7 +932,9 @@ function drawTitleBlock(doc: Pdf, cells: { label: string; value: string; weight:
   const total = cells.reduce((s, c) => s + c.weight, 0);
   doc.setDrawColor(80);
   doc.setLineWidth(0.8);
-  doc.rect(x, y, w, h);
+  // White, as on the canvas: a background design or page colour doesn't run through it.
+  doc.setFillColor(255, 255, 255);
+  doc.rect(x, y, w, h, 'FD');
   let cx = x;
   cells.forEach((c, i) => {
     const cw = (c.weight / total) * w;
@@ -843,7 +946,7 @@ function drawTitleBlock(doc: Pdf, cells: { label: string; value: string; weight:
     doc.setFont('helvetica', i === 0 ? 'bold' : 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(20);
-    doc.text(doc.splitTextToSize(c.value, cw - 8)[0] ?? '', cx + 4, y + h - 8);
+    doc.text(doc.splitTextToSize(pdfText(c.value), cw - 8)[0] ?? '', cx + 4, y + h - 8);
     cx += cw;
   });
   doc.setTextColor(0);

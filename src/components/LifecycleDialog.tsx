@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEscape } from '@/lib/useEscape';
+import { useMemo, useState } from 'react';
 import { downloadBlob, safeName } from '@/lib/export';
 import { circuitRows, LIFE_STATES, lifecycleRows, SOON_DAYS, whenText, type LifeState } from '@/lib/lifecycle';
 import { FORECAST_HEADER, forecastRows, replacementForecast, type Forecast } from '@/lib/forecast';
@@ -9,6 +10,8 @@ import { writeXlsx } from '@/lib/xlsx';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { usePriceBook } from './usePriceBook';
 import { csvOf } from '@/lib/csv';
+import { RENEWAL_HEADER, renewalRows, renewalTable } from '@/lib/clientInfo';
+import { RenewalsTab } from './RenewalsTab';
 
 const DEV_HEADER = ['Device', 'Model', 'Serial', 'Purchased', 'Warranty ends', 'Warranty', 'End of life', 'End of life in', 'State'];
 const CIR_HEADER = ['Device', 'Carrier', 'Circuit ID', 'Type', 'Bandwidth', 'Static IPs', 'Support phone', 'Account', 'Contract ends', 'Monthly cost'];
@@ -21,17 +24,15 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
   const openPage = useDiagram((s) => s.setActivePage);
   const rows = useMemo(() => lifecycleRows(project), [project]);
   const circuits = useMemo(() => circuitRows(project), [project]);
-  const [tab, setTab] = useState<'devices' | 'circuits' | 'budget'>('devices');
+  const [tab, setTab] = useState<'devices' | 'circuits' | 'renewals' | 'budget'>('devices');
+  const renewals = useMemo(() => renewalRows(project), [project]);
   const { prices, savePrice } = usePriceBook();
   const forecast = useMemo(() => replacementForecast(project, getStencil, prices), [project, prices]);
   const [filter, setFilter] = useState<Filter>(() => (rows.some((r) => r.state === 'expired' || r.state === 'soon') ? 'attention' : 'all'));
   const currency = project.quote?.currency ?? QUOTE_DEFAULTS.currency;
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const rank: Record<LifeState, number> = { expired: 0, soon: 1, ok: 2, unknown: 3 };
   const shown = rows
@@ -42,9 +43,9 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
 
   const devRows = shown.map((r) => [r.device, r.model, r.serial, r.purchase, r.warrantyEnd, whenText(r.warrantyDays), r.endOfLife, whenText(r.eolDays), LIFE_STATES.find((x) => x.value === r.state)!.label]);
   const cirRows = circuits.map((c) => [c.device, c.carrier ?? '', c.circuitId ?? '', c.kind ?? '', c.bandwidth ?? '', c.staticIps ?? '', c.supportPhone ?? '', c.accountNumber ?? '', c.contractEnd ?? '', c.monthlyCost ?? '']);
-  const [header, data] = tab === 'devices' ? [DEV_HEADER, devRows] : tab === 'circuits' ? [CIR_HEADER, cirRows] : [FORECAST_HEADER, forecastRows(forecast)];
-  const file = `${safeName(project.name)}-${tab === 'devices' ? 'lifecycle' : tab === 'circuits' ? 'circuits' : 'replacement-forecast'}`;
-  const toExcel = () => downloadBlob(`${file}.xlsx`, new Blob([writeXlsx(tab === 'devices' ? 'Lifecycle' : tab === 'circuits' ? 'Circuits' : 'Replacement forecast', header, data) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const [header, data] = tab === 'devices' ? [DEV_HEADER, devRows] : tab === 'circuits' ? [CIR_HEADER, cirRows] : tab === 'renewals' ? [RENEWAL_HEADER, renewalTable(renewals)] : [FORECAST_HEADER, forecastRows(forecast)];
+  const file = `${safeName(project.name)}-${tab === 'devices' ? 'lifecycle' : tab === 'circuits' ? 'circuits' : tab === 'renewals' ? 'renewals' : 'replacement-forecast'}`;
+  const toExcel = () => downloadBlob(`${file}.xlsx`, new Blob([writeXlsx(tab === 'devices' ? 'Lifecycle' : tab === 'circuits' ? 'Circuits' : tab === 'renewals' ? 'Renewals' : 'Replacement forecast', header, data) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const toCsv = () => downloadBlob(`${file}.csv`, new Blob(['﻿' + csvOf([header, ...data])], { type: 'text/csv;charset=utf-8' }));
   const goTo = (deviceId: string) => {
     const pg = project.pages.find((x) => x.nodes.some((n) => n.id === deviceId));
@@ -60,15 +61,15 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="flex max-h-[92vh] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Lifecycle and circuits">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
+      <div className="flex max-h-[92vh] w-[min(1120px,96vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Lifecycle, circuits and renewals">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
-          <h2 className="text-base font-semibold text-gray-800">Lifecycle &amp; circuits</h2>
+          <h2 className="text-base font-semibold text-gray-800">Lifecycle, circuits &amp; renewals</h2>
           <span className="ml-3 text-xs text-gray-500">Set the dates and circuit details in Shape Data. &quot;Soon&quot; means within {SOON_DAYS} days.</span>
           <button className="ml-auto rounded px-2 text-lg text-gray-500 hover:bg-gray-100" onClick={onClose} aria-label="Close">×</button>
         </div>
         <div className="flex items-center gap-1 border-b border-gray-200 px-4 py-1.5" role="tablist">
-          {([['devices', `Devices (${rows.length})`], ['circuits', `Circuits (${circuits.length})`], ['budget', 'Replacement budget']] as const).map(([t, label]) => (
+          {([['devices', `Devices (${rows.length})`], ['circuits', `Circuits (${circuits.length})`], ['renewals', `Renewals (${renewals.length})`], ['budget', 'Replacement budget']] as const).map(([t, label]) => (
             <button key={t} role="tab" aria-selected={tab === t} className={`rounded px-3 py-1 text-sm ${tab === t ? 'bg-blue-50 font-medium text-blue-800' : 'text-gray-600 hover:bg-gray-50'}`} onClick={() => setTab(t)}>{label}</button>
           ))}
           <div className="ml-auto flex gap-1.5">
@@ -111,6 +112,8 @@ export function LifecycleDialog({ onClose }: { onClose: () => void }) {
               )}
             </>
           )}
+
+          {tab === 'renewals' && <RenewalsTab currency={currency} />}
 
           {tab === 'budget' && <BudgetTab forecast={forecast} currency={currency} savePrice={savePrice} goTo={goTo} />}
 
@@ -158,7 +161,7 @@ function PriceCell({ value, currency, onSave }: { value?: number; currency: stri
       className="w-24 rounded border border-gray-300 px-1.5 py-0.5 text-right text-xs tabular-nums outline-none focus:border-blue-500"
       value={draft ?? (value !== undefined ? String(value) : '')} placeholder="price" aria-label="Unit price" inputMode="decimal"
       title={value !== undefined ? money(value, currency) : 'Unit price: the same price book as the Bill of Materials'}
-      onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setDraft(null); }}
+      onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape' && draft !== null) { e.preventDefault(); setDraft(null); } }}
     />
   );
 }

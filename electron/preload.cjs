@@ -1,5 +1,5 @@
 // The only bridge between RackDraw's page and Windows: saving a client to a file, and files opened from Explorer
-// (double-click a .rackdraw file). The page gets these three functions and nothing else; the main process decides
+// (double-click a .rackdraw file). The page gets these functions and nothing else; the main process decides
 // where it may write (see electron/main.cjs).
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('rackdrawDesktop', {
   /** View → Interface size: the setting ('auto' or a size), the size in use, what auto picks here, the choices. */
   uiScale: () => ipcRenderer.invoke('rd:ui-scale'),
   setUiScale: (setting) => ipcRenderer.invoke('rd:set-ui-scale', setting),
+  /** PDF report: a picture (SVG data URL) as a one-page PDF of lines and text, `width` × `height` px. */
+  svgToPdf: (svg, width, height) => ipcRenderer.invoke('rd:svg-to-pdf', { svg, width, height }),
   /** The page is ready for opened files. */
   ready: () => ipcRenderer.send('rd:ready'),
   /** Opens a client file from the Recent list (false if it is gone). */

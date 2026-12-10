@@ -56,7 +56,14 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
 
 **Plan and quote** (Data → Plan & Quote)
 - **IP Plan**: VLANs and subnets, DHCP ranges, next free IP, and IP checks.
-- **Lifecycle**: warranties and end-of-life dates, ISP / carrier circuits and their monthly cost.
+- **Lifecycle**: warranties and end-of-life dates, ISP / carrier circuits and their monthly cost, and **Renewals**
+  (software licences, domains, SSL certificates, subscriptions, support contracts) with their expiry dates; lapsing
+  ones show in Check Diagram unless they renew automatically.
+- **Contacts**: who to call at the client (and after hours), and how to get in: business hours, check-in, parking,
+  keys, alarm, where the equipment is (where codes are kept, never the codes). First in the PDF and Word reports.
+- **Cable schedule import** (Data → Excel Data → Import cable schedule): a CSV / Excel cable list (from device and port,
+  to device and port, type, label, length, VLAN) becomes cables; devices are found by name and ports by label
+  ("Gi1/0/14", "14"), rows that can't be drawn are listed with the reason, and missing devices can be added.
 - **Bill of Materials**: what to order (equipment, cable footage, patch cords, transceivers, jacks, racks), with a
   price book, labor estimate, markup, tax and a Word / Excel quote; port and PoE capacity per switch.
 - **Labels**: cable labels, asset labels with QR codes, patch panel strips, on Avery sheets.
@@ -95,6 +102,11 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
   plus a typical service life for its kind, else warranty end) and what that costs per year for the next 5 years plus
   anything overdue, from the same price book as the Bill of Materials; circuits as a yearly cost (Data → Lifecycle →
   Replacement budget, to Excel / CSV).
+- **Camera views**: on floor plans each camera shows its field of view as a cone (Shape Data → Camera view: which way
+  it faces, view angle, range; to scale with a drawing scale), so blind spots show. Design → Camera views hides them.
+- **Rack types and 0U items**: a rack is an enclosed cabinet, a 4-post open frame, a 2-post relay rack or wall-mount,
+  with its depth; vertical PDUs and cable managers go up the side channels (0U) without taking units, and the
+  vertical PDU's outlets take power cords like any PDU.
 - **Wi-Fi planning**: on a floor plan with a drawing scale, Data → Wi-Fi Plan shows a map of the estimated signal from
   the access points (walls by material, doors and windows included), how much of the rooms gets signal good enough
   for calls and video, and how many access points the floor needs for coverage and for the number of people, with a
@@ -126,7 +138,9 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
 - **Templates** (File → New): small, medium and large networks with racks and IP plans, a PAN-to-WAN reference, a
   server rack and a floor plan; save your own clients as templates.
 - **Export**: PDF report, Word report, PowerPoint, Visio `.vsdx`, web page, PNG / SVG, CSV and Excel. Print with a
-  title block, header and footer. In the Visio drawing each cable is a connector glued to its ports, so moving a
+  title block, header and footer. The PDF report and Print (including Save as PDF from the print dialog) carry
+  diagrams and racks as real lines and text, sharp at any zoom; Word and PowerPoint place them as pictures at print
+  resolution (about 5000 px across). In the Visio drawing each cable is a connector glued to its ports, so moving a
   device in Visio brings its cables (re-routed at right angles), label and info box with it; zones and HA pairs /
   stacks are Visio containers holding their devices.
 - **Safe by default**: saved on this computer (never uploaded), Version History, File → Back up everything / Restore,
@@ -270,6 +284,11 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
 ## Page color, borders and titles (Design → Backgrounds)
 
 - **Page Color**: a soft background for the drawing page (white, greys, ivory, light blue, green, pink, lilac).
+- **Backgrounds** (like Visio's gallery): 10 page designs drawn behind the diagram: soft gradient, header wash, side
+  stripe, wave, corners, graph paper, dot grid, blueprint, pinstripe and network mesh. They take the **theme's
+  colour** (Design → Themes; applying a theme recolours them) or one you pick, stay faint so labels keep reading,
+  and sit under Borders & Titles and over the Page Color. Shown on the canvas, in print and on the PDF report's
+  diagram and rack sheets; PNG / SVG pictures keep just the page colour.
 - **Borders & Titles** (like Visio's): a gallery of 12 border designs (simple frame, title banner, classic double
   rule, title strip, corners, side band, underlined, footer band, header & footer, tab, rounded, modern). Most write
   the **page name, the client and site, the date and "Page n of m"** (the date and page number can be switched off;
@@ -614,9 +633,9 @@ Each client project has **pages**, shown as tabs under the canvas (like Visio):
   (▾ → Background), and any page can be turned into a background page and back. Background items show behind the
   page, can't be selected from it, and appear in its prints, PDF, pictures and Word report; background pages aren't
   printed on their own.
-- **Design → Themes** (Office, Slate, Ocean, Forest, Sunset, Monochrome): one click recolours this page's drawing
-  shapes, callouts and zones; the ▾ applies a theme to every page. New shapes use the theme. Devices and cables
-  keep their colours.
+- **Design → Themes** (Office, Slate, Ocean, Forest, Sunset, Navy & Gold, Berry, Sand, Monochrome): one click
+  recolours this page's drawing shapes, callouts and zones, and the background design; the ▾ applies a theme to
+  every page. New shapes use the theme. Devices and cables keep their colours.
 - **Drawing scale and measuring** (floor plans): with nothing selected, **Set scale…** in the right panel, click two
   points a known distance apart on the plan (both sides of a door, a wall), and type the real distance
   (`30 ft`, `12' 6"`, `9.5 m`, `250 cm`). Or type it as *100 units = … feet/metres*.

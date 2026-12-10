@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { ask } from '@/components/MessageHost';
 import { useEffect, useMemo, useState } from 'react';
 import { CHANGE_KINDS, changeKindLabel, changeLogCsv, changeTime, diffProjects, type ChangeEntry, type ChangeKind } from '@/lib/changeLog';
@@ -95,11 +96,8 @@ export function ChangeLogDialog({ onClose }: { onClose: () => void }) {
   const [since, setSince] = useState('');
   const [note, setNote] = useState('');
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();

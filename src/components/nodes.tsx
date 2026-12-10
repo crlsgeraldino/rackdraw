@@ -119,10 +119,11 @@ function DeviceLabel({ id, data, variant }: { id: string; data: DeviceData; vari
   // Double-click the label (or F2) to rename the device right there (like typing on a Visio shape).
   const [editing, setEditing] = useState(false);
   useEffect(() => {
-    const on = (e: Event) => { if ((e as CustomEvent).detail === id && !data.locked) setEditing(true); };
+    // F2 obeys Protection → Lock text, like a double-click does.
+    const on = (e: Event) => { if ((e as CustomEvent).detail === id && !data.locked && !data.lockText) setEditing(true); };
     window.addEventListener(EDIT_TEXT_EVENT, on);
     return () => window.removeEventListener(EDIT_TEXT_EVENT, on);
-  }, [id, data.locked]);
+  }, [id, data.locked, data.lockText]);
   const fields = data.labelFields ?? DEFAULT_LABEL_FIELDS;
   const lines = fields.map((f) => ({ f, v: f === 'name' ? data.name : (data[f] as string | undefined) })).filter((l) => l.v);
   if (!lines.length) return null;

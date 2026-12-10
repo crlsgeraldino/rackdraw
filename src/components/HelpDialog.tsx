@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { useEffect, useState, type ReactNode } from 'react';
 import { HELP_EVENT, openHelp, SHORTCUTS_EVENT, startNewClient, startOpenFile } from '@/lib/events';
 import { getPref, setPref } from '@/lib/prefs';
@@ -98,7 +99,7 @@ const SECTIONS: { id: HelpSection; label: string; body: () => ReactNode }[] = [
         <><K>Device Table</K>: every device, cable and port as a spreadsheet under the drawing; type or paste from Excel.</>,
         <><K>External Data</K>: link a spreadsheet of devices (refresh it later), and <K>Network Scan</K> to bring in an nmap or IP-scanner export.</>,
         <><K>Layers</K> and <K>Data Graphics</K>: show or hide groups of items; small tags of device fields on every device.</>,
-        <><K>Plan &amp; Quote</K>: <K>Sites</K> (the network place by place), <K>Wi-Fi Plan</K> (coverage map and how many access points a scaled floor plan needs), <K>IP Plan</K> (VLANs, subnets, next free IP), <K>Lifecycle</K> (warranties, end of life, circuits, replacement budget), <K>Bill of Materials</K> (what to order, labour and quote) and <K>Rack from Diagram</K>.</>,
+        <><K>Plan &amp; Quote</K>: <K>Sites</K> (the network place by place), <K>Wi-Fi Plan</K> (coverage map and how many access points a scaled floor plan needs), <K>IP Plan</K> (VLANs, subnets, next free IP), <K>Lifecycle</K> (warranties, end of life, circuits, renewals of licences, domains and certificates, replacement budget), <K>Contacts</K> (who to call and how to get in), <K>Bill of Materials</K> (what to order, labour and quote) and <K>Rack from Diagram</K>.</>,
         <><K>Reports</K>: device reports to Excel / Word / CSV, <K>Labels</K> (cable, asset and patch-panel labels with QR codes), <K>Port Map</K> (every port of a switch or panel, printed or to Excel), and <K>Switch Config</K> (a starting configuration from the documentation: VLANs, port descriptions, access / trunk ports, PoE; Cisco IOS, Aruba CX or a port table).</>,
       ]} />
     ),
@@ -199,14 +200,11 @@ export function HelpHost() {
 }
 
 function HelpDialog({ section, onSection, onClose }: { section: HelpSection; onSection: (s: HelpSection) => void; onClose: () => void }) {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
   const cur = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
       <div className="flex h-[min(640px,90vh)] w-[min(900px,96vw)] overflow-hidden rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Help">
         <nav className="w-48 shrink-0 overflow-y-auto border-r border-gray-200 bg-gray-50 py-2" aria-label="Help topics">
           <div className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Help</div>
@@ -269,11 +267,8 @@ export function WhatsNewHost() {
 /** The first start on a computer: three ways to begin. */
 function Welcome({ onClose }: { onClose: () => void }) {
   const go = (fn: () => void) => () => { onClose(); setTimeout(fn, 0); };
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
   const choice = (title: string, sub: string, run: () => void, primary = false) => (
     <button
       className={`w-full rounded-lg border p-4 text-left hover:border-blue-400 hover:bg-blue-50 ${primary ? 'border-blue-300 bg-blue-50/50' : 'border-gray-200'}`}
@@ -284,7 +279,7 @@ function Welcome({ onClose }: { onClose: () => void }) {
     </button>
   );
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/30 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
       <div className="flex max-h-[85vh] w-[min(520px,94vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Welcome to RackDraw">
         <div className="flex items-center border-b border-gray-200 px-5 py-3">
           <h2 className="text-base font-semibold text-gray-900">Welcome to RackDraw</h2>

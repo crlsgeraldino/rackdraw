@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { ask, notify } from '@/components/MessageHost';
 import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
 import { CommandSearch } from './CommandSearch';
@@ -25,6 +26,7 @@ import { IpPlanDialog } from '../IpPlanDialog';
 import { RacksOverviewDialog } from '../RacksOverviewDialog';
 import { ComplianceDialog } from '../ComplianceDialog';
 import { LifecycleDialog } from '../LifecycleDialog';
+import { ContactsDialog } from '../ContactsDialog';
 import { ScanImportDialog } from '../ScanImportDialog';
 import { SitesDialog } from '../SitesDialog';
 import { WifiDialog } from '../WifiPlan';
@@ -65,6 +67,7 @@ import { SCALE_PRESETS, SET_SCALE_EVENT } from '@/lib/units';
 import type { AppNode, CableColorBy, CalloutStyle, DeviceColorBy, LinePattern, Page, Project, ShapeKind, ShapeNode, ZoneNode, ZoneStyle } from '@/lib/types';
 import { allLinks, dashFor, FRAME_COLOR } from '@/lib/types';
 import { BORDER_DESIGNS, borderLayout } from '@/lib/borders';
+import { BACKGROUND_DESIGNS, backgroundAccent, backgroundLayout, pageBackground } from '@/lib/backgrounds';
 import { BorderArt } from '@/components/CanvasPage';
 import { CABLE_TAGS, type CableTag } from '@/lib/cableRole';
 import { getStencil, TEXT_DEFAULT_SIZE, useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -102,7 +105,9 @@ function contentBoundsOf(rf: ReturnType<typeof useReactFlow<AppNode>>, ids: stri
   let [x0, y0, x1, y1] = [b.x, b.y, b.x + b.width, b.y + b.height];
   // For a selection, only the labels / info boxes of the selected items count.
   const scope = onlyTheirs ? ids.map((id) => `.react-flow__node[data-id="${CSS.escape(id)}"]`) : ['.react-flow__viewport'];
-  document.querySelectorAll(scope.flatMap((s) => [`${s} .nc-infobox`, `${s} .nc-device-label`, `${s}.nc-measure, ${s} .nc-measure *`]).join(', ')).forEach((el) => {
+  // Camera views reach well past their camera: the whole cone is in the picture.
+  const cones = onlyTheirs ? ids.map((id) => `.nc-camera-views path[data-camera="${CSS.escape(id)}"]:not(.nc-noprint)`) : ['.react-flow__viewport .nc-camera-views path:not(.nc-noprint)'];
+  document.querySelectorAll([...scope.flatMap((s) => [`${s} .nc-infobox`, `${s} .nc-device-label`, `${s}.nc-measure, ${s} .nc-measure *`]), ...cones].join(', ')).forEach((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width) return;
     const a = rf.screenToFlowPosition({ x: r.left, y: r.top }, { snapToGrid: false });
@@ -148,11 +153,12 @@ function useDocument() {
     const bg = pg.backgroundId ? project.pages.find((x) => x.id === pg.backgroundId) : undefined;
     return [...pg.nodes.map((n) => n.id), ...(bg?.nodes ?? []).map((n) => `bg:${n.id}`)];
   };
-  const renderPage: PageRenderer = async (pg) => {
+  const renderPage: PageRenderer = async (pg, o) => {
     if (!pg.nodes.length || pg.background) return null;
     useDiagram.getState().setActivePage(pg.id);
     await new Promise((r) => setTimeout(r, 700));
-    return renderCanvasPng(contentBounds(withBackground(pg)));
+    const bounds = contentBounds(withBackground(pg));
+    return o?.svg ? renderCanvasSvg(bounds, o.transparent) : renderCanvasPng(bounds, o?.transparent);
   };
 
   const run = async (fn: () => Promise<void> | void, needsCanvas = true) => {
@@ -593,15 +599,14 @@ function NewClientDialog({ value, onChange, onClose }: { value: string; onChange
     if (Object.keys(d).length) useDiagram.getState().updateProject(d);
     onClose();
   };
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
   const field = 'rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500';
   const grouped = new Set(TEMPLATE_GROUPS.flatMap((g) => g.ids));
   const card = (id: string, title: string, sub: string, del?: () => void, project?: Template['project']) => (
-    <div key={id} role="option" aria-selected={pick === id} aria-label={title} title={sub} className={`group relative cursor-pointer rounded border p-1.5 text-left ${pick === id ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-gray-200 hover:border-blue-300'}`} onClick={() => setPick(id)} onDoubleClick={() => { setPick(id); setTimeout(create, 0); }}>
+    <div key={id} role="option" aria-selected={pick === id} aria-label={title} title={sub} tabIndex={0}
+      onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === ' ') { e.preventDefault(); setPick(id); } else if (e.key === 'Enter') { e.preventDefault(); setPick(id); setTimeout(create, 0); } }}
+      className={`group relative cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded border p-1.5 text-left ${pick === id ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-gray-200 hover:border-blue-300'}`} onClick={() => setPick(id)} onDoubleClick={() => { setPick(id); setTimeout(create, 0); }}>
       <TemplateThumb project={project} label={title} />
       <div className="text-[13px] font-medium leading-tight text-gray-900">{title}</div>
       <div className="line-clamp-2 text-[11px] leading-snug text-gray-500">{sub}</div>
@@ -756,11 +761,8 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
   const project = useCurrentProject();
   const restoreRef = useRef<HTMLInputElement>(null);
   const file = desktop() ? fileOf(project.id) : undefined;
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
   const item = (icon: string, label: string, run: () => void, danger = false, title?: string) => (
     <button key={label} title={title} className={`flex w-full items-center gap-3 px-5 py-2 text-left text-sm hover:bg-white/15 ${danger ? 'text-red-200' : ''}`} onClick={run}>
       <Icon name={icon} size={18} className="shrink-0" /> {label}
@@ -773,7 +775,7 @@ function FileView({ onClose, onNew, onOpen, onSave, onPrint, onExport }: {
     </button>
   );
   return (
-    <div className="fixed inset-0 z-[1800] flex bg-white" role="dialog" aria-label="File">
+    <div className="fixed inset-0 z-[1800] flex bg-white" role="dialog" aria-modal="true" aria-label="File">
       <nav className="flex w-56 shrink-0 flex-col bg-[#3955a3] py-3 text-white">
         <button className="mb-3 flex items-center gap-2 px-5 py-1 text-sm hover:bg-white/15" onClick={onClose}><Icon name="goBack" size={22} /> Back</button>
         {item('new', 'New client…', onNew)}
@@ -1441,7 +1443,7 @@ function PictureGroup({ node }: { node: ShapeNode }) {
       <label key={k} className="flex items-center gap-2">
         <span className="w-12 text-gray-600">{label}</span>
         <input type="range" min={0} max={Math.round((0.9 - other) * 100)} value={Math.round(c[k] * 100)} className="flex-1"
-          onPointerDown={() => s.snapshot()} onKeyDown={() => s.snapshot()}
+          onPointerDown={() => s.armSnapshot()} onKeyDown={() => s.armSnapshot()}
           onChange={(e) => s.cropPicture(node.id, { ...c, [k]: Number(e.target.value) / 100 })} />
         <span className="w-8 text-right text-gray-500">{Math.round(c[k] * 100)}%</span>
       </label>
@@ -1700,6 +1702,7 @@ function PageLookMenus() {
           )}
         </Drop>
       </div>
+      <BackgroundsMenu />
       <div className="flex items-start pt-1">
         <Drop width={420} trigger={(open, isOpen) => <Big icon="titleBlock" label="Borders & Titles" onClick={open} active={isOpen || frame !== 'none'} title="A border round every page, with the page name, client, date and page number (like Visio's Borders & Titles)" />}>
           {(close) => (
@@ -1731,6 +1734,51 @@ function PageLookMenus() {
         </Drop>
       </div>
     </>
+  );
+}
+
+const BG_COLORS = ['#3b82f6', '#0891b2', '#0d9488', '#16a34a', '#ca8a04', '#ea580c', '#dc2626', '#db2777', '#7c3aed', '#475569'];
+
+/** Design → Backgrounds (Visio's gallery): a page design behind the diagram, in the theme's colour or one picked here. */
+function BackgroundsMenu() {
+  const project = useCurrentProject();
+  const d = project.display;
+  const set = (patch: Partial<NonNullable<typeof d>>) => { useDiagram.getState().snapshot(); useDiagram.getState().setDisplay(patch); };
+  const current = pageBackground(project);
+  const accent = backgroundAccent(project);
+  const base = d?.pageColor ?? '#ffffff';
+  // Thumbnails: a landscape page with its patterns drawn larger, and lines no thinner than a pixel once shrunk.
+  const TW = 360, TH = 198;
+  const thumb = (id: typeof current) => backgroundLayout(id, TW, TH, accent, base, TH * 2.4).map((p) => (p.t === 'line' ? { ...p, width: Math.max(p.width, 2.4) } : p));
+  return (
+    <div className="flex items-start pt-1">
+      <Drop width={430} trigger={(open, isOpen) => <Big icon="backgrounds" label="Backgrounds" onClick={open} active={isOpen || current !== 'none'} title="A design behind every page, in the theme's colour (like Visio's Backgrounds): on screen, in print and in the PDF report" />}>
+        {(close) => (
+          <div className="p-2 text-xs">
+            <div className="grid grid-cols-3 gap-1.5">
+              {BACKGROUND_DESIGNS.map((b) => (
+                <button key={b.id} className={`rounded border p-1 text-left hover:border-blue-400 hover:bg-blue-50 ${current === b.id ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-400' : 'border-gray-200'}`}
+                  onClick={() => { set({ background: b.id === 'none' ? undefined : b.id }); close(); }} title={b.name} aria-label={`Background: ${b.name}`} aria-pressed={current === b.id}>
+                  <span className="relative block h-[66px] w-full overflow-hidden rounded-sm border border-gray-200" style={{ background: base }}>
+                    {b.id !== 'none' && <BorderArt parts={thumb(b.id)} w={120} h={66} view={{ w: TW, h: TH }} />}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[11px] text-gray-700">{b.name}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-gray-100 pt-2">
+              <span className="mr-1 text-[10px] uppercase tracking-wide text-gray-400">Colour</span>
+              <button className={`rounded border px-1.5 py-0.5 text-[11px] ${!d?.backgroundColor ? 'border-blue-500 bg-blue-50' : 'border-gray-300 hover:bg-gray-50'}`} onClick={() => set({ backgroundColor: undefined })}
+                title="Follow the theme (Design → Themes): the background changes with it">Theme</button>
+              {BG_COLORS.map((c) => (
+                <button key={c} className={`h-5 w-5 rounded-sm border ${d?.backgroundColor === c ? 'ring-2 ring-blue-400' : 'border-gray-300'}`} style={{ background: c }} aria-label={`Background colour ${c}`} onClick={() => set({ backgroundColor: c })} />
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] leading-snug text-gray-500">On every page, in print and in the PDF report, under Borders &amp; Titles. Pick a Page Color too for a tinted page. Pictures (PNG / SVG) keep just the page colour.</p>
+          </div>
+        )}
+      </Drop>
+    </div>
   );
 }
 
@@ -1842,7 +1890,7 @@ function SizeBox({ value, disabled, onPick }: { value: number | null; disabled: 
           if ((e.nativeEvent as InputEvent).inputType === undefined || (e.nativeEvent as InputEvent).inputType === 'insertReplacementText') commit(v);
           else setText(v);
         }}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit((e.target as HTMLInputElement).value); } if (e.key === 'Escape') setText(null); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit((e.target as HTMLInputElement).value); } if (e.key === 'Escape') { e.preventDefault(); setText(null); } }}
         onBlur={(e) => { if (text !== null) commit(e.target.value); }} />
       <datalist id="nc-font-sizes">{SIZES.map((z) => <option key={z} value={z} />)}</datalist>
     </>
@@ -1884,7 +1932,7 @@ function FontBox({ value, disabled, onPick }: { value: string | null; disabled: 
           if ((e.nativeEvent as InputEvent).inputType === undefined || (e.nativeEvent as InputEvent).inputType === 'insertReplacementText') commit(v);
           else setText(v);
         }}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit((e.target as HTMLInputElement).value); } if (e.key === 'Escape') setText(null); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit((e.target as HTMLInputElement).value); } if (e.key === 'Escape') { e.preventDefault(); setText(null); } }}
         onBlur={(e) => { if (text !== null) commit(e.target.value); }} />
       <datalist id="nc-fonts">
         <option value="(Default)" />
@@ -2094,7 +2142,7 @@ function ThemeGallery() {
                 <button key={t.id} className="rounded border border-gray-200 px-1.5 py-0.5 text-[11px] hover:bg-gray-50" onClick={() => { applyTheme(t.id, true); close(); }}>{t.name}</button>
               ))}
             </div>
-            <p className="mt-2 text-[10px] text-gray-400">Recolours drawing shapes, callouts and zones; new ones use the theme. Devices and cables keep their colours.</p>
+            <p className="mt-2 text-[10px] text-gray-400">Recolours drawing shapes, callouts, zones and the background design (Design → Backgrounds); new ones use the theme. Devices and cables keep their colours.</p>
           </div>
         )}
       </Drop>
@@ -2218,6 +2266,7 @@ function DesignTab() {
           </label>
           <Check label="Legend" checked={d.showLegend} onChange={(v) => s.setDisplay({ showLegend: v })} />
           <Check label="Redundancy" checked={d.showRedundancy !== false} onChange={(v) => s.setDisplay({ showRedundancy: v ? undefined : false })} />
+          <Check label="Camera views" checked={d.showCameraViews !== false} onChange={(v) => s.setDisplay({ showCameraViews: v ? undefined : false })} />
         </Column>
       </Group>
       <Group label="Cable Text">
@@ -2249,6 +2298,7 @@ function DataTab() {
   const [racksOverview, setRacksOverview] = useState(false);
   const [compliance, setCompliance] = useState(false);
   const [lifecycle, setLifecycle] = useState(false);
+  const [contacts, setContacts] = useState(false);
   const [labels, setLabels] = useState(false);
   const [defining, setDefining] = useState(false);
   const [scan, setScan] = useState(false);
@@ -2262,6 +2312,7 @@ function DataTab() {
       {racksOverview && <RacksOverviewDialog onClose={() => setRacksOverview(false)} />}
       {compliance && <ComplianceDialog onClose={() => setCompliance(false)} />}
       {lifecycle && <LifecycleDialog onClose={() => setLifecycle(false)} />}
+      {contacts && <ContactsDialog onClose={() => setContacts(false)} />}
       {labels && <LabelsDialog onClose={() => setLabels(false)} />}
       {scan && <ScanImportDialog onClose={() => setScan(false)} />}
       {sitesOpen && <SitesDialog onClose={() => setSitesOpen(false)} />}
@@ -2290,7 +2341,8 @@ function DataTab() {
         <Big icon="racks" label="Racks Overview" onClick={() => setRacksOverview(true)} title="Every rack on one screen: space used and what still fits, power against its circuit and UPS, heat, weight, free switch ports, and the racks that are nearly full or overloaded" />
         <Big icon="ipPlan" label="IP Plan" onClick={() => setIpPlan(true)} title="VLANs and subnets of this client: gateway, DHCP range, how full each subnet is, the next free IP, and every device IP checked against them" />
         <Big icon="compliance" label="Compliance" onClick={() => setCompliance(true)} title="PCI DSS, HIPAA or CMMC scope: which networks are in scope, connected or out of scope, and how the regulated data flows (drawn on the Logical network page)" />
-        <Big icon="lifecycle" label="Lifecycle" onClick={() => setLifecycle(true)} title="Warranties and end-of-life dates (what to renew or replace in the next 90 days), and the client's ISP / carrier circuits with their monthly cost" />
+        <Big icon="lifecycle" label="Lifecycle" onClick={() => setLifecycle(true)} title="Warranties and end-of-life dates (what to renew or replace in the next 90 days), the client's ISP / carrier circuits with their monthly cost, and its licences, domains, SSL certificates and subscriptions" />
+        <Big icon="contacts" label="Contacts" onClick={() => setContacts(true)} title="Contacts & site access: who to call (and after hours), business hours, check-in, parking, keys, alarm and where the equipment is. Printed in the reports" />
         <Big icon="csv" label="Bill of Materials" onClick={() => setBom(true)} title="What to order and what it costs: equipment by model, cable runs and patch cords, transceivers, jacks, racks, circuits; labor, markup and tax; and free ports per switch" />
         <Big
           icon="racks" label="Rack from Diagram"

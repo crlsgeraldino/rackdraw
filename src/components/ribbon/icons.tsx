@@ -37,6 +37,7 @@ const P: Record<string, ReactNode> = {
   replace: <><path d="M3 6h10l-3-3M17 14H7l3 3" /></>,
   selectAll: <><rect x="2" y="2" width="16" height="16" strokeDasharray="2 2" /><path d="M6 10l3 3 5-6" /></>,
   page: <><path d="M5 2h7l4 4v12H5z" /><path d="M12 2v4h4" /></>,
+  backgrounds: <><rect x="2" y="3" width="16" height="14" rx="1" /><path d="M2 12.5c3-2 5 0 8-1.5s5-1.5 8 0V17H2z" fill="#bfdbfe" stroke="#2563eb" /><path d="M2 7h16" strokeDasharray="1.5 1.5" /></>,
   floorplan: <><path d="M2 2h16v16H2z" /><path d="M2 10h7v8M9 2v4M13 10h5" /></>,
   picture: <><rect x="2" y="3" width="16" height="14" rx="1" /><path d="M2 15l5-5 4 4 2-2 5 5" /><circle cx="14" cy="7" r="1.5" /></>,
   device: <><rect x="1.5" y="6" width="17" height="8" rx="1" /><path d="M4.5 9h2v2h-2zM8 9h2v2H8zM11.5 9h2v2h-2z" /><circle cx="16" cy="10" r=".5" /></>,
@@ -99,6 +100,7 @@ const P: Record<string, ReactNode> = {
   chevronUp: <path d="M5 12l5-5 5 5" />,
   chevronDown: <path d="M5 8l5 5 5-5" />,
   label: <><path d="M2.5 6.5L8 2h9.5v8L12 15.5z" transform="rotate(0)" /><path d="M2.5 6.5V17.5h9.5" /><circle cx="13.5" cy="6" r="1.4" /></>,
+  contacts: <><circle cx="8" cy="7" r="3" /><path d="M2.5 17c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" /><path d="M14 5.5h4M14 8.5h4M15 11.5h3" /></>,
   lifecycle: <><rect x="2.5" y="4" width="15" height="13.5" rx="1.5" /><path d="M2.5 8h15M6.5 2.5v3M13.5 2.5v3" /><path d="M7 12.5l2 2 4-4" stroke="#16a34a" /></>,
   ipPlan: <><rect x="7" y="2" width="6" height="4.5" rx="1" /><rect x="2" y="13.5" width="6" height="4.5" rx="1" /><rect x="12" y="13.5" width="6" height="4.5" rx="1" /><path d="M10 6.5V10M5 13.5V10h10v3.5" /></>,
   ruler: <><rect x="1.5" y="6" width="17" height="8" /><path d="M4 6v3M7 6v2M10 6v3M13 6v2M16 6v3" /></>,
@@ -122,7 +124,7 @@ const TONES = {
 } as const;
 const TONE_OF: Record<string, keyof typeof TONES> = {
   // Files, pages and arranging
-  new: 'blue', open: 'amber', save: 'blue', page: 'blue', print: 'teal', exportFile: 'blue', copy: 'blue', paste: 'amber', duplicate: 'blue',
+  new: 'blue', open: 'amber', save: 'blue', page: 'blue', backgrounds: 'blue', print: 'teal', exportFile: 'blue', copy: 'blue', paste: 'amber', duplicate: 'blue',
   group: 'blue', ungroup: 'blue', arrange: 'blue', selectAll: 'blue', center: 'blue', sameSize: 'blue', flipH: 'blue', offpage: 'blue',
   rotateRight: 'blue', rotateLeft: 'blue', changeShape: 'blue', fullscreen: 'blue', fit: 'blue', minimap: 'blue', panes: 'blue', diagram: 'blue',
   titleBlock: 'blue', connector: 'blue', table: 'blue', defineData: 'blue', zoomIn: 'blue', zoomOut: 'blue', find: 'blue', goBack: 'blue',
@@ -136,7 +138,7 @@ const TONE_OF: Record<string, keyof typeof TONES> = {
   // Notes, styles, protection
   note: 'amber', screenTip: 'amber', painter: 'amber', lock: 'amber', unlock: 'amber', fill: 'amber', colors: 'amber', shadow: 'amber', info: 'blue',
   // Equipment
-  device: 'teal', terminal: 'teal', wifi: 'blue', building: 'teal', scan: 'green', portMap: 'teal', changeLog: 'blue', ipPlan: 'teal', lifecycle: 'amber', label: 'purple', racks: 'teal', library: 'teal', keyboard: 'teal', hundred: 'teal', numbering: 'teal', grid: 'teal', edit: 'teal', replace: 'teal',
+  device: 'teal', terminal: 'teal', wifi: 'blue', building: 'teal', scan: 'green', portMap: 'teal', changeLog: 'blue', ipPlan: 'teal', lifecycle: 'amber', contacts: 'teal', label: 'purple', racks: 'teal', library: 'teal', keyboard: 'teal', hundred: 'teal', numbering: 'teal', grid: 'teal', edit: 'teal', replace: 'teal',
   // Destructive
   delete: 'red', cut: 'red', close: 'red',
 };

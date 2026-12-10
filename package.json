@@ -1,7 +1,7 @@
 {
   "name": "netcraft",
   "productName": "RackDraw",
-  "version": "1.22.1",
+  "version": "1.24.0",
   "description": "RackDraw: free network, rack and floor-plan diagrams for client documentation",
   "author": "crlsgeraldino",
   "license": "MIT",
@@ -104,6 +104,7 @@
     "idb-keyval": "^6.3.0",
     "jspdf": "^4.2.1",
     "next": "15.5.29",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.5.438",
     "react": "19.1.0",
     "react-dom": "19.1.0",

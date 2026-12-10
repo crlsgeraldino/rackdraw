@@ -1,9 +1,10 @@
-import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, renderRack, siteRowsForReport, titleBlockCells, type PageRenderer } from './export';
+import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, pageSheetTitle, renderRack, siteRowsForReport, titleBlockCells, type PageRenderer } from './export';
 import { getStencil } from '@/store/useDiagramStore';
 import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 import { FRAME_COLOR, type Project } from './types';
 import { safeColor } from './safe';
 import { borderHasTitle, borderLayout, borderSvg, borderText } from './borders';
+import { pageBackground, projectBackground } from './backgrounds';
 import { hasHeaderFooter, hfCss } from './headerFooter';
 
 import { PAPER, type PaperSize } from './pageSetup';
@@ -75,9 +76,17 @@ export async function printProject(p: Project, renderPage: PageRenderer, o: Prin
   // The newer Borders & Titles designs are drawn as SVG over the sheet (the simple frame and banner use CSS).
   const drawn = borderHasTitle(frame) && frame !== 'banner';
   const sheetW = pw - MARGIN * 2;
+  // Design → Backgrounds: a layer under the sheet's content (the page pictures are captured transparent).
+  const bgDesign = pageBackground(p) !== 'none';
+  const bgLayer = () => {
+    if (!bgDesign) return '';
+    const Wpx = sheetW * 96, Hpx = sheetH * 96;
+    return `<div style="position:absolute;inset:0;z-index:-1">${borderSvg({ parts: projectBackground(p, Wpx, Hpx), inset: { top: 0, right: 0, bottom: 0, left: 0 } }, Wpx, Hpx)}</div>`;
+  };
+  const stack = bgDesign ? 'position:relative;z-index:0;' : '';
   const picture = (title: string, url: string, n: number, total: number) => {
     if (!drawn) {
-      return `<section class="nc-sheet" style="height:${sheetH}in;${sheetStyle(p)}">${headerHtml(p, title)}<div class="art"><img src="${url}" alt=""></div>${titleBlockHtml(p, title)}</section>`;
+      return `<section class="nc-sheet" style="height:${sheetH}in;${stack}${sheetStyle(p)}">${bgLayer()}${headerHtml(p, title)}<div class="art"><img src="${url}" alt=""></div>${titleBlockHtml(p, title)}</section>`;
     }
     const Wpx = sheetW * 96, Hpx = sheetH * 96;
     const text = borderText({
@@ -88,20 +97,21 @@ export async function printProject(p: Project, renderPage: PageRenderer, o: Prin
     const lay = borderLayout(frame, Wpx, Hpx, safeColor(p.display?.frameColor, FRAME_COLOR), text);
     const pad = (v: number) => `${(v / 96 + 0.06).toFixed(3)}in`;
     const bg = p.display?.pageColor ? `background:${safeColor(p.display.pageColor, '#ffffff')};` : '';
-    return `<section class="nc-sheet" style="height:${sheetH}in;position:relative;${bg}padding:${pad(lay.inset.top)} ${pad(lay.inset.right)} ${pad(lay.inset.bottom)} ${pad(lay.inset.left)}">`
-      + `<div style="position:absolute;inset:0">${borderSvg(lay, Wpx, Hpx)}</div>`
+    return `<section class="nc-sheet" style="height:${sheetH}in;position:relative;z-index:0;${bg}padding:${pad(lay.inset.top)} ${pad(lay.inset.right)} ${pad(lay.inset.bottom)} ${pad(lay.inset.left)}">`
+      + `${bgLayer()}<div style="position:absolute;inset:0">${borderSvg(lay, Wpx, Hpx)}</div>`
       + `<div class="art"><img src="${url}" alt=""></div>${titleBlockHtml(p, title)}</section>`;
   };
 
   const pictures: { title: string; url: string }[] = [];
   for (const pg of p.pages) {
     if (!o.pageIds.includes(pg.id)) continue;
-    const img = await renderPage(pg);
-    if (img) pictures.push({ title: p.pages.length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : 'Diagram'}: ${pg.name}` : 'Network diagram', url: img.url });
+    // As SVG: the printer (or Save as PDF) gets lines and text rather than a picture, so they stay sharp.
+    const img = await renderPage(pg, { transparent: bgDesign, svg: true });
+    if (img) pictures.push({ title: pageSheetTitle(p, pg), url: img.url });
   }
   if (o.racks) {
     for (const rack of p.racks ?? []) {
-      const img = await renderRack(p, rack);
+      const img = await renderRack(p, rack, undefined, { svg: true });
       pictures.push({ title: ['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), url: img.url });
     }
   }

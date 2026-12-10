@@ -5,7 +5,8 @@
  * connected to it, out of scope), and how the regulated data flows. The Logical network page draws it, Check Diagram
  * flags the gaps, and the PDF report lists it (lib/compliance.ts).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEscape } from '@/lib/useEscape';
+import { useMemo, useState } from 'react';
 import { FRAMEWORKS, SCOPE_STYLE, type Compliance, type DataFlow, type Framework, type Scope } from '@/lib/compliance';
 import type { VlanDef } from '@/lib/ipam';
 import { allDevices } from '@/lib/project';
@@ -22,11 +23,8 @@ export function ComplianceDialog({ onClose }: { onClose: () => void }) {
   const vlans = useMemo(() => project.vlans ?? [], [project.vlans]);
   const flows = c?.flows ?? [];
   const [, force] = useState(0);
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) onClose(); };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const setC = (patch: Partial<Compliance> | null) => { snapshot(); updateProject({ compliance: patch === null ? undefined : { framework: 'pci', ...c, ...patch } }); };
   const setScope = (v: VlanDef, scope: Scope | undefined) => { snapshot(); updateProject({ vlans: vlans.map((x) => (x.id === v.id ? { ...x, scope } : x)) }); };
@@ -55,7 +53,7 @@ export function ComplianceDialog({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
       <div className="flex max-h-[92vh] w-[min(1000px,97vw)] flex-col rounded-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Compliance">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-800">Compliance scope</h2>

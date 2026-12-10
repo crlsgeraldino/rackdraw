@@ -11,6 +11,8 @@ import { allDevices } from './project';
 export interface Table {
   headers: string[];
   rows: string[][];
+  /** Each data row's number in the sheet (as Excel shows it), when blank rows were left out. */
+  rowNumbers?: number[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -48,7 +50,9 @@ export function parseCsv(text: string): string[][] {
 }
 
 /** Reads the first worksheet of an .xlsx file into rows of text. */
-export function readXlsx(bytes: Uint8Array): string[][] {
+const MAX_CELLS = 5_000_000;
+
+export function readXlsx(bytes: Uint8Array, numbers?: number[]): string[][] {
   const files = unzipLimited(bytes, XLSX_LIMITS, (n) => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || n.startsWith('xl/worksheets/sheet'));
   const dec = (n: string) => (files[n] ? new TextDecoder().decode(files[n]) : '');
   const xml = (s: string) => new DOMParser().parseFromString(s, 'application/xml');
@@ -78,6 +82,9 @@ export function readXlsx(bytes: Uint8Array): string[][] {
     return n - 1 < MAX_COLS ? n - 1 : -1;
   };
   const out: string[][] = [];
+  // Rows are filled out to their last value: a sheet with a stray value far to the right on every row would take
+  // billions of cells, so there is a limit on the whole table.
+  let total = 0;
   for (const r of Array.from(xml(sheet).getElementsByTagName('row'))) {
     if (out.length >= MAX_ROWS) throw new Error('The sheet has more rows than Excel allows; it may be damaged.');
     const cells: string[] = [];
@@ -90,26 +97,33 @@ export function readXlsx(bytes: Uint8Array): string[][] {
       const ref = c.getAttribute('r');
       const i = ref ? col(ref) : next;
       if (i < 0 || i >= MAX_COLS) continue;
-      cells[i] = val;
+      if (val !== '') cells[i] = val;
       next = i + 1;
     }
+    total += cells.length;
+    if (total > MAX_CELLS) throw new Error('The sheet is too large to import (more than 5 million cells). Copy just the rows you need into a new workbook.');
     out.push(Array.from(cells, (x) => x ?? ''));
+    const rn = Number(r.getAttribute('r'));
+    numbers?.push(Number.isInteger(rn) && rn > 0 ? rn : (numbers.at(-1) ?? 0) + 1);
   }
   return out;
 }
 
 export async function readTable(file: File): Promise<Table> {
   let rows: string[][];
-  if (/\.xlsx$/i.test(file.name)) rows = readXlsx(new Uint8Array(await file.arrayBuffer()));
+  const nums: number[] = [];
+  if (/\.xlsx$/i.test(file.name)) rows = readXlsx(new Uint8Array(await file.arrayBuffer()), nums);
   else if (/\.xls$/i.test(file.name)) throw new Error('Old .xls files are not supported. Save the sheet as .xlsx or .csv in Excel.');
   else rows = parseCsv(await file.text());
-  rows = rows.map((r) => r.map((c) => String(c ?? '').trim())).filter((r) => r.some(Boolean));
+  // Blank rows are left out; each row keeps its number in the sheet (to name it in messages).
+  const numbered = rows.map((r, i) => ({ r: r.map((c) => String(c ?? '').trim()), n: nums[i] ?? i + 1 })).filter((x) => x.r.some(Boolean));
+  rows = numbered.map((x) => x.r);
   if (rows.length < 2) throw new Error('The sheet needs a header row and at least one data row.');
   let width = 0;
   for (const r of rows) if (r.length > width) width = r.length;
   if (width > MAX_COLS) throw new Error(`The sheet has more than ${MAX_COLS} columns; it may be damaged.`);
   const pad = (r: string[]) => Array.from({ length: width }, (_, i) => r[i] ?? '');
-  return { headers: pad(rows[0]).map((h, i) => h || `Column ${i + 1}`), rows: rows.slice(1).map(pad) };
+  return { headers: pad(rows[0]).map((h, i) => h || `Column ${i + 1}`), rows: rows.slice(1).map(pad), rowNumbers: numbered.slice(1).map((x) => x.n) };
 }
 
 /* ------------------------------------------------------------------ */

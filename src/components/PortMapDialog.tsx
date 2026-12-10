@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openSwitchConfig, PORT_MAP_EVENT } from '@/lib/events';
@@ -53,11 +54,8 @@ export function PortMapDialog({ nodeId, onClose }: { nodeId?: string; onClose: (
   const map = useMemo(() => (id ? portMap(project, id, getStencil) : undefined), [project, id]);
   const allMaps = (): PortMap[] => devices.map((d) => portMap(project, d.id, getStencil)).filter((m): m is PortMap => !!m);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   // Clicking a port on the face picks its row in the table.
   const pick = (e: React.MouseEvent) => {

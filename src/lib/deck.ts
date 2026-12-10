@@ -1,6 +1,6 @@
 'use client';
 
-import { renderRack, type PageRenderer } from './export';
+import { pageSheetTitle, renderRack, type PageRenderer } from './export';
 import { pageAlt, rackAlt } from './altText';
 import { writePptx, type PptSlide } from './pptx';
 import type { Project } from './types';
@@ -28,7 +28,7 @@ export async function exportDeck(p: Project, renderPage: PageRenderer): Promise<
   };
   for (const pg of p.pages) {
     const img = await renderPage(pg);
-    if (img) add(p.pages.filter((x) => !x.background).length > 1 ? `${pg.kind === 'floorplan' ? 'Floor plan' : 'Network'}: ${pg.name}` : 'Network diagram', img.url, img.width, img.height, pageAlt(p, pg));
+    if (img) add(pageSheetTitle(p, pg), img.url, img.width, img.height, pageAlt(p, pg));
   }
   for (const rack of p.racks ?? []) {
     const img = await renderRack(p, rack);

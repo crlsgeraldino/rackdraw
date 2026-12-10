@@ -16,8 +16,8 @@ describe('border designs', () => {
         if (id === 'none') { assert.equal(parts.length, 0); continue; }
         assert.ok(parts.length > 0);
         for (const p of parts) {
-          const xs = p.t === 'rect' ? [p.x, p.x + p.w] : p.t === 'line' ? [p.x1, p.x2] : [p.x];
-          const ys = p.t === 'rect' ? [p.y, p.y + p.h] : p.t === 'line' ? [p.y1, p.y2] : [p.y];
+          const xs = p.t === 'rect' ? [p.x, p.x + p.w] : p.t === 'line' ? [p.x1, p.x2] : p.t === 'poly' ? p.pts.map((q) => q[0]) : [p.x];
+          const ys = p.t === 'rect' ? [p.y, p.y + p.h] : p.t === 'line' ? [p.y1, p.y2] : p.t === 'poly' ? p.pts.map((q) => q[1]) : [p.y];
           for (const v of [...xs, ...ys]) assert.ok(Number.isFinite(v));
           assert.ok(Math.min(...xs) >= -0.01 && Math.max(...xs) <= W + 0.01, `${id} x out of page`);
           assert.ok(Math.min(...ys) >= -0.01 && Math.max(...ys) <= H + 0.01, `${id} y out of page`);

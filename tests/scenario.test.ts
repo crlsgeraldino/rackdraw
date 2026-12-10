@@ -28,13 +28,17 @@ test('planned is new, retired goes, and cables follow their devices unless marke
 
 test('quoting what is planned counts everything that stays as already on site', () => {
   const nodes = [dev('fw', 'firewall'), dev('sw1', 'switch-24-poe'), dev('sw2', 'switch-24-poe', 'planned'), dev('old', 'switch-24-poe', 'retired')];
-  const p = { id: 'p', name: 'P', activePageId: 'pg', createdAt: 0, updatedAt: 0, pages: [{ id: 'pg', name: 'N', kind: 'network', nodes, edges: [cable('a', 'fw', 'LAN', 'sw1', 'P1'), cable('b', 'fw', 'HA', 'sw2', 'P1')] }] } as unknown as Project;
+  const p = { id: 'p', name: 'P', activePageId: 'pg', createdAt: 0, updatedAt: 0, pages: [{ id: 'pg', name: 'N', kind: 'network', nodes, edges: [cable('a', 'fw', 'LAN', 'sw1', 'P1'), cable('b', 'fw', 'HA', 'sw2', 'P1'), cable('c', 'fw', 'X1', 'old', 'P1')] }] } as unknown as Project;
   const on = onSiteFromCurrent(p, stencil);
   const rows = billOfMaterials(p, stencil).sections.flatMap((s) => s.rows);
   const sw = rows.find((r) => /24/.test(r.item) && /switch/i.test(r.item))!;
-  // Three 24-port switches drawn: one stays (on site), one is new, one goes (not counted as on site).
-  assert.equal(sw.qty, 3);
+  // Three 24-port switches drawn: one stays (on site), one is new, one goes. The one that goes is never ordered,
+  // so the bill has two and the quote (bill less what's on site) one.
+  assert.equal(sw.qty, 2);
   assert.equal(on[sw.key], 1);
+  // The cable to the retired switch isn't ordered either: only the two to switches that stay or are new.
+  const runs = rows.find((r) => /cat6/i.test(r.item))!;
+  assert.equal(runs.qty, 2);
   const fw = rows.find((r) => /firewall/i.test(r.item))!;
   assert.equal(on[fw.key], fw.qty);
 });

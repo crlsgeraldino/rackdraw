@@ -1,8 +1,10 @@
+import { vlanNumbers } from './switchConfig';
 import { complianceIssues } from './compliance';
 import { logicalModel } from './logicalView';
 import { rackPower } from './rackPower';
 import { ipOf, ipPlanProblems } from './ipam';
 import { lifecycleProblems } from './lifecycle';
+import { renewalProblems } from './clientInfo';
 import { resolveLink } from './links';
 import { isPassThrough } from './trace';
 import { isDocumented, type AppNode, type DeviceNode, type Project, type StencilDef } from './types';
@@ -42,6 +44,14 @@ function rect(n: AppNode, stencilOf: (id: string) => StencilDef | undefined) {
   return { x: n.position.x, y: n.position.y, w, h };
 }
 
+/** Two VLAN lists that say the same ("10, 20" = "10,20" = "VLAN 10, 20"), else the same text. */
+function sameVlans(a: string, b: string) {
+  const x = vlanNumbers(a), y = vlanNumbers(b);
+  if (!x.length || !y.length) return a.toLowerCase() === b.toLowerCase();
+  const sx = [...new Set(x)].sort((m, n) => m - n).join(','), sy = [...new Set(y)].sort((m, n) => m - n).join(',');
+  return sx === sy;
+}
+
 export function checkProject(p: Project, stencilOf: (id: string) => StencilDef | undefined): Issue[] {
   const issues: Issue[] = [];
   const add = (severity: Severity, rule: string, message: string, pageId: string, kind: 'node' | 'edge', id: string) =>
@@ -68,6 +78,13 @@ export function checkProject(p: Project, stencilOf: (id: string) => StencilDef |
   for (const [ip, list] of group(portIps, (x) => x.ip)) {
     for (const x of list) add('warning', 'Duplicate IP', `${x.n.data.name} port ${x.label}: IP ${ip} is noted on ${list.length} ports`, x.pg.id, 'node', x.n.id);
   }
+  // A port's IP that another device uses as its own (a device's own IP noted on its port too is fine).
+  const byIp = new Map<string, DeviceNode[]>();
+  for (const { n } of devices) { const ip = ipOf(n.data.ip); if (ip) byIp.set(ip, [...(byIp.get(ip) ?? []), n]); }
+  for (const x of portIps) {
+    const others = x.ip ? (byIp.get(x.ip) ?? []).filter((d) => d.id !== x.n.id) : [];
+    if (others.length) add('error', 'Duplicate IP', `${x.n.data.name} port ${x.label}: IP ${x.ip} is also used by ${others.map((d) => d.data.name).join(', ')}`, x.pg.id, 'node', x.n.id);
+  }
 
   // VLAN / IP plan (Data → IP Plan): IPs outside the plan, in a DHCP pool, on network / broadcast addresses; clashes.
   const pageOf = new Map(devices.map(({ n, pg }) => [n.id, pg.id]));
@@ -78,6 +95,7 @@ export function checkProject(p: Project, stencilOf: (id: string) => StencilDef |
   }
   // Lifecycle: out of warranty, past end of life, expiring soon, circuit contracts ending.
   for (const pr of lifecycleProblems(p)) add(pr.severity, pr.rule, pr.message, pageOf.get(pr.deviceId) ?? p.pages[0].id, 'node', pr.deviceId);
+  for (const pr of renewalProblems(p)) add(pr.severity, pr.rule, pr.message, p.pages[0].id, 'node', '');
   const definedVlans = new Set((p.vlans ?? []).map((v) => v.vlan.trim()).filter(Boolean));
 
   for (const pg of p.pages) {
@@ -117,7 +135,7 @@ export function checkProject(p: Project, stencilOf: (id: string) => StencilDef |
       for (const [nid, h] of [[e.source, e.sourceHandle], [e.target, e.targetHandle]] as const) {
         const n = byId.get(nid);
         const pv = n?.type === 'device' && h ? n.data.ports?.[h]?.vlan?.trim() : undefined;
-        if (pv && pv !== v) add('warning', 'VLAN mismatch', `Cable says VLAN ${v} but ${(n as DeviceNode).data.name} port ${portName(n, h)} says VLAN ${pv}`, pg.id, 'edge', e.id);
+        if (pv && !sameVlans(pv, v)) add('warning', 'VLAN mismatch', `Cable says VLAN ${v} but ${(n as DeviceNode).data.name} port ${portName(n, h)} says VLAN ${pv}`, pg.id, 'edge', e.id);
       }
     }
 

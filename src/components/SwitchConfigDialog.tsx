@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/lib/useEscape';
 import { notify } from '@/components/MessageHost';
 import { strToU8, zipSync } from 'fflate';
 import { useEffect, useMemo, useState } from 'react';
@@ -34,11 +35,8 @@ function SwitchConfigDialog({ nodeId, onClose }: { nodeId?: string; onClose: () 
   const sw = switches.find((d) => d.id === id);
   const text = useMemo(() => (sw ? switchConfig(project, sw, getStencil, { style, shutUnused: shut }) : ''), [project, sw, style, shut]);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  // Esc closes this dialog only (the one on top).
+  useEscape(onClose);
 
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setMsg('Copied.'); } catch { notify('The clipboard is blocked here. Use Save instead.'); }

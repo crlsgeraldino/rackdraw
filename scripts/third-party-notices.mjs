@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ROOTS = ['react', 'react-dom', '@xyflow/react', 'zustand', 'fflate', 'idb-keyval', 'jspdf', 'pdfjs-dist', 'html-to-image', 'next'];
+const ROOTS = ['react', 'react-dom', '@xyflow/react', 'zustand', 'fflate', 'idb-keyval', 'jspdf', 'pdfjs-dist', 'html-to-image', 'pdf-lib', 'next'];
 const NEXT_CLIENT = ['@swc/helpers'];
 
 /** The folder of a package as Node would resolve it from `from` (a package folder). */

@@ -11,6 +11,30 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.24.0',
+    title: 'Renewals, contacts and cable schedules',
+    items: [
+      'Data → Lifecycle → Renewals: licences, domains, SSL certificates, subscriptions and support contracts with their expiry dates; Check Diagram warns before they lapse.',
+      'Data → Contacts: who to call (and after hours) and how to get into the site. Printed first in the PDF and Word reports.',
+      'Data → Excel Data → Import cable schedule: turn a cable list from Excel or CSV into cables, matching devices by name and ports by label.',
+      'Floor plans show each camera’s field of view as a cone (set its direction, angle and range in Shape Data → Camera view).',
+      'Racks can be cabinets, open frames, 2-post relay racks or wall-mount, with a depth; vertical PDUs and cable managers mount in the side channels (0U).',
+    ],
+  },
+  {
+    version: '1.23.0',
+    title: 'Backgrounds and more themes',
+    items: [
+      'Design → Backgrounds: 10 page designs behind the diagram (gradient, header wash, side stripe, wave, corners, graph paper, dot grid, blueprint, pinstripe, network mesh).',
+      'Backgrounds take the theme’s colour, so applying a theme recolours them, or pick a colour of your own.',
+      'They print, and appear on the PDF report’s diagram and rack sheets, under your border and title block.',
+      'Three new themes: Navy & Gold, Berry and Sand.',
+      'Sharp PDFs and printouts: the PDF report and Print now carry diagrams and racks as real lines and text, crisp at any zoom (and the PDF is smaller).',
+      'Safer editing: shortcuts no longer reach the drawing behind an open dialog, Esc closes only the top dialog and cancels table edits, and clicking into a field no longer clears Redo.',
+      'More accurate numbers: free ports in the Bill of Materials match the Port Map, retired equipment is left out of the BOM, chained PDUs add up correctly, and IPs written on ports count in Check Diagram and Next free IP.',
+    ],
+  },
+  {
     version: '1.22.1',
     title: 'Polish',
     items: [

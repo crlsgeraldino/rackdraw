@@ -1,5 +1,6 @@
 'use client';
 
+import { conePoints } from '../cameraView';
 import type { ReactFlowInstance } from '@xyflow/react';
 import { displayColors, hiddenLayers } from '../display';
 import { DEFAULT_SETUP, pageBounds, PX_PER_IN, sheetSize } from '../pageSetup';
@@ -576,6 +577,17 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
         const w = Math.max(0.4, text.length * 0.062 + 0.12); // room for Visio's text margins and wider font
         texts.push({ kind: 'rect', follow: { key: `cable:${e.id}`, at: 'mid' }, box: { x: X(mid.x) - w / 2, y: Y(mid.y) - 0.08, w, h: 0.16 }, fill: '#FFFFFF', line: st.color, lineWeightPt: 0.5, text: { text, color: st.color, ...vLook(d, 6.5) } });
       }
+    }
+
+    // Camera views (floor plans): each cone as a translucent polygon behind the devices, moving with its camera.
+    for (const c of document.querySelectorAll<SVGPathElement>('.nc-camera-views path[data-camera]:not(.nc-noprint)')) {
+      const [cx, cy, dir, ang, r] = ['cx', 'cy', 'dir', 'angle', 'r'].map((k) => Number(c.dataset[k]));
+      if (![cx, cy, dir, ang, r].every(Number.isFinite) || r <= 0) continue;
+      const pts = conePoints(cx, cy, dir, ang, r);
+      const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+      const bx = Math.min(...xs), by = Math.min(...ys), bw = Math.max(1, Math.max(...xs) - bx), bh = Math.max(1, Math.max(...ys) - by);
+      zones.push({ kind: 'polygon', name: 'Camera view', follow: c.dataset.camera, data: [[RD_SHAPE, 'camera-view']], box: ibox({ x: bx, y: by, w: bw, h: bh }),
+        points: pts.map(([x, y]) => ({ x: (x - bx) / bw, y: (y - by) / bh })), fill: '#F59E0B', fillTransparency: 0.84, line: '#D97706', lineWeightPt: 0.9, dashed: true });
     }
 
     // HA pairs / stacks (dashed outline + label) and link bundles (oval across the cables), as drawn on screen.

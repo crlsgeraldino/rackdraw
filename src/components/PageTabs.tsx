@@ -43,6 +43,19 @@ export function PageTabs() {
             key={p.id}
             role="tab"
             aria-selected={active}
+            // Reachable with Tab; Enter or Space opens the page, F2 renames it.
+            tabIndex={active ? 0 : -1}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActivePage(p.id); }
+              else if (e.key === 'F2') { e.preventDefault(); startRename(p.id, p.name); }
+              else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                const next = project.pages[(i + (e.key === 'ArrowRight' ? 1 : -1) + project.pages.length) % project.pages.length];
+                setActivePage(next.id);
+                setTimeout(() => (bar.current?.querySelectorAll<HTMLElement>('[role="tab"]')[project.pages.indexOf(next)])?.focus(), 0);
+              }
+            }}
             className={`group -mt-px flex items-center gap-1.5 border-x border-b px-3 ${active ? 'border-gray-200 bg-white font-medium text-gray-900' : 'border-transparent text-gray-600 hover:bg-gray-50'}`}
             onClick={() => setActivePage(p.id)}
             draggable={renaming !== p.id}

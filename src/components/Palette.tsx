@@ -8,7 +8,7 @@ import { allNodes } from '@/lib/project';
 import { loadImageFile } from '@/lib/imageImport';
 import { STENCILS, StencilThumb } from '@/lib/stencils';
 import { NETWORK_SCOPES, STENCIL_CATEGORIES, type NetworkScope, type ShapeKind, type StencilDef } from '@/lib/types';
-import { useDiagram } from '@/store/useDiagramStore';
+import { stencilSaveLosses, useDiagram } from '@/store/useDiagramStore';
 import { editableCopy } from '@/lib/shapeCopy';
 import { setPref, usePref } from '@/lib/prefs';
 import { Drop } from './ribbon/parts';
@@ -398,7 +398,9 @@ export function Palette() {
           initial={editing}
           isNew={!custom[editing.id]}
           onCancel={() => { setEditing(null); setEditFor(null); }}
-          onSave={(s) => {
+          onSave={async (s) => {
+            const lost = stencilSaveLosses(useDiagram.getState().projects, s);
+            if (lost && !(await ask(`${lost} cable${lost === 1 ? ' is' : 's are'} plugged into ports this shape no longer has (in all clients). Saving removes ${lost === 1 ? 'it' : 'them'}. Save anyway?`, { ok: 'Save and remove', danger: true }))) return;
             saveCustomStencil(s);
             if (editFor) useDiagram.getState().updateDevicesData([editFor], { stencilId: s.id });
             setEditing(null);

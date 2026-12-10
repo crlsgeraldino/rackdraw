@@ -1,10 +1,11 @@
 'use client';
 
+import { accessLines, CONTACT_HEADER, contactTable, firstContact, RENEWAL_HEADER, renewalRows, renewalTable } from './clientInfo';
 import { getStencil } from '@/store/useDiagramStore';
 import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 import { photoForReport, photoSubjects } from './photos';
 import { writeDocx, type DocBlock } from './docx';
-import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, renderRack, siteRowsForReport, type PageRenderer } from './export';
+import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, pageSheetTitle, renderRack, siteRowsForReport, type PageRenderer } from './export';
 import { pageAlt, rackAlt } from './altText';
 import type { Project } from './types';
 
@@ -40,7 +41,7 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
 
   blocks.push({ kind: 'title', text: p.name });
   const details: [string, string | undefined][] = [
-    ['Site', p.site], ['Address', p.address], ['On-site contact', p.contact],
+    ['Site', p.site], ['Address', p.address], ['On-site contact', p.contact || firstContact(p)],
     ['Prepared by', p.titleBlock?.preparedBy], ['Drawn by', p.titleBlock?.author], ['Revision', p.titleBlock?.revision],
     ['Date', p.titleBlock?.date || new Date().toLocaleDateString()],
   ];
@@ -50,7 +51,7 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
   for (const pg of p.pages) {
     const img = await renderPage(pg);
     if (!img) continue;
-    blocks.push({ kind: 'pageBreak' }, { kind: 'h1', text: `${pg.kind === 'floorplan' ? 'Floor plan' : 'Diagram'}: ${pg.name}` });
+    blocks.push({ kind: 'pageBreak' }, { kind: 'h1', text: pageSheetTitle(p, pg) });
     add(img.url, img.width, img.height, LAND, pageAlt(p, pg));
   }
   // Racks are tall: they go on portrait pages, like a Visio rack diagram; the tables go back to landscape.
@@ -80,6 +81,8 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
     blocks.push(portrait ? { kind: 'section', landscape: true } : { kind: 'pageBreak' }, { kind: 'h1', text: title }, { kind: 'table', header, rows: rows.map((r) => r.map((c) => String(c ?? ''))), widths });
     portrait = false;
   };
+  table('Contacts', CONTACT_HEADER, contactTable(p.contacts ?? []), [0.17, 0.15, 0.13, 0.2, 0.08, 0.27]);
+  table('Site access', ['Topic', 'Details'], accessLines(p.access), [0.2, 0.8]);
   table('Devices', ['Page', 'Name', 'Type', 'Model', 'IP', 'Serial', 'Asset tag', 'Rack / location'],
     deviceRows(p).map((d) => [d.page, d.name, d.type, d.model, d.ip, d.serial, d.assetTag, d.rack || d.location]), [0.1, 0.16, 0.14, 0.13, 0.11, 0.13, 0.09, 0.14]);
   if (p.vlans?.length) {
@@ -92,6 +95,7 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
     table('Lifecycle', ['Device', 'Model', 'Serial', 'Purchased', 'Warranty ends', 'End of life', 'State'], lc.devices.map((r) => [r.device, r.model, r.serial, r.purchase, r.warranty, r.eol, r.state]), [0.17, 0.17, 0.12, 0.1, 0.16, 0.16, 0.12]);
     table('Circuits', ['On', 'Carrier', 'Circuit ID', 'Type', 'Bandwidth', 'Support phone', 'Contract ends'], lc.circuits.map((r) => [r.device, r.carrier, r.circuitId, r.kind, r.bandwidth, r.support, r.contractEnd]), [0.16, 0.16, 0.14, 0.16, 0.1, 0.14, 0.14]);
   }
+  table('Renewals', RENEWAL_HEADER, renewalTable(renewalRows(p)), [0.12, 0.2, 0.11, 0.09, 0.1, 0.05, 0.07, 0.07, 0.19]);
   table('Racks', RACK_TABLE, rackTableRows(rackOverview(p, getStencil)), [0.11, 0.13, 0.07, 0.09, 0.06, 0.13, 0.18, 0.07, 0.16]);
   table('Patching', ['Rack', 'Position', 'Device', 'Port', 'To device', 'Port', 'Where', 'Cable', 'VLAN'],
     patchingRows(p).map((r) => [r.rack, r.fromPosition, r.fromDevice, r.fromPort, r.toDevice, r.toPort, r.toWhere, r.cable, r.vlan]), [0.11, 0.08, 0.17, 0.07, 0.17, 0.07, 0.13, 0.1, 0.1]);

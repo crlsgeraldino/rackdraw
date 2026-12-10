@@ -54,7 +54,7 @@ export function NumberShapesDialog() {
   };
   return (
     <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/30" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
-      <div className="w-[min(560px,94vw)] rounded-lg bg-white text-sm shadow-xl" role="dialog" aria-label="Number Shapes">
+      <div className="w-[min(560px,94vw)] rounded-lg bg-white text-sm shadow-xl" role="dialog" aria-modal="true" aria-label="Number Shapes">
         <div className="flex items-center border-b border-gray-200 px-4 py-2">
           <h2 className="text-base font-semibold text-gray-900">Number Shapes</h2>
           <button className="ml-auto rounded px-2 text-lg text-gray-500 hover:bg-gray-100" onClick={() => setOpen(false)} aria-label="Close">×</button>

@@ -189,6 +189,8 @@ export interface DeviceData extends Record<string, unknown>, NodeExtras, TextLoo
   endOfLife?: string;
   /** ISP / carrier circuit this device stands for (Internet, modem / ONT, router…). */
   circuit?: import('./lifecycle').CircuitInfo;
+  /** Cameras: which way it looks, how wide and how far, drawn as a cone on floor plans (lib/cameraView.ts). */
+  cameraView?: import('./cameraView').CameraView;
   status?: DeviceStatus;
   /**
    * Where the device is drawn: missing = on the diagram and in its rack; 'rack' = only in the rack (patch panels,
@@ -596,10 +598,16 @@ export interface DisplaySettings {
   cablePorts?: boolean;
   /** HA pairs / stacks outlined and link bundles (LAG) marked on network pages; missing = on (lib/redundancy.ts). */
   showRedundancy?: boolean;
+  /** Cameras' fields of view drawn on floor plans; missing = on (lib/cameraView.ts). */
+  showCameraViews?: boolean;
   /** Review → Scenario: the network as it is, after the job, or the changes; missing = as drawn (lib/scenario.ts). */
   scenario?: import('./scenario').Scenario;
   /** Design → Backgrounds: the drawing page's colour; missing = white. */
   pageColor?: string;
+  /** Design → Backgrounds: a page design drawn behind the diagram (lib/backgrounds.ts); missing = none. */
+  background?: PageBackground;
+  /** Colour of the background design; missing = the theme's colour. */
+  backgroundColor?: string;
   /** Design → Borders & Titles: a border design round the page, most with the page name, client, date and page number. */
   frame?: PageFrame;
   /** Colour of the border; missing = navy. */
@@ -611,6 +619,7 @@ export interface DisplaySettings {
 }
 
 export type JumpStyle = 'arc' | 'gap' | 'square';
+export type PageBackground = 'none' | 'gradient' | 'header' | 'sideband' | 'wave' | 'corners' | 'graph' | 'dots' | 'blueprint' | 'pinstripe' | 'mesh';
 export type PageFrame = 'none' | 'simple' | 'banner' | 'classic' | 'engineer' | 'corners' | 'sideband' | 'underline' | 'footer' | 'headfoot' | 'tab' | 'rounded' | 'modern';
 export const FRAME_COLOR = '#1e3a8a';
 
@@ -644,6 +653,11 @@ export interface RackItem {
   shelf?: { id: string; x: number };
   /** Outlets on a PDU / UPS (missing = 8 on a PDU, 6 on a UPS). */
   outlets?: number;
+  /**
+   * Zero-U: mounted upright in the side channel (vertical PDU, vertical cable manager), on the left or right. It
+   * takes no rack units; `u` and `height` are the stretch of the rack it spans.
+   */
+  zeroU?: 'left' | 'right';
 }
 
 /**
@@ -668,10 +682,17 @@ export interface PowerCord {
   route?: CordRoute;
 }
 
+/** Enclosed cabinet, open 4-post frame, 2-post relay rack, or a wall-mount cabinet / bracket. */
+export type RackType = 'cabinet' | '4-post' | '2-post' | 'wall';
+
 export interface Rack {
   id: string;
   name: string;
   units: number;
+  /** Missing = an enclosed cabinet. */
+  type?: RackType;
+  /** Mounting depth, inches (rail to rail usable depth, or the cabinet's depth). */
+  depthIn?: number;
   location?: string;
   notes?: string;
   /** Site photos of the rack (lib/photos.ts). */
@@ -783,6 +804,12 @@ export interface Project {
   compliance?: import('./compliance').Compliance;
   /** VLAN / IP plan (Data → IP Plan). */
   vlans?: import('./ipam').VlanDef[];
+  /** Licences, domains, SSL certificates, subscriptions and support contracts (Data → Lifecycle → Renewals). */
+  renewals?: import('./clientInfo').Renewal[];
+  /** People to call (Data → Contacts & Access). */
+  contacts?: import('./clientInfo').Contact[];
+  /** How to get into the site (Data → Contacts & Access). Where codes are kept, never the codes. */
+  access?: import('./clientInfo').SiteAccess;
   display?: DisplaySettings;
   titleBlock?: TitleBlock;
   /** What changed in the documentation and when (Review → Change Log), newest last. */
