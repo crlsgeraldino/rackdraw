@@ -65,12 +65,12 @@ test('Home → Line puts an outline round a device, No line removes it', async (
     const device = page.locator('.react-flow__node-device').first();
     await device.click();
     await tab(page, 'Home');
-    await page.getByRole('button', { name: /^Line ▾/ }).click();
+    await page.locator('button[aria-haspopup][aria-label="Line"]').first().click();
     await page.getByRole('button', { name: '#dc2626' }).first().click().catch(async () => { await page.locator('[aria-label^="#"]').first().click(); });
     const outline = device.locator('div.pointer-events-none.absolute[style*="border:"]');
     await expect(outline).toHaveCount(1);
     if (process.env.E2E_SHOTS) await device.screenshot({ path: path.join('test-results', 'borders', 'device-outline.png') });
-    await page.getByRole('button', { name: /^Line ▾/ }).click();
+    await page.locator('button[aria-haspopup][aria-label="Line"]').first().click();
     await page.getByRole('button', { name: 'No line' }).click();
     await expect(outline).toHaveCount(0);
     expect(a.errors).toEqual([]);

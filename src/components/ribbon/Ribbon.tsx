@@ -2218,7 +2218,7 @@ function ThemeGallery() {
             <div className="mt-2 border-t border-gray-100 pt-1.5 text-[11px] text-gray-500">Apply to every page:</div>
             <div className="mt-1 flex flex-wrap gap-1">
               {THEMES.map((t) => (
-                <button key={t.id} className="rounded border border-gray-200 px-1.5 py-0.5 text-[11px] hover:bg-gray-50" onClick={() => { applyTheme(t.id, true); close(); }}>{t.name}</button>
+                <button key={t.id} aria-label={`${t.name} on every page`} title={`${t.name}: apply to every page`} className="rounded border border-gray-200 px-1.5 py-0.5 text-[11px] hover:bg-gray-50" onClick={() => { applyTheme(t.id, true); close(); }}>{t.name}</button>
               ))}
             </div>
             <p className="mt-2 text-[10px] text-gray-400">Recolours drawing shapes, callouts, zones and the background design (Design → Backgrounds); new ones use the theme. Devices and cables keep their colours.</p>
