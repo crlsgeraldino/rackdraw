@@ -42,9 +42,9 @@ const STORAGE = new Set(['san', 'nas', 'tape-library']);
 const MANAGED = new Set(['ups', 'pdu-network', 'kvm', 'console-server']);
 const CORE = /core|aggregation|spine|distribution/i;
 
-type Kind = 'wan' | 'edge' | 'switch' | 'core' | 'passive' | 'storage' | 'server' | 'managed' | 'ap' | 'endpoint' | 'other';
+export type DeviceKind = 'wan' | 'edge' | 'switch' | 'core' | 'passive' | 'storage' | 'server' | 'managed' | 'ap' | 'endpoint' | 'other';
 
-function kindOf(n: DeviceNode | undefined, st: StencilDef | undefined): Kind {
+export function kindOf(n: DeviceNode | undefined, st: StencilDef | undefined): DeviceKind {
   if (!n) return 'other';
   const id = n.data.stencilId;
   const text = `${st?.name ?? ''} ${n.data.model ?? ''}`;
@@ -82,8 +82,8 @@ export function inferRole(
   data?: CableData,
 ): CableRole | undefined {
   const ka = kindOf(a.node, a.stencil), kb = kindOf(b.node, b.stencil);
-  const has = (k: Kind) => ka === k || kb === k;
-  const both = (k: Kind) => ka === k && kb === k;
+  const has = (k: DeviceKind) => ka === k || kb === k;
+  const both = (k: DeviceKind) => ka === k && kb === k;
   if (data?.cable === 'Console') return 'console';
   // A named port says what it is for (WAN, HA, management, stacking, console).
   const hint = portHint(a.node, a.stencil, a.port) ?? portHint(b.node, b.stencil, b.port);
@@ -100,7 +100,7 @@ export function inferRole(
   }
   if (both('edge')) return 'ha';
   if (has('edge') && (has('switch') || has('core'))) return 'uplink';
-  const sw = (k: Kind) => k === 'switch' || k === 'core';
+  const sw = (k: DeviceKind) => k === 'switch' || k === 'core';
   if (both('core')) return 'backbone';
   if (sw(ka) && sw(kb)) return 'uplink';
   if (has('managed')) return 'mgmt';

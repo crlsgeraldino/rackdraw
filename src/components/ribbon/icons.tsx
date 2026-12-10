@@ -110,6 +110,10 @@ const P: Record<string, ReactNode> = {
   building: <><path d="M3 18V4.5L10 2v16M10 7.5l7 2.2V18M1.5 18h17" /><path d="M5.5 6.5h2M5.5 10h2M5.5 13.5h2M12.5 11.5h2M12.5 14.5h2" /></>,
   scan: <><circle cx="10" cy="10" r="7.5" /><circle cx="10" cy="10" r="4" /><path d="M10 10l5.3-5.3" /><circle cx="13.2" cy="12.8" r="1" /><circle cx="6.5" cy="7.5" r="1" /></>,
   changeLog: <><path d="M3.5 10a6.5 6.5 0 1 0 2-4.7" /><path d="M3 2.8v3.4h3.4" /><path d="M10 6.2V10l2.6 1.8" /></>,
+  impact: <><circle cx="10" cy="4" r="2.2" /><circle cx="4" cy="15.5" r="2.2" /><circle cx="16" cy="15.5" r="2.2" /><path d="M8.8 5.9L5.2 13.6M11.2 5.9l3.6 7.7" /><path d="M8 9.5l4 3M12 9.5l-4 3" stroke="#dc2626" strokeWidth="1.8" /></>,
+  cutover: <><rect x="3" y="2.5" width="14" height="15.5" rx="1.5" /><path d="M7 2.5V1.5h6v1" /><path d="M6 7.5l1.2 1.2L9.5 6.4M6 12l1.2 1.2 2.3-2.3" stroke="#16a34a" /><path d="M11 7.5h3.5M11 12h3.5M6 16h8.5" /></>,
+  switchOut: <><rect x="1.5" y="11" width="17" height="6" rx="1" /><rect x="3.5" y="13" width="2.2" height="2" /><rect x="7" y="13" width="2.2" height="2" /><rect x="10.5" y="13" width="2.2" height="2" /><path d="M3 2.5h14v6H3z" /><path d="M5 4.5l1.5 1.2L5 7M8 7h3" /></>,
+  share: <><path d="M10 2v10M6 6l4-4 4 4" /><path d="M4 10v7.5h12V10" /></>,
   portMap: <><rect x="1.5" y="5" width="17" height="10" rx="1.2" /><rect x="3.5" y="7" width="2.6" height="2.4" /><rect x="7.2" y="7" width="2.6" height="2.4" /><rect x="10.9" y="7" width="2.6" height="2.4" /><rect x="3.5" y="10.6" width="2.6" height="2.4" /><rect x="7.2" y="10.6" width="2.6" height="2.4" /><path d="M14.6 8.2h2M14.6 11.8h2" /></>,
 };
 
@@ -138,7 +142,7 @@ const TONE_OF: Record<string, keyof typeof TONES> = {
   // Notes, styles, protection
   note: 'amber', screenTip: 'amber', painter: 'amber', lock: 'amber', unlock: 'amber', fill: 'amber', colors: 'amber', shadow: 'amber', info: 'blue',
   // Equipment
-  device: 'teal', terminal: 'teal', wifi: 'blue', building: 'teal', scan: 'green', portMap: 'teal', changeLog: 'blue', ipPlan: 'teal', lifecycle: 'amber', contacts: 'teal', label: 'purple', racks: 'teal', library: 'teal', keyboard: 'teal', hundred: 'teal', numbering: 'teal', grid: 'teal', edit: 'teal', replace: 'teal',
+  impact: 'red', cutover: 'green', switchOut: 'teal', share: 'blue', device: 'teal', terminal: 'teal', wifi: 'blue', building: 'teal', scan: 'green', portMap: 'teal', changeLog: 'blue', ipPlan: 'teal', lifecycle: 'amber', contacts: 'teal', label: 'purple', racks: 'teal', library: 'teal', keyboard: 'teal', hundred: 'teal', numbering: 'teal', grid: 'teal', edit: 'teal', replace: 'teal',
   // Destructive
   delete: 'red', cut: 'red', close: 'red',
 };

@@ -11,7 +11,7 @@ import { CABLE_STYLES, type CableData, type CableType, type DeviceNode, type Pro
 
 type Stencils = (id: string) => StencilDef | undefined;
 
-export type CableField = 'fromDevice' | 'fromPort' | 'toDevice' | 'toPort' | 'cable' | 'label' | 'length' | 'vlan';
+export type CableField = 'fromDevice' | 'fromPort' | 'toDevice' | 'toPort' | 'cable' | 'label' | 'length' | 'vlan' | 'toIp' | 'toMac' | 'toModel' | 'toKind';
 
 export const CABLE_FIELDS: { key: CableField; label: string; aliases: string[]; required?: boolean }[] = [
   { key: 'fromDevice', label: 'From device', aliases: ['from device', 'from', 'source', 'source device', 'device a', 'a end', 'side a', 'switch', 'device', 'origin'], required: true },
@@ -22,12 +22,17 @@ export const CABLE_FIELDS: { key: CableField; label: string; aliases: string[]; 
   { key: 'label', label: 'Cable label', aliases: ['label', 'cable label', 'cable id', 'cable number', 'cable #', 'tag', 'id'] },
   { key: 'length', label: 'Length', aliases: ['length', 'cable length', 'run length', 'distance'] },
   { key: 'vlan', label: 'VLAN', aliases: ['vlan', 'vlans', 'vlan id'] },
+  // Details of a device the import adds (never changed on a device already drawn).
+  { key: 'toIp', label: 'New device IP', aliases: ['to ip', 'to device ip', 'remote ip', 'neighbor ip', 'neighbour ip', 'ip', 'ip address'] },
+  { key: 'toMac', label: 'New device MAC', aliases: ['to mac', 'to device mac', 'remote mac', 'mac', 'mac address'] },
+  { key: 'toModel', label: 'New device model', aliases: ['to model', 'to device model', 'remote model', 'platform', 'model'] },
+  { key: 'toKind', label: 'New device kind', aliases: ['to kind', 'to device kind', 'remote kind', 'capability', 'capabilities', 'device kind'] },
 ];
 
 export type CableMapping = Record<CableField, number>;
 
 /** Interface names of fiber / uplink ports: 10G and faster, SFP, or a Cisco uplink module (Gi1/1/1, not Gi1/0/1). */
-const FIBER_NAME = /^(te|tengig|xe|xg|fo|forty|hu|hundred|twe|twentyfive|tw|sfp|qsfp)|sfp|\b(10|25|40|100)g|^[a-z]+ ?\d+\/[1-9]\d*\/\d+$/;
+export const FIBER_NAME = /^(te|tengig|xe|xg|fo|forty|hu|hundred|twe|twentyfive|tw|sfp|qsfp)|sfp|\b(10|25|40|100)g|^[a-z]+ ?\d+\/[1-9]\d*\/\d+$/;
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ');
 
@@ -72,7 +77,7 @@ export function guessStencil(name: string, fallback: string): string {
   const rules: [RegExp, string][] = [
     [/patch ?panel|\bpp\b|\bppl?\d/, 'patch-panel-24'], [/fib(er|re) ?(panel|tray|enclosure)/, 'patch-panel-fiber-24'],
     [/firewall|\bfw\b|fortigate|sonicwall|palo|asa\b|meraki mx/, 'firewall'], [/router|\brtr\b|gateway/, 'router'],
-    [/core/, 'switch-core-24sfp'], [/switch|\bsw\b|\bsw\d|\bidf\b|\bmdf\b/, 'switch-24-poe'],
+    [/core/, 'switch-core-24sfp'], [/switch|bridge|\bsw\b|\bsw\d|\bidf\b|\bmdf\b|\bws c\d|catalyst|\bc9[2-5]00|\busw\b|aruba \d{4}|procurve|\bex\d{4}/, 'switch-24-poe'],
     [/\bwap\b|\bap\b|\bap\d|access point|unifi ap/, 'access-point'], [/server|\bsrv\b|esx|hyper ?v|\bdc\d?\b/, 'server'],
     [/\bnas\b|synology|qnap/, 'nas'], [/printer|\bmfp\b|copier/, 'printer'], [/camera|\bcam\b|\bcam\d/, 'camera'],
     [/phone|\bvoip\b/, 'phone'], [/\bups\b/, 'ups'], [/\bnvr\b/, 'nvr'], [/modem|\bont\b/, 'modem'],
@@ -99,6 +104,10 @@ export interface PlannedDevice {
   name: string;
   stencilId: string;
   pageId: string;
+  /** What the source knew about it (a switch's neighbour table: its IP, MAC, platform). */
+  ip?: string;
+  mac?: string;
+  model?: string;
 }
 
 export interface CableImportPlan {
@@ -147,7 +156,7 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
   const limit = (end: End) => (through(end) ? 2 : 1);
   const plan: CableImportPlan = { cables: [], devices: [], skipped: [] };
 
-  const findEnd = (name: string, otherPage?: string): End | string => {
+  const findEnd = (name: string, otherPage?: string, r?: string[]): End | string => {
     const hits = byName.get(norm(name)) ?? [];
     if (hits.length > 1) return `"${name}" matches ${hits.length} devices; give them different names`;
     if (hits.length === 1) {
@@ -157,7 +166,15 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     const made = created.get(norm(name));
     if (made) return { id: made.id, name: made.name, pageId: made.pageId, stencil: stencil(made.stencilId) };
     if (!o.createMissing) return `no device named "${name}"`;
-    const nd: PlannedDevice = { id: o.newId(), name, stencilId: guessStencil(name, o.newStencilId), pageId: otherPage ?? o.activePageId };
+    const model = r ? cell(r, 'toModel') : '', kind = r ? cell(r, 'toKind') : '';
+    // The kind a neighbour table reports (phone, access point, switch…) first, then words in its name and model.
+    const fromKind = kind ? guessStencil(kind, '') : '';
+    const nd: PlannedDevice = { id: o.newId(), name, stencilId: fromKind || guessStencil(`${name} ${model}`, o.newStencilId), pageId: otherPage ?? o.activePageId };
+    if (r) {
+      if (cell(r, 'toIp')) nd.ip = cell(r, 'toIp');
+      if (cell(r, 'toMac')) nd.mac = cell(r, 'toMac');
+      if (model) nd.model = model;
+    }
     return { id: nd.id, name, pageId: nd.pageId, stencil: stencil(nd.stencilId), pending: nd };
   };
 
@@ -189,6 +206,11 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     // A device with a single network port (a PC, a camera, an AP): that one, whatever the schedule calls it.
     const net = ports.filter((q) => q.kind === 'rj45' || q.kind === 'sfp');
     if (net.length === 1 && free(net[0].id)) return { id: net[0].id, label: labelOf(net[0].id) };
+    // A phone (LAN + PC) or a small device with two: its first free one ("Port 1", "eth0" as the device calls it).
+    if (net.length === 2 && !through(end)) {
+      const q = net.find((x) => free(x.id));
+      if (q) return { id: q.id, label: labelOf(q.id) };
+    }
     return `${end.name} has no port "${text}"`;
   };
 
@@ -204,7 +226,7 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
     const home = homeOf(fromName) ?? homeOf(toName);
     const a = findEnd(fromName, home);
     if (typeof a === 'string') return skip(a);
-    const b = norm(toName) === norm(fromName) ? a : findEnd(toName, a.pageId);
+    const b = norm(toName) === norm(fromName) ? a : findEnd(toName, a.pageId, r);
     if (typeof b === 'string') return skip(b);
     if (a.pageId !== b.pageId) return skip(`${a.name} and ${b.name} are on different pages`);
     const ap = findPort(a, cell(r, 'fromPort'));
@@ -216,7 +238,9 @@ export function planCableImport(p: Project, t: Table, m: CableMapping, stencil: 
       if (port.id && (onPort.get(portKey(end.id, port.id)) ?? 0) >= limit(end)) return skip(`${end.name} ${port.label} already has a cable`);
     }
     const typeText = cell(r, 'cable');
-    const data: CableData = { cable: cableTypeOf(typeText) ?? 'Cat6' };
+    // No type given: fiber between SFP ports, else copper.
+    const kindOf = (end: End, id?: string) => end.stencil?.ports.find((q) => q.id === id)?.kind;
+    const data: CableData = { cable: cableTypeOf(typeText) ?? (kindOf(a, ap.id) === 'sfp' && kindOf(b, bp.id) === 'sfp' ? 'Fiber' : 'Cat6') };
     if (cell(r, 'label')) data.label = cell(r, 'label');
     if (cell(r, 'length')) data.length = cell(r, 'length');
     if (cell(r, 'vlan')) data.vlan = cell(r, 'vlan');

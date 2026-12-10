@@ -2063,7 +2063,7 @@ export const useDiagram = create<DiagramState>()(
             const top = pg.nodes.reduce((m, n) => Math.max(m, n.position.y + (n.measured?.height ?? 100)), 0) + (pg.nodes.length ? 120 : 0);
             const nodes: AppNode[] = mine.map((d, i) => ({
               id: d.id, type: 'device', position: { x: (i % 5) * 260, y: top + Math.floor(i / 5) * 200 },
-              data: { ...findStencil(d.stencilId, custom)?.defaults, name: d.name, stencilId: d.stencilId, layer } as DeviceData,
+              data: { ...findStencil(d.stencilId, custom)?.defaults, name: d.name, stencilId: d.stencilId, layer, ...(d.ip ? { ip: d.ip } : {}), ...(d.mac ? { mac: d.mac } : {}), ...(d.model ? { model: d.model } : {}) } as DeviceData,
             }));
             const edges: CableEdge[] = cables.map((c) => ({
               id: `e-${uid()}`, type: 'cable', source: c.source, target: c.target,

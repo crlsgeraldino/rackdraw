@@ -64,6 +64,16 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
 - **Cable schedule import** (Data → Excel Data → Import cable schedule): a CSV / Excel cable list (from device and port,
   to device and port, type, label, length, VLAN) becomes cables; devices are found by name and ports by label
   ("Gi1/0/14", "14"), rows that can't be drawn are listed with the reason, and missing devices can be added.
+- **Import from switch output** (Data → Excel Data): paste what a switch printed - `show cdp neighbors`, `show lldp
+  neighbors` (or their detail forms; Cisco, Aruba / HPE, Juniper), the MAC address table and the ARP table - and its
+  neighbours become cables, ports with one device behind them are matched by MAC or IP, and devices the drawing doesn't
+  have can be added (phones, access points, switches and routers get the right shape). Offline: nothing logs in.
+- **Failure impact** (right-click a device → What if this fails?, or Review → Failure Impact): what goes down when a
+  device or rack PDU fails - by its cables, and by the rack power cords through PDUs and UPSes - and what keeps
+  running on a second path or supply; the client's single points of failure, worst first, to CSV.
+- **Cutover plan** (Review → Cutover Plan): the job from Current vs Proposed as a work order - back up configs, mount
+  and power the new equipment, move each cable from port to port, connect, remove, check - with the steps to roll
+  back and a sign-off, to Word or CSV.
 - **Bill of Materials**: what to order (equipment, cable footage, patch cords, transceivers, jacks, racks), with a
   price book, labor estimate, markup, tax and a Word / Excel quote; port and PoE capacity per switch.
 - **Labels**: cable labels, asset labels with QR codes, patch panel strips, on Avery sheets.
@@ -135,6 +145,10 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
 **Check and share**
 - **Check Diagram** (Review): duplicate IPs, IPs outside the plan, ports used twice, unconnected uplinks, VLAN
   mismatches, warranties ending, missing details; click a problem to go to it.
+- **Share** (File → Share): a **Contractor copy** - a copy of the client without IP and MAC addresses (also those
+  typed into shapes and notes), serials, contacts and site access, costs, notes and photos, for a cabling contractor
+  or a prospect - and **Export for IT Glue**: the equipment (type, status, IP, gateway, MAC, serial, make and model,
+  rack position, dates), contacts and the site as IT Glue's configuration, contact and location import files.
 - **Templates** (File → New): small, medium and large networks with racks and IP plans, a PAN-to-WAN reference, a
   server rack and a floor plan; save your own clients as templates.
 - **Export**: PDF report, Word report, PowerPoint, Visio `.vsdx`, web page, PNG / SVG, CSV and Excel. Print with a
