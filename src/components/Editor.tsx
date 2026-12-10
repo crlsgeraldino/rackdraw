@@ -1,5 +1,6 @@
 'use client';
 
+import type { FixtureKind } from '@/lib/fixtures';
 import { notify } from '@/components/MessageHost';
 import { drawingCables } from '@/lib/rackOnly';
 import { sanitizeClip } from '@/lib/sanitize';
@@ -440,6 +441,7 @@ function Canvas() {
     if (id === '__note') return addNote(pos);
     if (id === '__measure') return useDiagram.getState().addMeasure({ x: pos.x - 100, y: pos.y });
     if (id === '__wall') return useDiagram.getState().addMeasure({ x: pos.x - 150, y: pos.y }, 'wall');
+    if (id.startsWith('__fixture:')) return useDiagram.getState().addFixture(id.slice(10) as FixtureKind, pos);
     if (id.startsWith('__shape:')) {
       addShape(id.slice(8) as ShapeKind, pos);
       const made = activePage(useDiagram.getState().projects[useDiagram.getState().currentId]).nodes.at(-1);

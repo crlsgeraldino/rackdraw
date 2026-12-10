@@ -90,7 +90,7 @@ export function ContextMenu({ target, onClose }: { target: MenuTarget; onClose: 
     if (node.type !== 'backdrop') items.push({ label: node.data.tip ? 'Edit ScreenTip…' : 'ScreenTip…', run: () => void editScreenTip() });
     if (node.type !== 'backdrop') items.push({ label: node.data.alt ? 'Edit Alt Text…' : 'Alt Text…', run: () => void editAltText() });
     items.push({ label: 'Save selection as picture (PNG)', run: () => window.dispatchEvent(new CustomEvent(SAVE_SELECTION_EVENT, { detail: 'png' })) });
-    if (node.type === 'device' || (node.type === 'shape' && node.data.kind !== 'window' && node.data.kind !== 'callout')) {
+    if (node.type === 'device' || (node.type === 'shape' && node.data.kind !== 'callout' && node.data.kind !== 'table')) {
       items.push({ label: 'Rotate right 90°', run: () => s.rotateSelection(90) }, { label: 'Rotate left 90°', run: () => s.rotateSelection(-90) });
     }
     items.push(

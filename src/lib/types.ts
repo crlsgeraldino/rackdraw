@@ -346,7 +346,7 @@ export interface BackdropData extends Record<string, unknown> {
   locked: boolean;
 }
 
-export type ShapeKind = 'text' | 'rect' | 'rounded' | 'ellipse' | 'diamond' | 'arrow' | 'door' | 'window' | 'callout' | 'freeform' | 'table' | 'image' | 'offpage';
+export type ShapeKind = 'text' | 'rect' | 'rounded' | 'ellipse' | 'diamond' | 'arrow' | 'door' | 'window' | 'callout' | 'freeform' | 'table' | 'image' | 'offpage' | 'fixture';
 
 /** A drawing shape for annotations (boxes, callouts, arrows, free text). */
 export interface ShapeData extends Record<string, unknown>, NodeExtras {
@@ -357,8 +357,10 @@ export interface ShapeData extends Record<string, unknown>, NodeExtras {
   textColor: string;
   fontSize: number;
   dashed?: boolean;
-  /** Arrow direction / door rotation in degrees (0 = arrow pointing right, door hinged bottom-left). */
+  /** Rotation in degrees, clockwise (0 = arrow pointing right, door hinged bottom-left, stairs going up the page). */
   rotation?: number;
+  /** Floor-plan fixture (kind 'fixture'): stairs, elevator, cubicles, desks… (see lib/fixtures). */
+  fixture?: string;
   /** Door swings the other way. */
   flip?: boolean;
   layer?: string;

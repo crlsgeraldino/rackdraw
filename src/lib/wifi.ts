@@ -1,4 +1,5 @@
 import { isWall } from './floorplan';
+import { turnedBox } from './rotation';
 import type { AppNode, DeviceNode, Page, StencilDef } from './types';
 
 /*
@@ -71,9 +72,9 @@ export function wifiModel(page: Page, stencil: (id: string) => StencilDef | unde
       walls.push({ x1: n.position.x, y1: n.position.y, x2: n.position.x + n.data.dx, y2: n.position.y + n.data.dy, material: (n.data.material as WallMaterial) ?? 'drywall' });
     } else if (n.type === 'shape' && (n.data.kind === 'door' || n.data.kind === 'window')) {
       const b = nodeBox(n);
-      const turned = Math.round(((n.data.rotation ?? 0) % 180 + 180) % 180) === 90;
-      // A turned door's box is the same size the other way round, about the same centre.
-      openings.push(turned ? { x: b.x + b.w / 2 - b.h / 2, y: b.y + b.h / 2 - b.w / 2, w: b.h, h: b.w, kind: n.data.kind } : { ...b, kind: n.data.kind });
+      // A turned door or window covers the box round its turned outline, about the same centre.
+      const t = turnedBox(b.w, b.h, n.data.rotation ?? 0);
+      openings.push({ x: b.x + b.w / 2 - t.w / 2, y: b.y + b.h / 2 - t.h / 2, w: t.w, h: t.h, kind: n.data.kind });
     } else if (n.type === 'zone') {
       const b = nodeBox(n);
       if (b.w > 0 && b.h > 0) zones.push(b);

@@ -11,6 +11,18 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.27.0',
+    title: 'Stairs, cubicles and furniture on floor plans; turn anything to any angle',
+    items: [
+      'Shapes window → Floor Plan: straight, L and U stairs (with the up arrow), an elevator, a cubicle and pods of 2, 4 and 6, desks, an L desk, a chair, a meeting table with seats and a reception desk.',
+      'They go on the page true to its drawing scale (a cubicle is 6 × 6 ft), the right panel shows their real size, and you can resize them to fit the room.',
+      'Type a seat or desk label like C-12 on a cubicle or desk.',
+      'Turn doors, windows, stairs and furniture to any angle: drag the round handle (15° steps; hold Shift to turn freely) or type the angle in the right panel.',
+      'Rotate Left and Right work on windows too, and turn several selected items together around their middle.',
+      'Doors and windows snap into walls drawn at an angle, and everything turned stays turned in PDF, Word and Visio exports.',
+    ],
+  },
+  {
     version: '1.26.0',
     title: 'Fixes from a full test of every part of RackDraw',
     items: [

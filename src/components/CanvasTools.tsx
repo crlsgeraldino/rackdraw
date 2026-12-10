@@ -239,7 +239,7 @@ export function splitCableAtDrop(rf: ReturnType<typeof useReactFlow<AppNode>>, n
   const pg = s.projects[s.currentId].pages.find((p) => p.id === s.projects[s.currentId].activePageId);
   const n = rf.getInternalNode(nodeId);
   if (!pg || !n || (n.type !== 'device' && n.type !== 'shape')) return false;
-  if (n.type === 'shape' && ['text', 'callout', 'table', 'image', 'door', 'window', 'freeform', 'offpage'].includes((n.data as { kind?: string }).kind ?? '')) return false;
+  if (n.type === 'shape' && ['text', 'callout', 'table', 'image', 'door', 'window', 'freeform', 'offpage', 'fixture'].includes((n.data as { kind?: string }).kind ?? '')) return false;
   if (pg.edges.some((e) => e.source === nodeId || e.target === nodeId)) return false;
   const w = n.measured.width ?? 0, h = n.measured.height ?? 0;
   const c = { x: n.internals.positionAbsolute.x + w / 2, y: n.internals.positionAbsolute.y + h / 2 };

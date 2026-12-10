@@ -1,5 +1,6 @@
 'use client';
 
+import { FIXTURES, fixtureDef, fixtureParts, type FixtureKind } from '@/lib/fixtures';
 import { ask, notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { readStencilLibrary, saveStencilLibrary } from '@/lib/export';
@@ -404,6 +405,15 @@ export function Palette() {
                 {s.label}
               </div>
             ))}
+            {FIXTURES.map((f) => {
+              const id = `__fixture:${f.kind}`;
+              return (
+                <div key={id} draggable onDragStart={(e) => drag(e, id)} {...insertable(id, f.label)} className="flex cursor-grab flex-col items-center gap-0.5 rounded border border-gray-200 p-1 text-[10px] text-gray-600 hover:bg-gray-50" title={`${f.title} (${f.ft[0]} × ${f.ft[1]} ft; true to the page's scale)`}>
+                  <FixtureIcon kind={f.kind} />
+                  {f.label}
+                </div>
+              );
+            })}
           </div>
         </StencilBar>
       </div>
@@ -428,5 +438,25 @@ export function Palette() {
         />
       )}
     </aside>
+  );
+}
+
+/** A fixture's drawing, fitted into a Shapes window tile. */
+function FixtureIcon({ kind }: { kind: FixtureKind }) {
+  const [fw, fh] = fixtureDef(kind)!.ft;
+  const k = Math.min(30 / fw, 20 / fh);
+  const w = fw * k, h = fh * k;
+  return (
+    <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden>
+      <g transform={`translate(${(34 - w) / 2} ${(22 - h) / 2})`} strokeLinejoin="round">
+        {fixtureParts(kind, w, h).map((p, i) => {
+          const pts = p.pts.map(([x, y]) => `${x},${y}`).join(' ');
+          const fill = p.fill === 'tint' ? '#e5e7eb' : p.fill === 'shape' ? '#fff' : 'none';
+          return p.closed
+            ? <polygon key={i} points={pts} fill={fill} stroke="#374151" strokeWidth={0.7 * (p.weight ?? 1)} />
+            : <polyline key={i} points={pts} fill="none" stroke="#374151" strokeWidth={0.7 * (p.weight ?? 1)} />;
+        })}
+      </g>
+    </svg>
   );
 }

@@ -528,6 +528,13 @@ export class VisioPackage {
         }
       }
 
+      // A floor-plan fixture RackDraw saved: its tagged box (the outlines around it are drawn again by RackDraw), even
+      // with no label to draw.
+      if (data['RackDraw shape'] === 'fixture') {
+        items.push({ ...base, kind: 'box', fill: null, stroke: null });
+        continue;
+      }
+
       // Everything else is a picture: the shape as drawn, or its master's drawing when the shape only refers to it.
       const master = masterId ? this.masterRender(masterId, encodeDib) : null;
       let svg: string;

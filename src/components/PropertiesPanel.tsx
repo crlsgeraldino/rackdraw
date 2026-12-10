@@ -1,5 +1,6 @@
 'use client';
 
+import { fixtureDef } from '@/lib/fixtures';
 import { cleanCameraView, isCamera, viewOf, type CameraView } from '@/lib/cameraView';
 import { PhotoStrip } from './PhotoStrip';
 import { ask, notify } from '@/components/MessageHost';
@@ -422,7 +423,7 @@ function DeviceProps({ node }: { node: DeviceNode }) {
               <button key={a} className={`rounded border px-1.5 py-0.5 text-xs ${Math.round(d.rotation ?? 0) === a ? 'border-blue-400 bg-blue-50' : 'border-gray-300 hover:bg-gray-50'}`} onClick={() => { useDiagram.getState().snapshot(); useDiagram.getState().setDeviceRotation(node.id, a); }}>{a}°</button>
             ))}
           </div>
-          <span className="text-[10px] text-gray-400">Or drag the round handle above the selected device (Shift: 15° steps).</span>
+          <span className="text-[10px] text-gray-400">Or drag the round handle above the selected device (15° steps; Shift turns freely).</span>
         </div>
       </Section>
     </>
@@ -997,6 +998,7 @@ function ShapeProps({ node }: { node: ShapeNode }) {
   const update = useDiagram((s) => s.updateNodeData);
   const snapshot = useDiagram((s) => s.snapshot);
   const d = node.data;
+  const scale = useCurrentPage().scale;
   const set = (patch: Partial<ShapeData>) => { snapshot(); update(node.id, patch); };
   const swatchRow = (label: string, key: 'fill' | 'stroke' | 'textColor') => (
     <div className="mb-2">
@@ -1017,12 +1019,15 @@ function ShapeProps({ node }: { node: ShapeNode }) {
   );
   return (
     <>
-      <div className="mb-3 text-[11px] uppercase tracking-wide text-gray-500">Shape · {d.kind}</div>
+      <div className="mb-3 text-[11px] uppercase tracking-wide text-gray-500">{d.kind === 'fixture' ? `Floor plan · ${fixtureDef(d.fixture)?.label ?? 'Fixture'}` : `Shape · ${d.kind}`}</div>
+      {d.kind === 'fixture' && scale && node.width && node.height && (
+        <p className="mb-2 text-[11px] text-gray-500">Size: {realLength(node.width, scale)} × {realLength(node.height, scale)}. Drag its handles to fit the room.</p>
+      )}
       {d.kind === 'table' ? (
         <p className="mb-2 text-[11px] text-gray-500">Double-click a cell to type in it (Tab = next cell). Add or delete rows and columns on the Shape tab.</p>
       ) : (
       <label className="mb-2 block">
-        <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Text (or double-click the shape)</span>
+        <span className="mb-0.5 block text-[11px] font-medium text-gray-500">{d.kind === 'fixture' && /^cubicle|^desk/.test(d.fixture ?? '') ? 'Seat or desk label, e.g. C-12 (or double-click)' : 'Text (or double-click the shape)'}</span>
         <textarea className="w-full rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500" rows={3} value={d.text} onFocus={armSnapshot} onChange={(e) => update(node.id, { text: e.target.value })} />
       </label>
       )}
@@ -1067,14 +1072,8 @@ function ShapeProps({ node }: { node: ShapeNode }) {
         </label>
       )}
       {d.kind === 'door' && (
-        <div className="mb-2 flex gap-2">
-          <label className="block flex-1">
-            <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Rotate</span>
-            <select className="w-full rounded border border-gray-300 px-1.5 py-1 text-sm" value={d.rotation ?? 0} onChange={(e) => set({ rotation: Number(e.target.value) })}>
-              <option value={0}>0°</option><option value={90}>90°</option><option value={180}>180°</option><option value={270}>270°</option>
-            </select>
-          </label>
-          <label className="mt-4 flex items-center gap-1.5 text-sm"><input type="checkbox" checked={!!d.flip} onChange={(e) => set({ flip: e.target.checked || undefined })} /> Swing the other way</label>
+        <div className="mb-2">
+          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={!!d.flip} onChange={(e) => set({ flip: e.target.checked || undefined })} /> Swing the other way</label>
         </div>
       )}
       {d.kind === 'door' && (
@@ -1084,7 +1083,7 @@ function ShapeProps({ node }: { node: ShapeNode }) {
             onChange={(e) => { const v = Number(e.target.value); set({ doorOpen: v >= 100 ? undefined : v }); }} />
         </label>
       )}
-      {d.kind !== 'door' && d.kind !== 'window' && d.kind !== 'callout' && (
+      {d.kind !== 'callout' && d.kind !== 'table' && (
         <div className="mb-2">
           <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Angle{d.kind === 'arrow' ? ' (0° points right)' : ''}</span>
           <div className="flex items-center gap-1">
@@ -1098,7 +1097,7 @@ function ShapeProps({ node }: { node: ShapeNode }) {
               <button key={a} className={`rounded border px-1.5 py-0.5 text-xs ${Math.round(d.rotation ?? 0) === a ? 'border-blue-400 bg-blue-50' : 'border-gray-300 hover:bg-gray-50'}`} onClick={() => set({ rotation: a })}>{a}°</button>
             ))}
           </div>
-          <span className="text-[10px] text-gray-400">Or drag the round handle above the selected shape (Shift: 15° steps).</span>
+          <span className="text-[10px] text-gray-400">Or drag the round handle above the selected shape (15° steps; Shift turns freely).</span>
         </div>
       )}
       <LayerSelect value={d.layer} onChange={(layer) => set({ layer })} />

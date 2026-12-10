@@ -26,7 +26,7 @@ export function snapIntoWall(kind: 'door' | 'window', box: Box, walls: MeasureNo
     const dc = horiz ? Math.abs(cy - y0) : Math.abs(cx - x0);
     if (d <= WALL_SNAP && (!best || d < best.d || (d === best.d && dc < best.dc))) best = { wall: w, d, dc, horiz };
   }
-  if (!best) return null;
+  if (!best) return angledSnap(kind, box, walls);
   const w = best.wall;
   const t = w.data.thickness ?? 8;
   const len = Math.max(box.w, box.h);
@@ -49,6 +49,45 @@ export function snapIntoWall(kind: 'door' | 'window', box: Box, walls: MeasureNo
   }
   const y = Math.round(clamp(cy - size / 2, y0, Math.max(y0, y1 - size)));
   return cx >= x0 ? { box: { x: Math.round(x0), y, w: size, h: size }, rotation: 90, thickness: t } : { box: { x: Math.round(x0 - size), y, w: size, h: size }, rotation: 270, thickness: t };
+}
+
+/**
+ * snapIntoWall for walls at an angle: the item turned to the wall's angle and set on its line (a window along it, a
+ * door with its opening on it, swinging into the side it was dropped on). Straight walls are handled above.
+ */
+function angledSnap(kind: 'door' | 'window', box: Box, walls: MeasureNode[]): { box: Box; rotation: number; thickness: number } | null {
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  let best: { wall: MeasureNode; d: number; t: number; len: number; ux: number; uy: number } | null = null;
+  for (const w of walls) {
+    const { dx, dy } = w.data;
+    const len = Math.hypot(dx, dy);
+    if (len < 2 || Math.abs(dx) < 1e-6 || Math.abs(dy) < 1e-6) continue; // straight ones are done above
+    const ux = dx / len, uy = dy / len;
+    const t = (cx - w.position.x) * ux + (cy - w.position.y) * uy;
+    if (t < 0 || t > len) continue;
+    // Distance from the item's centre to the wall line, less half the item (as for straight walls: its edge).
+    const d = Math.max(0, Math.abs((cx - w.position.x) * -uy + (cy - w.position.y) * ux) - Math.min(box.w, box.h) / 2);
+    if (d <= WALL_SNAP && (!best || d < best.d)) best = { wall: w, d, t, len, ux, uy };
+  }
+  if (!best) return null;
+  const { wall, ux, uy, len } = best;
+  const th = wall.data.thickness ?? 8;
+  const deg = ((Math.atan2(uy, ux) * 180) / Math.PI + 360) % 360;
+  const size = kind === 'window' ? Math.max(box.w, box.h) : Math.max(box.w, box.h);
+  // Along the wall, kept inside its ends.
+  const t = Math.max(Math.min(size / 2, len / 2), Math.min(len - Math.min(size / 2, len / 2), best.t));
+  const px = wall.position.x + ux * t, py = wall.position.y + uy * t;
+  if (kind === 'window') {
+    return { box: { x: Math.round(px - size / 2), y: Math.round(py - th / 2), w: size, h: th }, rotation: Math.round(deg), thickness: th };
+  }
+  // Door: at rotation r its opening (the box's bottom edge) runs along the wall and the box sits on the side its
+  // local "up" points to: up = (sin r, -cos r). It goes on the side the item was dropped on.
+  const nx = -uy, ny = ux; // the wall's normal at rotation deg: local "down"
+  const side = (cx - px) * nx + (cy - py) * ny;
+  const rot = side > 0 ? (deg + 180) % 360 : deg;
+  const k = side > 0 ? 1 : -1;
+  const ccx = px + nx * k * (size / 2), ccy = py + ny * k * (size / 2);
+  return { box: { x: Math.round(ccx - size / 2), y: Math.round(ccy - size / 2), w: size, h: size }, rotation: Math.round(rot), thickness: th };
 }
 
 /** The four walls round a box (centre lines on its outline). */
@@ -78,7 +117,7 @@ export function itemsInWall(wall: MeasureNode, nodes: AppNode[]): string[] {
     const hit = snapIntoWall(n.data.kind, { x: n.position.x, y: n.position.y, w, h }, [wall]);
     const near = (a: number, b: number) => Math.abs(a - b) <= 1;
     if (hit && near(hit.box.x, n.position.x) && near(hit.box.y, n.position.y) && near(hit.box.w, w) && near(hit.box.h, h)
-      && (n.data.kind === 'window' || near(((hit.rotation - (n.data.rotation ?? 0)) % 360 + 360) % 360, 0))) out.push(n.id);
+      && near(((hit.rotation - (n.data.rotation ?? 0)) % (n.data.kind === 'window' ? 180 : 360) + 360) % (n.data.kind === 'window' ? 180 : 360), 0)) out.push(n.id);
   }
   return out;
 }
