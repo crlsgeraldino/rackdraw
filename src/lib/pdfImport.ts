@@ -4,6 +4,7 @@
  * pdf.js is loaded only when a PDF is inserted.
  */
 import type { PageScale } from './types';
+import { inchesOf, parseLength } from './units';
 
 /** Longest side of the rendered picture (px): sharp when zoomed in, still a manageable size. */
 const MAX_SIDE = 4800;
@@ -61,17 +62,26 @@ export async function openPdf(file: File): Promise<{ pages: number; render: (pag
  * it can't be read. The result assumes the drawing is shown at its printed size (96 px per paper inch).
  */
 export function parsePrintedScale(text: string): PageScale | null {
-  const t = text.trim().toLowerCase().replace(/[“”″]/g, '"').replace(/[‘’′]/g, "'").replace(/\s+/g, ' ');
+  const t = text.trim().toLowerCase().replace(/[“”″]/g, '"').replace(/[‘’′]/g, "'").replace(/\s+/g, ' ')
+    // As copied from a title block: "SCALE: 1/8" = 1'-0"".
+    .replace(/^scale\s*:?\s*/, '');
   if (!t) return null;
+  // A bare fraction over 2, 4 … 64 is architectural: 1/8 means 1/8" = 1'-0" (no floor plan is drawn at 1:8).
+  const bare = t.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (bare && [2, 4, 8, 16, 32, 64].includes(Number(bare[2])) && Number(bare[1]) > 0) {
+    return { perPx: 1 / ((Number(bare[1]) / Number(bare[2])) * 96), unit: 'ft' };
+  }
   // 1:100 or 1/100 (metric ratio, no units)
   const ratio = t.match(/^1\s*[:/]\s*(\d+(?:\.\d+)?)$/);
-  if (ratio) return { perPx: (0.0254 / 96) * Number(ratio[1]), unit: 'm' };
-  // <paper inches> = <real feet>: 1/8" = 1'-0", 3/16" = 1', 1" = 10', 0.25 in = 1 ft
-  const m = t.match(/^(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+))?\s*(?:"|in\.?|inch(?:es)?)?\s*=\s*(\d+(?:\.\d+)?)\s*(?:'|ft\.?|feet|foot)?\s*(?:-?\s*0\s*"?)?$/);
-  if (m) {
-    const paperIn = m[2] ? Number(m[1]) / Number(m[2]) : Number(m[1]);
-    const realFt = Number(m[3]);
-    if (paperIn > 0 && realFt > 0) return { perPx: realFt / (paperIn * 96), unit: 'ft' };
+  if (ratio) return Number(ratio[1]) > 0 ? { perPx: (0.0254 / 96) * Number(ratio[1]), unit: 'm' } : null;
+  // <paper inches> = <real length>: 1/8" = 1'-0", 1-1/2" = 1'-0", 3/16" = 1', 1" = 10', 0.25 in = 1 ft, 1" = 20'-0"
+  const eq = t.match(/^(.+?)\s*=\s*(.+)$/);
+  if (eq) {
+    const left = eq[1].match(/^(\d+(?:\.\d+)?(?:(?:\s+|\s*-\s*)\d+\s*\/\s*\d+)?|\d+\s*\/\s*\d+)\s*(?:"|in\.?|inch(?:es)?)?$/);
+    const paperIn = left ? inchesOf(left[1]) : null;
+    // The real side, in feet (a bare number is feet): 1', 1'-0", 1 ft., 20'-6"
+    const right = parseLength(eq[2].replace(/\.$/, ''), 'ft');
+    if (paperIn && paperIn > 0 && right?.unit === 'ft' && right.value > 0) return { perPx: right.value / (paperIn * 96), unit: 'ft' };
   }
   return null;
 }

@@ -3,7 +3,9 @@
  * with its real-world scale when the file says what units it is drawn in.
  *
  * Supported: LINE, LWPOLYLINE / POLYLINE (with bulge arcs), CIRCLE, ARC, ELLIPSE, SPLINE (through its points),
- * TEXT / MTEXT, and INSERT (blocks: doors, furniture), nested a few levels. Hatches, dimensions and images are skipped.
+ * TEXT / MTEXT, and INSERT (blocks: doors, furniture) with their attributes (room numbers, door tags), nested a few
+ * levels. Hatches, dimensions and images are skipped. Only what the plan shows is drawn: paper-space items (the title
+ * block and viewport frames of a layout) and layers that are off or frozen are left out.
  */
 
 type Pt = { x: number; y: number };
@@ -116,13 +118,26 @@ function withBulges(pts: Pt[], bulge: number[], closed: boolean): Pt[] {
 }
 
 /** MTEXT / TEXT content without formatting codes. */
-function cleanText(s: string) {
+export function cleanText(s: string) {
+  // Escaped \\ \{ \} stand for the characters themselves: kept aside (private-use characters) until the codes are gone.
+  const kept: Record<string, string> = { '\\': '', '{': '', '}': '' };
   return s
+    .replace(/\\([\\{}])/g, (_, c: string) => kept[c])
+    // Unicode escapes (\U+00B0 = °) and stacked fractions (\S1/2; \S1#2; \S1^2;) first: both look like other codes.
+    .replace(/\\[Uu]\+([0-9A-Fa-f]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/(\d?)\\S([^;]*);/g, (_, d: string, f: string) => { const [a, b] = f.split(/[/#^]/); return (d ? `${d} ` : '') + (a && b ? `${a.trim()}/${b.trim()}` : (a ?? '') + (b ?? '')); })
     .replace(/\\P/g, '\n')
+    // On/off switches without a ';': underline, overline, strike-through.
+    .replace(/\\[LlOoKk]/g, '')
     .replace(/\\[A-Za-z][^;\\{}]*;/g, '')
     .replace(/\\[~]/g, ' ')
     .replace(/[{}]/g, '')
+    .replace(/[-]/g, (c) => ({ '': '\\', '': '{', '': '}' })[c] ?? '')
+    // TEXT control codes: %%U / %%O / %%K (underline, overline, strike on or off), %%nnn (a character by number).
+    .replace(/%%[uUoOkK]/g, '')
     .replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±')
+    .replace(/%%(\d{3})/g, (_, n: string) => String.fromCharCode(Number(n)))
+    .replace(/%%%/g, '%')
     .trim();
 }
 
@@ -153,6 +168,15 @@ export function parseDxf(text: string): DxfResult {
   const ui = header.findIndex((p) => p[0] === 9 && p[1] === '$INSUNITS');
   const unitCode = ui >= 0 ? parseInt(header[ui + 1]?.[1] ?? '0', 10) : 0;
 
+  // Layers that are off (negative colour) or frozen (flag 1): what is on them isn't shown in the CAD program either.
+  const hidden = new Set<string>();
+  for (const e of entities(sections.get('TABLES') ?? [])) {
+    if (e[0][1] !== 'LAYER') continue;
+    const name = str(e, 2);
+    if (name && (num(e, 62) < 0 || (num(e, 70) & 1) === 1)) hidden.add(name.toUpperCase());
+  }
+  const shown = (e: Pair[]) => !hidden.size || !hidden.has(str(e, 8).toUpperCase());
+
   // Blocks (for INSERT).
   const blocks = new Map<string, { base: Pt; ents: Pair[][] }>();
   let cur: { name: string; base: Pt; ents: Pair[][] } | null = null;
@@ -179,6 +203,16 @@ export function parseDxf(text: string): DxfResult {
       const e = ents[k];
       const type = e[0][1];
       if (++count > MAX_ENTITIES) throw new Error(TOO_BIG);
+      // Paper space (a layout's title block and viewport frames) and hidden layers aren't part of the plan. A
+      // polyline's vertices and a block's attributes go with it.
+      if (num(e, 67) === 1 || !shown(e) || type === 'VIEWPORT') {
+        const tail = type === 'POLYLINE' ? 'VERTEX' : type === 'INSERT' && num(e, 66) === 1 ? 'ATTRIB' : '';
+        if (tail) {
+          while (ents[k + 1]?.[0][1] === tail) k++;
+          if (ents[k + 1]?.[0][1] === 'SEQEND') k++;
+        }
+        continue;
+      }
       if (type === 'LINE') addLine([tp({ x: num(e, 10), y: num(e, 20) }), tp({ x: num(e, 11), y: num(e, 21) })]);
       else if (type === 'LWPOLYLINE') {
         const { pts, bulge } = lwVertices(e);
@@ -206,15 +240,26 @@ export function parseDxf(text: string): DxfResult {
         const fit = e.filter((p) => p[0] === 11).length;
         const xs = e.filter((p) => p[0] === (fit ? 11 : 10)).map((p) => parseFloat(p[1])), ys = e.filter((p) => p[0] === (fit ? 21 : 20)).map((p) => parseFloat(p[1]));
         addLine(xs.map((x, i) => tp({ x, y: ys[i] ?? 0 })));
-      } else if (type === 'TEXT' || type === 'MTEXT') {
+      } else if (type === 'TEXT' || type === 'MTEXT' || type === 'ATTRIB') {
+        // An attribute (room number, door tag) that is set invisible stays out, as in the CAD program.
+        if (type === 'ATTRIB' && (num(e, 70) & 1) === 1) continue;
         const raw = type === 'MTEXT' ? e.filter((p) => p[0] === 3).map((p) => p[1]).join('') + str(e, 1) : str(e, 1);
         const t = cleanText(raw);
         if (!t) continue;
         const angle = type === 'MTEXT' && e.some((p) => p[0] === 11) ? Math.atan2(num(e, 21), num(e, 11)) : (num(e, 50) * Math.PI) / 180;
         if (++points > MAX_POINTS) throw new Error(TOO_BIG);
         geo.texts.push({ at: tp({ x: num(e, 10), y: num(e, 20) }), h: num(e, 40, 2.5) * scaleOf(), rot: angle + rotOf(), text: t });
-      } else if (type === 'INSERT' && depth < 5) {
-        const b = blocks.get(str(e, 2));
+      } else if (type === 'INSERT') {
+        // Its attributes (ATTRIB … SEQEND) follow it: drawn as text, in the same coordinates as the INSERT itself.
+        if (num(e, 66) === 1) {
+          let end = k;
+          while (ents[end + 1] && ents[end + 1][0][1] === 'ATTRIB') end++;
+          const attribs = ents.slice(k + 1, end + 1);
+          k = end;
+          if (ents[k + 1]?.[0][1] === 'SEQEND') k++;
+          walk(attribs, xf, depth);
+        }
+        const b = depth < 5 ? blocks.get(str(e, 2)) : undefined;
         if (!b) continue;
         walk(b.ents, [...xf, { bx: b.base.x, by: b.base.y, sx: num(e, 41, 1), sy: num(e, 42, 1), rot: (num(e, 50) * Math.PI) / 180, tx: num(e, 10), ty: num(e, 20) }], depth + 1);
       }

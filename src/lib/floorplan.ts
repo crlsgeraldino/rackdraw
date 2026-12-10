@@ -62,3 +62,23 @@ export function wallsAround(b: Box): { x: number; y: number; dx: number; dy: num
 }
 
 export const isWall = (n: AppNode): n is MeasureNode => n.type === 'measure' && n.data.variant === 'wall';
+
+/**
+ * The doors and windows set into this wall (ids): those that snapping to the wall would leave where they are. They
+ * move with the wall, as Visio glues them to it.
+ */
+export function itemsInWall(wall: MeasureNode, nodes: AppNode[]): string[] {
+  const out: string[] = [];
+  for (const n of nodes) {
+    if (n.type !== 'shape' || (n.data.kind !== 'door' && n.data.kind !== 'window') || n.data.locked) continue;
+    const st = (n.style ?? {}) as { width?: unknown; height?: unknown };
+    const w = n.width ?? n.measured?.width ?? (typeof st.width === 'number' ? st.width : 0);
+    const h = n.height ?? n.measured?.height ?? (typeof st.height === 'number' ? st.height : 0);
+    if (!w || !h) continue;
+    const hit = snapIntoWall(n.data.kind, { x: n.position.x, y: n.position.y, w, h }, [wall]);
+    const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+    if (hit && near(hit.box.x, n.position.x) && near(hit.box.y, n.position.y) && near(hit.box.w, w) && near(hit.box.h, h)
+      && (n.data.kind === 'window' || near(((hit.rotation - (n.data.rotation ?? 0)) % 360 + 360) % 360, 0))) out.push(n.id);
+  }
+  return out;
+}

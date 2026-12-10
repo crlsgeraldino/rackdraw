@@ -30,7 +30,8 @@ import { projectFromTemplate, templateFromProject, type Template } from '@/lib/t
 import { guideZoom, snapToGuides, SNAP_PX, useGuides } from '@/lib/guides';
 import { getPref } from '@/lib/prefs';
 import { PAGE_LINK } from '@/lib/links';
-import { isWall, snapIntoWall, wallsAround } from '@/lib/floorplan';
+import { isWall, itemsInWall, snapIntoWall, wallsAround } from '@/lib/floorplan';
+import { turnedView } from '@/lib/cameraView';
 import { intersectAll, subtractAll, unionAll, type Ring } from '@/lib/polybool';
 import { normDeg, turnedBox } from '@/lib/rotation';
 import { mapPorts } from '@/lib/changeShape';
@@ -513,7 +514,9 @@ function zoneMembers(z: AppNode, nodes: AppNode[]) {
 function turnDevice(n: AppNode, rotation: number, stencil?: StencilDef): AppNode {
   if (n.type !== 'device') return n;
   const r = normDeg(rotation);
-  const out: AppNode = { ...n, data: { ...n.data, rotation: r || undefined } };
+  // A camera's view (its cone on floor plans) turns with its icon.
+  const view = turnedView(n, r - normDeg(n.data.rotation ?? 0), stencil);
+  const out: AppNode = { ...n, data: { ...n.data, rotation: r || undefined, ...(view ? { cameraView: view } : {}) } };
   // Icons turn inside their square; other devices' boxes become the box around the turned drawing.
   if (!stencil || stencil.style === 'icon') return out;
   const bw = stencil.width * stencil.scale, bh = stencil.height * stencil.scale;
@@ -918,11 +921,12 @@ export const useDiagram = create<DiagramState>()(
             // Zones are containers (like Visio's): dragging one moves what sits inside it.
             // Membership is fixed when the drag starts, so a zone doesn't pick up what it passes over.
             const follow = new Map(dragged);
+            // Walls carry the doors and windows set into them.
             for (const z of before) {
-              const d = z.type === 'zone' ? dragged.get(z.id) : undefined;
+              const d = z.type === 'zone' || isWall(z) ? dragged.get(z.id) : undefined;
               if (!d) continue;
               let members = zoneDrag.get(z.id);
-              if (!members) zoneDrag.set(z.id, (members = zoneMembers(z, before).map((m) => m.id)));
+              if (!members) zoneDrag.set(z.id, (members = isWall(z) ? itemsInWall(z, before) : zoneMembers(z, before).map((m) => m.id)));
               if (d.dx || d.dy) for (const m of members) if (!dragged.has(m) && !follow.has(m)) follow.set(m, d);
             }
             nodes = nodes.map((n) => {
@@ -1840,6 +1844,8 @@ export const useDiagram = create<DiagramState>()(
           if (!moving.length) return;
           get().snapshot();
           const ids = new Set(moving.map((n) => n.id));
+          // A wall takes the doors and windows set into it along.
+          for (const w of moving) if (isWall(w)) for (const id of itemsInWall(w, pg.nodes)) ids.add(id);
           commit({ nodes: pg.nodes.map((n) => (ids.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n)) });
         },
         movePageTo: (id, index) => {
