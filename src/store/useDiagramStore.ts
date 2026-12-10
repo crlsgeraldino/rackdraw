@@ -1035,8 +1035,18 @@ export const useDiagram = create<DiagramState>()(
           commit(removed ? { nodes, edges, racks: pruneRacks(cur().racks, allWith(nodes)) } : { nodes, edges });
         },
         onEdgesChange: (changes) => {
-          if (changes.toArray().some((c) => c.type === 'remove')) snapshotRemoveOnce();
-          commit({ edges: changes.applyTo(page().edges) });
+          const pg = page();
+          let edges = changes.applyTo(pg.edges);
+          if (changes.toArray().some((c) => c.type === 'remove')) {
+            // The Delete key (through the canvas) keeps a cable between two locked items, as Delete on the ribbon does.
+            const lockedIds = new Set(pg.nodes.filter((n) => isLocked(n)).map((n) => n.id));
+            const left = new Set(edges.map((e) => e.id));
+            const keep = pg.edges.filter((e) => !left.has(e.id) && lockedIds.has(e.source) && lockedIds.has(e.target));
+            if (keep.length) { const now = new Map(edges.map((e) => [e.id, e])); const kept = new Set(keep); edges = pg.edges.filter((e) => left.has(e.id) || kept.has(e)).map((e) => (kept.has(e) ? { ...e, selected: false } : now.get(e.id) ?? e)); }
+            if (edges.length === pg.edges.length && keep.length) { commit({ edges }); return; }
+            snapshotRemoveOnce();
+          }
+          commit({ edges });
         },
         onConnect: (c) => {
           if (c.source === c.target && c.sourceHandle === c.targetHandle) return;
@@ -1193,6 +1203,15 @@ export const useDiagram = create<DiagramState>()(
             if (n.type === 'measure') return [n.position, { x: n.position.x + n.data.dx, y: n.position.y + n.data.dy }];
             const m = nodeSize(n);
             if (n.type !== 'device') return [n.position, { x: n.position.x + m.w, y: n.position.y + m.h }];
+            // On the canvas, the name's real box (it may sit beside the device, or be wider than estimated).
+            const el = typeof document !== 'undefined' ? document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(n.id)}"]`) : null;
+            const lab = el?.querySelector<HTMLElement>('.nc-device-label');
+            if (el && lab) {
+              const r = el.getBoundingClientRect(), l = lab.getBoundingClientRect();
+              const k = r.width ? m.w / r.width : 1;
+              const lx = n.position.x + (l.left - r.left) * k, ly = n.position.y + (l.top - r.top) * k;
+              return [n.position, { x: n.position.x + m.w, y: n.position.y + m.h }, { x: lx, y: ly }, { x: lx + l.width * k, y: ly + l.height * k }];
+            }
             // A device's name sits under it and can be wider than the picture ("Internet", "ISP modem"): the zone
             // goes round the name too (an estimate of the label's width at the usual 12 px).
             const name = n.data.name ?? '';
@@ -2377,8 +2396,11 @@ export const useDiagram = create<DiagramState>()(
         },
         renamePage: (id, name) => {
           if (cur().pages.find((p) => p.id === id)?.name === name) return;
+          // Page links and off-page references find a page by its name: two pages never share one ("Network 2").
+          const taken = cur().pages.filter((p) => p.id !== id).map((p) => p.name);
+          const unique = name.trim() ? uniqueName(name, taken) : name;
           step(`page-name:${id}`);
-          commit({ pages: cur().pages.map((p) => (p.id === id ? { ...p, name } : p)) });
+          commit({ pages: cur().pages.map((p) => (p.id === id ? { ...p, name: unique } : p)) });
         },
         duplicatePage: (id) => {
           const src = cur().pages.find((p) => p.id === id);

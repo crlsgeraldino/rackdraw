@@ -75,3 +75,18 @@ describe('site access codes given by what they do', () => {
     assert.equal(scrubSecrets('Rack arm 2 holds the cables'), 'Rack arm 2 holds the cables');
   });
 });
+
+describe('page names', () => {
+  it('renaming a page to a name in use gives it a number', async () => {
+    const { useDiagram } = await import('@/store/useDiagramStore');
+    const p = {
+      id: 'p1', name: 'T', activePageId: 'a', createdAt: 0, updatedAt: 0, layers: [],
+      pages: [{ id: 'a', name: 'Network', kind: 'network', nodes: [], edges: [] }, { id: 'b', name: 'Floor', kind: 'floor', nodes: [], edges: [] }],
+    } as unknown as Project;
+    useDiagram.setState({ projects: { p1: p }, currentId: 'p1', past: [], future: [] });
+    useDiagram.getState().renamePage('b', 'network');
+    assert.equal(useDiagram.getState().projects.p1.pages[1].name, 'network 2');
+    useDiagram.getState().renamePage('b', 'Lobby');
+    assert.equal(useDiagram.getState().projects.p1.pages[1].name, 'Lobby');
+  });
+});
