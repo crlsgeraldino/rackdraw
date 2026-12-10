@@ -1187,7 +1187,13 @@ export const useDiagram = create<DiagramState>()(
           const pts = sel.flatMap((n) => {
             if (n.type === 'measure') return [n.position, { x: n.position.x + n.data.dx, y: n.position.y + n.data.dy }];
             const m = nodeSize(n);
-            return [n.position, { x: n.position.x + m.w, y: n.position.y + m.h }];
+            if (n.type !== 'device') return [n.position, { x: n.position.x + m.w, y: n.position.y + m.h }];
+            // A device's name sits under it and can be wider than the picture ("Internet", "ISP modem"): the zone
+            // goes round the name too (an estimate of the label's width at the usual 12 px).
+            const name = n.data.name ?? '';
+            const lw = Math.max(m.w, name.length * 6.8 + 8);
+            const cx = n.position.x + m.w / 2;
+            return [{ x: cx - lw / 2, y: n.position.y }, { x: cx + lw / 2, y: n.position.y + m.h + (name ? 4 : 0) }];
           });
           const x0 = Math.min(...pts.map((p) => p.x)), y0 = Math.min(...pts.map((p) => p.y));
           const x1 = Math.max(...pts.map((p) => p.x)), y1 = Math.max(...pts.map((p) => p.y));

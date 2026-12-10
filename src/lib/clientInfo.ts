@@ -72,7 +72,8 @@ const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(
 function isoDate(v: unknown): string | undefined {
   const t = text(v)?.trim();
   if (!t) return undefined;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  // "2026-12-10" or "2026-12-10T00:00:00Z": the date written, never shifted a day by this computer's time zone.
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(t);
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(t);
   if (Number.isNaN(d.getTime()) || (m && (d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])))) return undefined;
   const pad = (n: number) => String(n).padStart(2, '0');

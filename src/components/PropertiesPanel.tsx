@@ -2,7 +2,7 @@
 
 import { cleanCameraView, isCamera, viewOf, type CameraView } from '@/lib/cameraView';
 import { PhotoStrip } from './PhotoStrip';
-import { notify } from '@/components/MessageHost';
+import { ask, notify } from '@/components/MessageHost';
 import { linkSpeed, parseSpeed, SPEEDS } from '@/lib/redundancy';
 import { currentRevision, newRevision, nextRevision } from '@/lib/docSet';
 import type { Revision } from '@/lib/types';
@@ -1260,7 +1260,7 @@ function RevisionHistory() {
                 <td className="w-8 py-0.5 pr-1 font-semibold">{r.rev}</td>
                 <td className="w-20 py-0.5 pr-1 text-gray-500">{r.date}</td>
                 <td className="py-0.5"><input className="w-full rounded border border-transparent px-0.5 hover:border-gray-300 focus:border-blue-500" value={r.note} onChange={(e) => edit(i, { note: e.target.value })} aria-label={`Revision ${r.rev} description`} /></td>
-                <td className="w-4 py-0.5"><button className="text-gray-400 hover:text-red-600" title="Remove this revision" onClick={() => update({ revisions: revs.filter((_, k) => k !== i) })}>✕</button></td>
+                <td className="w-4 py-0.5"><button className="text-gray-400 hover:text-red-600" title="Remove this revision" onClick={async () => { if (await ask(`Remove revision ${r.rev}${r.note ? ` ("${r.note}")` : ''} from the revision history? You can undo this with Ctrl+Z.`)) update({ revisions: revs.filter((_, k) => k !== i) }); }}>✕</button></td>
               </tr>
             ))}
           </tbody>
