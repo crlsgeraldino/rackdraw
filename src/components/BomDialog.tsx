@@ -12,7 +12,7 @@ import { writeXlsx } from '@/lib/xlsx';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { onSiteFromCurrent } from '@/lib/scenario';
 import { useEscape } from '@/lib/useEscape';
-import { csvOf } from '@/lib/csv';
+import { csvOf, tsvOf } from '@/lib/csv';
 
 const CAP_HEADER = ['Device', 'Model', 'Ports', 'Used', 'Free', 'PoE ports', 'PoE W', 'PoE budget W', 'Check'];
 type Tab = 'bom' | 'quote' | 'capacity';
@@ -82,7 +82,7 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
   };
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText([header, ...rows].map((r) => r.map((c) => String(c ?? '').replace(/[\t\n]+/g, ' ')).join('\t')).join('\n'));
+      await navigator.clipboard.writeText(tsvOf([header, ...rows]));
     } catch {
       notify('Copying was blocked by the system. Click inside RackDraw and press Copy again, or use CSV / Excel.');
       return;

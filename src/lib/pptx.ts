@@ -36,11 +36,25 @@ function textBox(id: number, name: string, x: number, y: number, w: number, h: n
     `<a:p><a:r><a:rPr lang="en-US" sz="${Math.round(sizePt * 100)}" b="${bold ? 1 : 0}" dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="Segoe UI"/></a:rPr><a:t>${esc(text)}</a:t></a:r></a:p></p:txBody></p:sp>`;
 }
 
+/**
+ * A title on one line in a box `widthEmu` wide: the largest size from `max` down to `min` points at which it fits
+ * (bold Segoe UI is about 0.58 em a character), cut short with "…" if it is too long even at `min`. PowerPoint's own
+ * shrink-on-overflow only acts once someone edits the text, so a long page name used to run onto a hidden 2nd line.
+ */
+export function fitTitle(text: string, widthEmu: number, max: number, min: number): { text: string; sizePt: number } {
+  const room = (size: number) => Math.floor((widthEmu / EMU_IN) * 72 / (size * 0.58));
+  const n = [...text].length;
+  const size = Math.max(min, Math.min(max, Math.floor((max * room(max)) / Math.max(1, n) * 2) / 2));
+  if (n <= room(size)) return { text, sizePt: size };
+  return { text: `${[...text].slice(0, Math.max(1, room(min) - 1)).join('').trimEnd()}…`, sizePt: min };
+}
+
 function slideXml(s: PptSlide, footer: string) {
   const m = Math.round(0.4 * EMU_IN);
   if (!s.media || !s.w || !s.h) {
+    const t = fitTitle(s.title, SW - m * 4, 40, 22);
     return `${XML}<p:sld xmlns:a="${A}" xmlns:r="${R}" xmlns:p="${P}"><p:cSld><p:spTree>${emptyTree}` +
-      textBox(2, 'Title', m * 2, Math.round(SH * 0.36), SW - m * 4, Math.round(1.1 * EMU_IN), s.title, 40, true, '1F2937') +
+      textBox(2, 'Title', m * 2, Math.round(SH * 0.36), SW - m * 4, Math.round(1.1 * EMU_IN), t.text, t.sizePt, true, '1F2937') +
       (s.subtitle ? textBox(3, 'Subtitle', m * 2, Math.round(SH * 0.36 + 1.2 * EMU_IN), SW - m * 4, Math.round(0.8 * EMU_IN), s.subtitle, 18, false, '4B5563') : '') +
       '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
   }
@@ -54,7 +68,7 @@ function slideXml(s: PptSlide, footer: string) {
     `<p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
     `<p:spPr><a:xfrm><a:off x="${px}" y="${py}"/><a:ext cx="${pw}" cy="${ph}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
   return `${XML}<p:sld xmlns:a="${A}" xmlns:r="${R}" xmlns:p="${P}"><p:cSld><p:spTree>${emptyTree}` +
-    textBox(2, 'Title', m, m, SW - m * 2, titleH, s.title, 26, true, '1F2937') +
+    textBox(2, 'Title', m, m, SW - m * 2, titleH, fitTitle(s.title, SW - m * 2, 26, 14).text, fitTitle(s.title, SW - m * 2, 26, 14).sizePt, true, '1F2937') +
     pic +
     textBox(4, 'Footer', m, SH - m - footH + Math.round(0.05 * EMU_IN), SW - m * 2, footH, footer, 10, false, '6B7280') +
     '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';

@@ -1,4 +1,4 @@
-import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, pageSheetTitle, renderRack, siteRowsForReport, titleBlockCells, type PageRenderer } from './export';
+import { bomTableRows, cablePathRows, CHANGE_TABLE, complianceTables, connectionRows, reportAccessLines, reportContacts, REVISION_TABLE, revisionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, pageSheetTitle, renderRack, siteRowsForReport, titleBlockCells, type PageRenderer } from './export';
 import { getStencil } from '@/store/useDiagramStore';
 import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 import { FRAME_COLOR, type Project } from './types';
@@ -6,6 +6,8 @@ import { safeColor } from './safe';
 import { borderHasTitle, borderLayout, borderSvg, borderText } from './borders';
 import { pageBackground, projectBackground } from './backgrounds';
 import { hasHeaderFooter, hfCss } from './headerFooter';
+import { CONTACT_HEADER, RENEWAL_HEADER, renewalRows, renewalTable } from './clientInfo';
+import { photoSubjects } from './photos';
 
 import { PAPER, type PaperSize } from './pageSetup';
 
@@ -36,12 +38,14 @@ function titleBlockHtml(p: Project, sheet: string) {
 }
 
 function headerHtml(p: Project, title: string) {
+  // The title block's date when one is set, so a sheet doesn't carry two different dates.
+  const date = p.titleBlock?.date || new Date().toLocaleDateString();
   // Borders & Titles → banner: the sheet title big on a coloured band, the client under it.
   if (p.display?.frame === 'banner') {
-    const sub = [p.name, p.site, p.address, new Date().toLocaleDateString()].filter(Boolean).map(esc).join(' &nbsp;·&nbsp; ');
+    const sub = [p.name, p.site, p.address, date].filter(Boolean).map(esc).join(' &nbsp;·&nbsp; ');
     return `<header class="banner" style="background:${safeColor(p.display.frameColor, FRAME_COLOR)}"><h1>${esc(title)}</h1><div class="sub">${sub}</div></header>`;
   }
-  const sub = [p.site, p.address, title, new Date().toLocaleDateString()].filter(Boolean).map(esc).join(' &nbsp;·&nbsp; ');
+  const sub = [p.site, p.address, title, date].filter(Boolean).map(esc).join(' &nbsp;·&nbsp; ');
   return `<header><h1>${esc(p.name)}</h1><div class="sub">${sub}</div></header>`;
 }
 
@@ -61,9 +65,23 @@ ${tb ? `<tfoot><tr><td colspan="${cols.length}">${tb}</td></tr></tfoot>` : ''}
 <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`;
 }
 
+/** Site photos, four to a sheet with their captions (as in the PDF report). */
+export function photoSheets(p: Project): { title: string; html: string }[] {
+  return photoSubjects(p).flatMap((s) => {
+    const out: { title: string; html: string }[] = [];
+    for (let i = 0; i < s.photos.length; i += 4) {
+      out.push({
+        title: `Photos: ${s.title}${i ? ' (cont.)' : ''}`,
+        html: `<div class="art photos">${s.photos.slice(i, i + 4).map((ph, j) => `<figure><div><img src="${esc(ph.src)}" alt="${esc(ph.caption || `Photo ${i + j + 1}`)}"></div><figcaption>${esc(ph.caption || `Photo ${i + j + 1}`)}</figcaption></figure>`).join('')}</div>`,
+      });
+    }
+    return out;
+  });
+}
+
 /**
- * Prints the project like the PDF report: one sheet per chosen diagram page and rack, then the tables,
- * each with the title block. Builds a print-only copy of the content and opens the system print dialog.
+ * Prints the project like the PDF report: one sheet per chosen diagram page and rack, the site photos, then the
+ * tables, each with the title block. Builds a print-only copy of the content and opens the system print dialog.
  */
 export async function printProject(p: Project, renderPage: PageRenderer, o: PrintOptions) {
   const paper = PAPER[o.paper];
@@ -84,22 +102,27 @@ export async function printProject(p: Project, renderPage: PageRenderer, o: Prin
     return `<div style="position:absolute;inset:0;z-index:-1">${borderSvg({ parts: projectBackground(p, Wpx, Hpx), inset: { top: 0, right: 0, bottom: 0, left: 0 } }, Wpx, Hpx)}</div>`;
   };
   const stack = bgDesign ? 'position:relative;z-index:0;' : '';
-  const picture = (title: string, url: string, n: number, total: number) => {
+  // A sheet of its own (a picture, or photos): exactly one printed page each, so its number is known. With tables
+  // after the sheets, the number of printed pages isn't (a table runs over as many as it needs): the border then
+  // says "Page n" only, and the page footer gives "Page n of m".
+  const sheet = (title: string, art: string, n: number, total: number | undefined) => {
     if (!drawn) {
-      return `<section class="nc-sheet" style="height:${sheetH}in;${stack}${sheetStyle(p)}">${bgLayer()}${headerHtml(p, title)}<div class="art"><img src="${url}" alt=""></div>${titleBlockHtml(p, title)}</section>`;
+      return `<section class="nc-sheet" style="height:${sheetH}in;${stack}${sheetStyle(p)}">${bgLayer()}${headerHtml(p, title)}${art}${titleBlockHtml(p, title)}</section>`;
     }
     const Wpx = sheetW * 96, Hpx = sheetH * 96;
+    const showPage = p.display?.framePage !== false;
     const text = borderText({
       title, client: p.name, site: p.site,
       date: p.display?.frameDate === false ? false : p.titleBlock?.date,
-      page: p.display?.framePage === false ? undefined : n, pages: total,
+      page: showPage ? n : undefined, pages: total,
     });
+    if (showPage && !total) text.page = `Page ${n}`;
     const lay = borderLayout(frame, Wpx, Hpx, safeColor(p.display?.frameColor, FRAME_COLOR), text);
     const pad = (v: number) => `${(v / 96 + 0.06).toFixed(3)}in`;
     const bg = p.display?.pageColor ? `background:${safeColor(p.display.pageColor, '#ffffff')};` : '';
     return `<section class="nc-sheet" style="height:${sheetH}in;position:relative;z-index:0;${bg}padding:${pad(lay.inset.top)} ${pad(lay.inset.right)} ${pad(lay.inset.bottom)} ${pad(lay.inset.left)}">`
       + `${bgLayer()}<div style="position:absolute;inset:0">${borderSvg(lay, Wpx, Hpx)}</div>`
-      + `<div class="art"><img src="${url}" alt=""></div>${titleBlockHtml(p, title)}</section>`;
+      + `${art}${titleBlockHtml(p, title)}</section>`;
   };
 
   const pictures: { title: string; url: string }[] = [];
@@ -110,14 +133,25 @@ export async function printProject(p: Project, renderPage: PageRenderer, o: Prin
     if (img) pictures.push({ title: pageSheetTitle(p, pg), url: img.url });
   }
   if (o.racks) {
+    // On a tinted or designed page, no white sheet round the racks.
+    const tinted = bgDesign || !!(p.display?.pageColor && p.display.pageColor.toLowerCase() !== '#ffffff');
     for (const rack of p.racks ?? []) {
-      const img = await renderRack(p, rack, undefined, { svg: true });
+      const img = await renderRack(p, rack, undefined, { svg: true, transparent: tinted });
       pictures.push({ title: ['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), url: img.url });
     }
   }
-  pictures.forEach((x, i) => sheets.push(picture(x.title, x.url, i + 1, pictures.length)));
+  // The site photos go with the tables (they are part of the documentation, not a drawing).
+  const own = [
+    ...pictures.map((x) => ({ title: x.title, html: `<div class="art"><img src="${x.url}" alt=""></div>` })),
+    ...(o.tables ? photoSheets(p) : []),
+  ];
+  own.forEach((x, i) => sheets.push(sheet(x.title, x.html, i + 1, o.tables ? undefined : own.length)));
   if (o.tables) {
+    const ct = complianceTables(p);
     sheets.push(
+      // Who to call and how to get in come first, as in the PDF report (codes taken out: the print may be shared).
+      tableHtml(p, 'Contacts', CONTACT_HEADER, reportContacts(p)),
+      tableHtml(p, 'Site access', ['Topic', 'Details'], reportAccessLines(p)),
       tableHtml(p, 'Devices', ['Page', 'Name', 'Type', 'Model', 'IP', 'Serial', 'Asset tag', 'Rack / location'],
         deviceRows(p).map((d) => [d.page, d.name, d.type, d.model, d.ip, d.serial, d.assetTag, d.rack || d.location])),
       tableHtml(p, 'Rack contents', ['Rack', 'Position', 'Depth', 'Item', 'Model', 'Serial', 'Asset tag', 'Power'],
@@ -139,10 +173,14 @@ export async function printProject(p: Project, renderPage: PageRenderer, o: Prin
         lifecycleTableRows(p).devices.map((r) => [r.device, r.model, r.serial, r.purchase, r.warranty, r.eol, r.state])),
       tableHtml(p, 'Circuits', ['On', 'Carrier', 'Circuit ID', 'Type', 'Bandwidth', 'Support phone', 'Contract ends'],
         lifecycleTableRows(p).circuits.map((r) => [r.device, r.carrier, r.circuitId, r.kind, r.bandwidth, r.support, r.contractEnd])),
+      tableHtml(p, 'Renewals', RENEWAL_HEADER, renewalTable(renewalRows(p))),
+      ct ? tableHtml(p, ct.scope.title, ct.scope.header, ct.scope.rows) : '',
+      ct ? tableHtml(p, ct.flows.title, ct.flows.header, ct.flows.rows) : '',
       tableHtml(p, 'Connections', ['Page', 'From', 'Port', 'To', 'Port', 'Cable', 'Function', 'VLAN', 'Length', 'Label'],
         connectionRows(p).map((c) => [c.page, c.fromDevice, c.fromPort, c.toDevice, c.toPort, c.cable, c.role, c.vlan, c.length, c.label])),
       tableHtml(p, 'Port notes', ['Device', 'Port', 'Uplink', 'Link', 'Connected to', 'IP', 'VLAN', 'Notes'],
         portRows(p).map((r) => [r.device, r.port, r.uplink, r.link, r.connectedTo, r.ip, r.vlan, r.notes])),
+      tableHtml(p, 'Revision history', REVISION_TABLE, revisionRows(p)),
     );
   }
   const body = sheets.filter(Boolean).join('');
@@ -178,7 +216,12 @@ export async function printProject(p: Project, renderPage: PageRenderer, o: Prin
   #${ROOT_ID} .nc-sheet { box-sizing: border-box; }
   #${ROOT_ID} .art { position: relative; flex: 1; min-height: 0; }
   #${ROOT_ID} .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-  #${ROOT_ID} .nc-tb { display: flex; height: ${TITLE_H}in; margin-top: 6pt; border: 1px solid #555; box-sizing: border-box; }
+  #${ROOT_ID} .nc-tb { display: flex; height: ${TITLE_H}in; margin-top: 6pt; border: 1px solid #555; box-sizing: border-box; background: #fff; position: relative; }
+  #${ROOT_ID} .photos { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 10pt; }
+  #${ROOT_ID} .photos figure { margin: 0; display: flex; flex-direction: column; min-height: 0; }
+  #${ROOT_ID} .photos figure > div { position: relative; flex: 1; min-height: 0; }
+  #${ROOT_ID} .photos img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #${ROOT_ID} .photos figcaption { font-size: 8pt; color: #555; margin-top: 3pt; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   #${ROOT_ID} .nc-tb > div { border-left: 1px solid #555; padding: 2pt 4pt; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
   #${ROOT_ID} .nc-tb > div:first-child { border-left: 0; }
   #${ROOT_ID} .nc-tb span { font-size: 5.5pt; color: #777; text-transform: uppercase; letter-spacing: .04em; }

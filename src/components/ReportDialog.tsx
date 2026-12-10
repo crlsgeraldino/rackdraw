@@ -5,6 +5,7 @@ import { ask, notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
 import { writeDocx } from '@/lib/docx';
 import { downloadBlob, safeName } from '@/lib/export';
+import { csvOf, tsvOf } from '@/lib/csv';
 import { DEFAULT_REPORT, reportFields, runReport, type ReportDef, type ReportOp } from '@/lib/report';
 import { writeXlsx } from '@/lib/xlsx';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
@@ -72,12 +73,13 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
     downloadBlob(`${file}.docx`, new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
   };
   const toCsv = () => {
-    const csv = [result.header, ...result.rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    // csvOf: a cell like "=HYPERLINK(...)" or "-48 VDC" stays text in Excel.
+    const csv = csvOf([result.header, ...result.rows]);
     downloadBlob(`${file}.csv`, new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
   };
   const copy = async () => {
     // Tab-separated, so it pastes into Excel or Word as a table.
-    const tsv = [result.header, ...result.rows].map((r) => r.map((c) => String(c).replace(/[\t\n]+/g, ' ')).join('\t')).join('\n');
+    const tsv = tsvOf([result.header, ...result.rows]);
     try {
       await navigator.clipboard.writeText(tsv);
     } catch {

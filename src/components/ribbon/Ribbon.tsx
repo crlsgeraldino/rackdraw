@@ -16,7 +16,8 @@ import { openChangeLog, openFind, openHelp, openPortMap, openSwitchConfig, palet
 import { downloadBlob, exportCsv, exportImage, exportPdf, renderCanvasPng, renderCanvasSvg, safeName, type PageRenderer } from '@/lib/export';
 import { contentSignature, desktop, fileOf, isProtected, linkedFileExists, openClientFile, openRecent, saveClient, saveClientCopy, setClientPassword, showFileInFolder, useFileStatus, type UiScale } from '@/lib/fileSave';
 import { askPassword } from '../PasswordHost';
-import { buildWebPage, type WebHotspot, type WebPage } from '@/lib/webPage';
+import { buildWebPage, compactSvgDataUrl, type WebHotspot, type WebPage } from '@/lib/webPage';
+import { pageHasSheet } from '@/lib/docSet';
 import { resolveLink } from '@/lib/links';
 import { exportVsdx } from '@/lib/visio/vsdxExport';
 import { exportWordReport } from '@/lib/wordReport';
@@ -157,11 +158,15 @@ function useDocument() {
     const bg = pg.backgroundId ? project.pages.find((x) => x.id === pg.backgroundId) : undefined;
     return [...pg.nodes.map((n) => n.id), ...(bg?.nodes ?? []).map((n) => `bg:${n.id}`)];
   };
+  // A Logical network page's items are drawn from the client's data (not stored on the page): what the canvas shows.
+  const logicalIds = (pg: Page) => (pg.kind === 'logical' ? rf.getNodes().filter((n) => n.id.startsWith('lv:') && n.id !== 'lv:empty').map((n) => n.id) : []);
   const renderPage: PageRenderer = async (pg, o) => {
-    if (!pg.nodes.length || pg.background) return null;
+    if (!pageHasSheet(pg)) return null;
     useDiagram.getState().setActivePage(pg.id);
     await new Promise((r) => setTimeout(r, 700));
-    const bounds = contentBounds(withBackground(pg));
+    const ids = [...withBackground(pg), ...logicalIds(pg)];
+    if (!ids.length) return null;
+    const bounds = contentBounds(ids);
     return o?.svg ? renderCanvasSvg(bounds, o.transparent) : renderCanvasPng(bounds, o?.transparent);
   };
 
@@ -228,10 +233,13 @@ function useDocument() {
         const fields = reportFields(project).filter((f) => !['page', 'rack', 'connections', 'documentedPorts', 'notes', 'link', 'name'].includes(f.key));
         const pages: WebPage[] = [];
         for (const pg of project.pages) {
-          if (pg.background || !pg.nodes.length) continue;
+          if (!pageHasSheet(pg)) continue;
           useDiagram.getState().setActivePage(pg.id);
           await new Promise((r) => setTimeout(r, 800));
-          const shot = await renderCanvasSvg(contentBounds(withBackground(pg)));
+          const ids = [...withBackground(pg), ...logicalIds(pg)];
+          if (!ids.length) continue;
+          const shot = await renderCanvasSvg(contentBounds(ids));
+          shot.url = compactSvgDataUrl(shot.url);
           const byId = new Map(pg.nodes.map((n) => [n.id, n]));
           const hotspots: WebHotspot[] = [];
           for (const n of pg.nodes) {
@@ -842,9 +850,9 @@ Nothing here is replaced: clients you already have stay as they are, and a clien
           {exp('pdf', 'PDF report', 'Every page, rack elevations and the device, connection and port tables, with the title block', 'pdf')}
           {exp('scenario', 'Proposal PDF (before and after)', 'Every page and rack as it is today, after the job, and the changes, then the quote tables: for client proposals', 'proposal')}
           {exp('image', 'PNG picture of this page', 'For Word documents and email', 'png')}
-          {exp('exportFile', 'SVG drawing of this page', 'Scalable vector picture for Office and Visio', 'svg')}
+          {exp('exportFile', 'SVG drawing of this page', 'The page as a print-resolution picture in an SVG file: opens in Office, Visio and browsers. For lines and text that stay sharp at any size, use the PDF report', 'svg')}
           {exp('image', 'Selection as PNG', 'Only the selected devices and the cables between them, for a ticket or email', 'selPng')}
-          {exp('exportFile', 'Selection as SVG', 'The selected items as a scalable picture', 'selSvg')}
+          {exp('exportFile', 'Selection as SVG', 'The selected items as a print-resolution picture in an SVG file (opens in Office and Visio)', 'selSvg')}
           {exp('exportFile', 'Web page (.html)', 'One file anyone can open in a browser: every page, zoom, device details on hover and click, search', 'web')}
           {exp('csv', 'CSV tables', 'Devices, connections, racks and port notes for Excel', 'csv')}
         </div>

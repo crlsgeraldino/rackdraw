@@ -1,11 +1,12 @@
 'use client';
 
-import { accessLines, CONTACT_HEADER, contactTable, firstContact, RENEWAL_HEADER, renewalRows, renewalTable } from './clientInfo';
+import { CONTACT_HEADER, firstContact, RENEWAL_HEADER, renewalRows, renewalTable } from './clientInfo';
+import { currentRevision } from './docSet';
 import { getStencil } from '@/store/useDiagramStore';
 import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 import { photoForReport, photoSubjects } from './photos';
 import { writeDocx, type DocBlock } from './docx';
-import { bomTableRows, cablePathRows, CHANGE_TABLE, connectionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, pageSheetTitle, renderRack, siteRowsForReport, type PageRenderer } from './export';
+import { bomTableRows, cablePathRows, CHANGE_TABLE, complianceTables, connectionRows, reportAccessLines, reportContacts, REVISION_TABLE, revisionRows, deviceRows, ipPlanRows, lifecycleTableRows, patchingRows, PORT_MAP_TABLE, portMapTableRows, portRows, rackRows, recentChangeRows, pageSheetTitle, renderRack, siteRowsForReport, type PageRenderer } from './export';
 import { pageAlt, rackAlt } from './altText';
 import type { Project } from './types';
 
@@ -42,7 +43,7 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
   blocks.push({ kind: 'title', text: p.name });
   const details: [string, string | undefined][] = [
     ['Site', p.site], ['Address', p.address], ['On-site contact', p.contact || firstContact(p)],
-    ['Prepared by', p.titleBlock?.preparedBy], ['Drawn by', p.titleBlock?.author], ['Revision', p.titleBlock?.revision],
+    ['Prepared by', p.titleBlock?.preparedBy], ['Drawn by', p.titleBlock?.author], ['Revision', currentRevision(p.titleBlock)],
     ['Date', p.titleBlock?.date || new Date().toLocaleDateString()],
   ];
   blocks.push({ kind: 'table', header: ['Detail', 'Value'], rows: details.filter(([, v]) => v).map(([k, v]) => [k, v!]), widths: [0.25, 0.75] });
@@ -81,8 +82,8 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
     blocks.push(portrait ? { kind: 'section', landscape: true } : { kind: 'pageBreak' }, { kind: 'h1', text: title }, { kind: 'table', header, rows: rows.map((r) => r.map((c) => String(c ?? ''))), widths });
     portrait = false;
   };
-  table('Contacts', CONTACT_HEADER, contactTable(p.contacts ?? []), [0.17, 0.15, 0.13, 0.2, 0.08, 0.27]);
-  table('Site access', ['Topic', 'Details'], accessLines(p.access), [0.2, 0.8]);
+  table('Contacts', CONTACT_HEADER, reportContacts(p), [0.17, 0.15, 0.13, 0.2, 0.08, 0.27]);
+  table('Site access', ['Topic', 'Details'], reportAccessLines(p), [0.2, 0.8]);
   table('Devices', ['Page', 'Name', 'Type', 'Model', 'IP', 'Serial', 'Asset tag', 'Rack / location'],
     deviceRows(p).map((d) => [d.page, d.name, d.type, d.model, d.ip, d.serial, d.assetTag, d.rack || d.location]), [0.1, 0.16, 0.14, 0.13, 0.11, 0.13, 0.09, 0.14]);
   if (p.vlans?.length) {
@@ -94,6 +95,13 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
     const lc = lifecycleTableRows(p);
     table('Lifecycle', ['Device', 'Model', 'Serial', 'Purchased', 'Warranty ends', 'End of life', 'State'], lc.devices.map((r) => [r.device, r.model, r.serial, r.purchase, r.warranty, r.eol, r.state]), [0.17, 0.17, 0.12, 0.1, 0.16, 0.16, 0.12]);
     table('Circuits', ['On', 'Carrier', 'Circuit ID', 'Type', 'Bandwidth', 'Support phone', 'Contract ends'], lc.circuits.map((r) => [r.device, r.carrier, r.circuitId, r.kind, r.bandwidth, r.support, r.contractEnd]), [0.16, 0.16, 0.14, 0.16, 0.1, 0.14, 0.14]);
+  }
+  {
+    const ct = complianceTables(p);
+    if (ct) {
+      table(ct.scope.title, ct.scope.header, ct.scope.rows, [0.08, 0.22, 0.18, 0.14, 0.38]);
+      table(ct.flows.title, ct.flows.header, ct.flows.rows, [0.04, 0.18, 0.19, 0.19, 0.12, 0.1, 0.18]);
+    }
   }
   table('Renewals', RENEWAL_HEADER, renewalTable(renewalRows(p)), [0.12, 0.2, 0.11, 0.09, 0.1, 0.05, 0.07, 0.07, 0.19]);
   table('Racks', RACK_TABLE, rackTableRows(rackOverview(p, getStencil)), [0.11, 0.13, 0.07, 0.09, 0.06, 0.13, 0.18, 0.07, 0.16]);
@@ -111,6 +119,7 @@ export async function exportWordReport(p: Project, renderPage: PageRenderer): Pr
     rackRows(p).map((r) => [r.rack, r.position, r.depth, r.item, r.model, r.serial, r.assetTag, r.powerW === '' ? '' : `${r.powerW} W`]));
   table('Port notes', ['Device', 'Port', 'Uplink', 'Link', 'Connected to', 'IP', 'VLAN', 'Notes'],
     portRows(p).map((r) => [r.device, r.port, r.uplink, r.link, r.connectedTo, r.ip, r.vlan, r.notes]), [0.14, 0.07, 0.07, 0.12, 0.2, 0.11, 0.06, 0.23]);
+  table('Revision history', REVISION_TABLE, revisionRows(p), [0.08, 0.14, 0.18, 0.6]);
 
   return writeDocx({ blocks, media, title: p.name, landscape: true });
 }

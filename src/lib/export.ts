@@ -4,6 +4,8 @@ import { printScale } from './printScale';
 import { patchRows, rackCables, rackPortStates } from './rackPatching';
 import { allPaths, pathLength, type TraceHop } from './trace';
 import { bomRows, quotedBom } from './bom';
+import { scrubSecrets } from './redact';
+import { DEFAULT_SETUP, PAPER } from './pageSetup';
 import { deviceIps, ipPlanProblems, subnetUsage, vlanOfIp } from './ipam';
 import { circuitRows, LIFE_STATES, lifecycleRows, whenText } from './lifecycle';
 import { getViewportForBounds, type Rect } from '@xyflow/react';
@@ -21,7 +23,7 @@ import { pageLegend } from './pageLegend';
 import { rackInScenario, type Scenario } from './scenario';
 import { endName, FRAMEWORKS } from './compliance';
 import { logicalModel } from './logicalView';
-import { currentRevision, pageSheetNumber, SHEET_PREFIX, sheetNo } from './docSet';
+import { currentRevision, pageHasSheet, pageSheetNumber, SHEET_PREFIX, sheetNo } from './docSet';
 import { allDevices } from './project';
 import { PROJECT_FILE_VERSION, sanitizeProject, sanitizeStencils } from './sanitize';
 import { rackLabel } from './rack';
@@ -40,12 +42,55 @@ import { RACK_TABLE, rackOverview, rackTableRows } from './rackOverview';
 
 /* ---------- helpers ---------- */
 
-/** jsPDF's built-in fonts only draw Latin-1: arrows, ≈, × and the like become their plain-text equivalents. */
+/**
+ * What jsPDF's built-in fonts draw besides Latin-1: the Windows-1252 extras (jsPDF maps them to the font's WinAnsi
+ * codes itself).
+ */
+const WIN_ANSI = new Set('€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ');
+/** Letters with no accent to drop: written the way they are usually spelled in plain Latin letters. */
+const LATIN_EXTRA: Record<string, string> = {
+  Ł: 'L', ł: 'l', Đ: 'D', đ: 'd', Ħ: 'H', ħ: 'h', ı: 'i', Ŀ: 'L', ŀ: 'l', Ŋ: 'N', ŋ: 'n', Ŧ: 'T', ŧ: 't', ſ: 's', Ɓ: 'B', ƀ: 'b',
+  Ə: 'E', ə: 'e', Ɛ: 'E', ɛ: 'e', Ɨ: 'I', ɨ: 'i', Ʉ: 'U', ʉ: 'u', Ꞌ: "'", ꞌ: "'", ẞ: 'SS',
+};
+/** Greek and Cyrillic, transliterated (ISO 843 and the usual passport spelling, simplified). */
+const TRANSLIT: Record<string, string> = Object.fromEntries([
+  ...[...'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ'].map((c, i) => [c, ['A', 'V', 'G', 'D', 'E', 'Z', 'I', 'Th', 'I', 'K', 'L', 'M', 'N', 'X', 'O', 'P', 'R', 'S', 'T', 'Y', 'F', 'Ch', 'Ps', 'O'][i]]),
+  // Lower-case mu is drawn as the micro sign, which looks the same (µs, µF).
+  ...[...'αβγδεζηθικλμνξοπρσςτυφχψω'].map((c, i) => [c, ['a', 'v', 'g', 'd', 'e', 'z', 'i', 'th', 'i', 'k', 'l', '\u00b5', 'n', 'x', 'o', 'p', 'r', 's', 's', 't', 'y', 'f', 'ch', 'ps', 'o'][i]]),
+  ...[...'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ'].map((c, i) => [c, ['A', 'B', 'V', 'G', 'D', 'E', 'Yo', 'Zh', 'Z', 'I', 'Y', 'K', 'L', 'M', 'N', 'O', 'P', 'R', 'S', 'T', 'U', 'F', 'Kh', 'Ts', 'Ch', 'Sh', 'Shch', '', 'Y', '', 'E', 'Yu', 'Ya'][i]]),
+  ...[...'абвгдеёжзийклмнопрстуфхцчшщъыьэюя'].map((c, i) => [c, ['a', 'b', 'v', 'g', 'd', 'e', 'yo', 'zh', 'z', 'i', 'y', 'k', 'l', 'm', 'n', 'o', 'p', 'r', 's', 't', 'u', 'f', 'kh', 'ts', 'ch', 'sh', 'shch', '', 'y', '', 'e', 'yu', 'ya'][i]]),
+  ['І', 'I'], ['і', 'i'], ['Ї', 'Yi'], ['ї', 'yi'], ['Є', 'Ye'], ['є', 'ye'], ['Ґ', 'G'], ['ґ', 'g'], ['Ў', 'U'], ['ў', 'u'],
+  ['Ђ', 'Dj'], ['ђ', 'dj'], ['Ј', 'J'], ['ј', 'j'], ['Љ', 'Lj'], ['љ', 'lj'], ['Њ', 'Nj'], ['њ', 'nj'], ['Ћ', 'C'], ['ћ', 'c'], ['Џ', 'Dz'], ['џ', 'dz'], ['Ѕ', 'Dz'], ['ѕ', 'dz'],
+  // Signs: the real minus, non-breaking and narrow spaces, check marks.
+  ['−', '-'], ['‐', '-'], ['‑', '-'], ['‒', '-'], [' ', ' '], [' ', ' '], [' ', ' '], ['​', ''], ['✓', 'v'], ['✔', 'v'], ['✗', 'x'], ['✘', 'x'],
+  ['≠', '!='], ['′', "'"], ['″', '"'], ['⁄', '/'], ['№', 'No.'], ['℃', '°C'], ['℉', '°F'],
+]);
+const drawable = (c: string) => c.charCodeAt(0) <= 0xff || WIN_ANSI.has(c);
+
+/**
+ * jsPDF's built-in fonts draw Latin-1 and the Windows-1252 extras (€, ™, Œ, Š, curly quotes, dashes). Everything else
+ * is written as close as those letters allow: arrows and ≈ as ASCII, accented letters without the accent the font
+ * lacks ("Łódź" → "Lodz", "Ŝ" → "S"), Greek and Cyrillic transliterated ("Αθήνα" → "Athina", "Москва" → "Moskva").
+ * What has no Latin spelling (Chinese, Japanese, emoji) becomes "?".
+ */
 export function pdfText(s: string) {
-  return s
-    .replace(/[→⟶➝]/g, '->').replace(/[←]/g, '<-').replace(/[↔]/g, '<->').replace(/≈/g, '~').replace(/≤/g, '<=').replace(/≥/g, '>=')
-    .replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, '...').replace(/•/g, '-').replace(/⤷/g, '>')
-    .replace(/[^\x00-\xff]/g, '?');
+  // The ohm sign first: NFC would turn it into a Greek capital omega.
+  const out = s.replace(/\u2126/g, 'Ohm').normalize('NFC')
+    .replace(/[→⟶➝]/g, '->').replace(/[←]/g, '<-').replace(/[↔]/g, '<->').replace(/≈/g, '~').replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/⤷/g, '>');
+  let r = '';
+  for (const c of out) {
+    if (drawable(c)) { r += c; continue; }
+    const t = LATIN_EXTRA[c] ?? TRANSLIT[c];
+    if (t !== undefined) { r += t; continue; }
+    // An accented letter: the letter without what the font can't draw (NFKD also splits ligatures: "ﬁ" → "fi").
+    const base = c.normalize('NFKD').replace(/\p{M}/gu, '');
+    const parts = [...base].map((x) => (drawable(x) ? x : LATIN_EXTRA[x] ?? TRANSLIT[x]));
+    if (base && parts.every((x) => x !== undefined)) { r += parts.join(''); continue; }
+    // Greek with an accent ("έ"): the bare letter's spelling.
+    const bare = [...c.normalize('NFD')][0];
+    r += TRANSLIT[bare] ?? LATIN_EXTRA[bare] ?? '?';
+  }
+  return r;
 }
 
 function download(name: string, href: string) {
@@ -210,6 +255,40 @@ export function recentChangeRows(p: Project, days = 90, max = 400): string[][] {
   return (p.changeLog ?? []).filter((e) => e.at >= from).slice(-max).reverse().map((e) => [changeTime(e.at), changeKindLabel(e.kind), e.kind === 'note' ? '' : e.target, e.detail]);
 }
 
+/** Data → Compliance as two tables: each network's scope, and the data flows (numbered as on the Logical page). */
+export function complianceTables(p: Project) {
+  const c = p.compliance;
+  if (!c) return undefined;
+  const fw = FRAMEWORKS[c.framework];
+  const scopeText = (s?: string) => (s === 'in' ? `In scope (${c.framework === 'custom' ? c.name || 'in scope' : fw.scope})` : s === 'connected' ? 'Connected to scope' : s === 'out' ? 'Out of scope' : 'Not assessed');
+  const lm = logicalModel(p, getStencil);
+  const devName = (id: string) => allDevices(p).find((d) => d.id === id)?.data.name;
+  return {
+    scope: { title: `Compliance scope: ${fw.label}`, header: ['VLAN', 'Name', 'Subnet', 'Gateway', 'Scope'],
+      rows: (p.vlans ?? []).map((v) => [v.vlan, v.name, v.subnet ?? '', v.gateway ?? '', scopeText(v.scope)]) },
+    flows: { title: 'Data flows', header: ['#', 'Flow', 'From', 'To', 'Protocol', 'Encrypted', 'Notes'],
+      rows: (c.flows ?? []).map((f, i) => [String(i + 1), f.name, endName(f.from, lm, devName), endName(f.to, lm, devName), f.protocol ?? '', f.encrypted === false ? 'No' : 'Yes', f.notes ?? '']) },
+  };
+}
+
+export const REVISION_TABLE = ['Rev', 'Date', 'By', 'Description'];
+/** The revision history, newest first. */
+export const revisionRows = (p: Project): string[][] => [...(p.titleBlock?.revisions ?? [])].reverse().map((r) => [r.rev, r.date, r.by ?? '', r.note]);
+
+/**
+ * Contacts for a report that may be shared with contractors: an alarm or lockbox code typed in a note is taken out
+ * (lib/redact.ts, as the IT Glue export does).
+ */
+export const reportContacts = (p: Project) => contactTable(p.contacts ?? []).map((r) => [...r.slice(0, 5), scrubSecrets(r[5])]);
+
+/** Site access for a report: codes taken out ("Alarm: 4471" → "Alarm: (removed)"), read with their topic as label. */
+export function reportAccessLines(p: Project): [string, string][] {
+  return accessLines(p.access).map(([k, v]) => {
+    const s = scrubSecrets(`${k}: ${v}`);
+    return [k, s.startsWith(`${k}: `) ? s.slice(k.length + 2) : scrubSecrets(v)];
+  });
+}
+
 /** Bill of materials and port capacity as table rows (shared by the PDF, print and Word report). */
 export function bomTableRows(p: Project) {
   const { sections, capacity } = quotedBom(p, getStencil);
@@ -294,7 +373,8 @@ export function cablePathRows(p: Project) {
 /* ---------- rack elevations ---------- */
 
 /** Renders a rack's front and rear elevations side by side into a PNG, using the same component as the screen. */
-export async function renderRack(p: Project, stored: Rack, scenario = p.display?.scenario, o: { svg?: boolean } = {}) {
+/** `transparent`: no white sheet behind the racks, for report sheets with a page colour or background design. */
+export async function renderRack(p: Project, stored: Rack, scenario = p.display?.scenario, o: { svg?: boolean; transparent?: boolean } = {}) {
   const devices = new Map(allDevices(p).map((n) => [n.id, n]));
   // The rack as the scenario shows it (Review → Scenario), as on screen.
   const scn = rackInScenario(stored, devices as Map<string, AppNode>, scenario);
@@ -330,7 +410,7 @@ export async function renderRack(p: Project, stored: Rack, scenario = p.display?
         c.setAttribute('height', String(size.height));
         return new XMLSerializer().serializeToString(c);
       }).join('');
-      const markup = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${size.height}" viewBox="0 0 ${width} ${size.height}"><rect width="100%" height="100%" fill="#fff"/>${inner}</svg>`;
+      const markup = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${size.height}" viewBox="0 0 ${width} ${size.height}">${o.transparent ? '' : '<rect width="100%" height="100%" fill="#fff"/>'}${inner}</svg>`;
       return { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`, width, height: size.height };
     }
     const k = printScale(size.width * 2 + gap, size.height); // print resolution
@@ -338,8 +418,10 @@ export async function renderRack(p: Project, stored: Rack, scenario = p.display?
     canvas.width = Math.round((size.width * 2 + gap) * k);
     canvas.height = Math.round(size.height * k);
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!o.transparent) {
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
     const faces = [...(host.firstElementChild?.children ?? [])] as SVGSVGElement[];
     for (const [i, svg] of faces.entries()) {
       const markup = new XMLSerializer().serializeToString(svg);
@@ -402,15 +484,27 @@ async function renderViewport(kind: 'png' | 'svg', bounds: Rect, only?: Only, tr
   }
 }
 
+/**
+ * An SVG file that Office (Word, PowerPoint, Visio) can show: the picture at print resolution inside a plain SVG.
+ * The canvas' own SVG wraps HTML in a <foreignObject>, which Office draws as an empty box.
+ */
+export function svgWithPicture(png: string, width: number, height: number) {
+  const markup = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
+    + `<image width="${width}" height="${height}" preserveAspectRatio="none" xlink:href="${png}" href="${png}"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+}
+
 export async function exportImage(kind: 'png' | 'svg', p: Project, bounds: Rect, pageName?: string, only?: Only) {
-  const { url } = await renderViewport(kind, bounds, only);
+  // SVG: the picture (sharp enough to print) inside an SVG, so it opens in Office as well as in browsers.
+  const { url: png, width, height } = await renderViewport('png', bounds, only, false, kind === 'svg' ? printScale(pictureSize(bounds).width, pictureSize(bounds).height) : 2);
+  const url = kind === 'svg' ? svgWithPicture(png, width, height) : png;
   const suffix = only ? '-selection' : p.pages.length > 1 && pageName ? `-${safeName(pageName)}` : '';
   download(`${safeName(p.name)}${suffix}.${kind}`, url);
 }
 
 /** Title of a page's sheet in every report (PDF, print, Word, slides): per page when the drawing has several. */
 export function pageSheetTitle(p: Project, pg: Page) {
-  if (p.pages.filter((x) => !x.background).length <= 1) return 'Network diagram';
+  if (p.pages.filter((x) => !x.background).length <= 1) return pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Network diagram';
   return `${pg.kind === 'floorplan' ? 'Floor plan' : pg.kind === 'logical' ? 'Logical network' : 'Diagram'}: ${pg.name}`;
 }
 
@@ -462,7 +556,10 @@ const desktopSvgToPdf = (): SvgToPdf | undefined =>
 
 export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfOptions = {}) {
   const { jsPDF } = await import('jspdf');
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
+  // Design → Page Setup: the paper and orientation of the first page that has a sheet (Letter landscape by default).
+  const setup = (p.pages.find(pageHasSheet) ?? p.pages.find((x) => !x.background))?.setup ?? DEFAULT_SETUP;
+  const paper = PAPER[setup.paper] ?? PAPER.letter;
+  const doc = new jsPDF({ orientation: setup.landscape ? 'landscape' : 'portrait', unit: 'pt', format: [paper.w * 72, paper.h * 72] });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const m = 36;
@@ -478,7 +575,12 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
   const L = Math.max(m, ins.left + 10), R = W - Math.max(m, ins.right + 10);
   const pictureTop = titled ? Math.max(m, ins.top + 12) : m + 28;
   const tableTop = titled ? Math.max(m, ins.top + 22) : m + 40;
-  const bottom = Math.min(H - m - (tbH ? tbH + 8 : 0), H - ins.bottom - 10);
+  // The title block sits above the border's own bands (a titled border has a strip of its own at the bottom).
+  const tbX = Math.max(m, ins.left + 6), tbW = W - tbX - Math.max(m, ins.right + 6);
+  const tbY = Math.min(H - m - tbH, H - ins.bottom - 6 - tbH);
+  const bottom = tbH ? tbY - 8 : Math.min(H - m, H - ins.bottom - 10);
+  // The page legend's top: below the border's top band, as the picture is.
+  const legendTop = Math.max(m, ins.top + 12);
   /** Sheet title and drawing number of each PDF page, for its title block. */
   const sheetTitles: string[] = [];
   const sheetNos: string[] = [];
@@ -498,6 +600,8 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
 
   // Design → Backgrounds: drawn on the picture sheets (diagram pages and racks), behind the heading and picture.
   const bgDesign = pageBackground(p) !== 'none';
+  // A tinted or designed page: the rack pictures leave out their white sheet, so the page shows round the racks.
+  const tinted = bgDesign || !!(look?.pageColor && look.pageColor.toLowerCase() !== '#ffffff');
   const header = (title: string, no = '', art = false) => {
     const at = doc.getCurrentPageInfo().pageNumber - 1;
     sheetTitles[at] = title;
@@ -514,7 +618,8 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(100);
-    const sub = [p.site, p.address, title, new Date().toLocaleDateString()].filter(Boolean).join('  ·  ');
+    // The title block's date when one is set, so a sheet doesn't carry two different dates.
+    const sub = [p.site, p.address, title, p.titleBlock?.date || new Date().toLocaleDateString()].filter(Boolean).join('  ·  ');
     doc.text(pdfText(sub), L, m + 14);
     doc.setTextColor(0);
   };
@@ -554,17 +659,17 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
   // Legend of each diagram page (lib/pageLegend.ts: the line styles and colours used on it), in its top-right corner.
   const settings = p.display ?? DEFAULT_DISPLAY;
   const legend = (pg: Page, view?: Scenario) => {
-    const groups = settings.showLegend ? pageLegend(view ? { ...p, display: { ...settings, scenario: view } } : p, pg, getStencil) : [];
+    const groups = settings.showLegend ? pageLegend(view ? { ...p, display: { ...settings, scenario: view } } : p, pg, getStencil, { print: true }) : [];
     if (!groups.length) return;
     doc.setFontSize(7);
-    let x = W - m;
+    let x = R;
     for (const g of [...groups].reverse()) {
-      const width = Math.max(doc.getTextWidth(g.title.toUpperCase()), ...g.items.map((i) => doc.getTextWidth(i.label) + 18)) + 10;
+      const width = Math.max(doc.getTextWidth(pdfText(g.title.toUpperCase())), ...g.items.map((i) => doc.getTextWidth(pdfText(i.label)) + 18)) + 10;
       x -= width;
       doc.setTextColor(110);
-      doc.text(g.title.toUpperCase(), x, m - 4);
+      doc.text(pdfText(g.title.toUpperCase()), x, legendTop - 4);
       g.items.forEach((it, i) => {
-        const y = m + 4 + i * 9;
+        const y = legendTop + 4 + i * 9;
         doc.setDrawColor(it.color);
         doc.setFillColor(it.color);
         if (it.kind === 'line') {
@@ -617,7 +722,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     for (const v of views) {
       const t = viewed(['Rack elevation', rack.name, rack.location].filter(Boolean).join(': '), no, v);
       const scn = v ?? p.display?.scenario;
-      const img = await sharp(() => renderRack(p, rack, scn, { svg: true }), () => renderRack(p, rack, scn));
+      const img = await sharp(() => renderRack(p, rack, scn, { svg: true, transparent: tinted }), () => renderRack(p, rack, scn, { transparent: tinted }));
       if (img) picture(t.title, img, t.no);
     }
   }
@@ -627,7 +732,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     for (let i = 0; i < s.photos.length; i += 4) {
       newPage();
       header(`Photos: ${s.title}${i ? ' (cont.)' : ''}`);
-      const gap = 14, capH = 12;
+      const gap = 14, capH = 21;
       const cw = (R - L - gap) / 2, ch = (bottom - pictureTop - gap) / 2 - capH;
       for (const [j, ph] of s.photos.slice(i, i + 4).entries()) {
         const x = L + (j % 2) * (cw + gap), y = pictureTop + Math.floor(j / 2) * (ch + capH + gap);
@@ -638,7 +743,8 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
         } catch { /* an unreadable photo leaves its cell empty */ }
         doc.setFontSize(8);
         doc.setTextColor(80);
-        doc.text(pdfText(String(doc.splitTextToSize(ph.caption || `Photo ${i + j + 1}`, cw)[0] ?? '')), x, y + ch + 9);
+        // Up to two lines, with "..." when there is more.
+        doc.text(clipLines(doc, ph.caption || `Photo ${i + j + 1}`, cw, 2), x, y + ch + 9, { lineHeightFactor: 1.1 });
         doc.setTextColor(0);
       }
     }
@@ -651,7 +757,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     header(title, no);
     let y = tableTop;
     // Every line of a long cell is printed (the row grows to fit), in characters the built-in PDF font can draw.
-    const lines = (cells: string[]) => cells.map((c, i) => doc.splitTextToSize(pdfText(c), widths[i] - 6) as string[]);
+    const lines = (cells: string[]) => cells.map((c, i) => doc.splitTextToSize(hyphenBreaks(doc, pdfText(c), widths[i] - 6), widths[i] - 6) as string[]);
     const row = (cells: string[], bold: boolean) => {
       doc.setFont('helvetica', bold ? 'bold' : 'normal');
       doc.setFontSize(9);
@@ -682,8 +788,8 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
 
   const avail = R - L;
   // Who to call and how to get in come first: what a technician on the way to site needs.
-  table('Contacts', CONTACT_HEADER, [0.17, 0.15, 0.13, 0.2, 0.08, 0.27].map((f) => f * avail), contactTable(p.contacts ?? []));
-  table('Site access', ['Topic', 'Details'], [0.2, 0.8].map((f) => f * avail), accessLines(p.access));
+  table('Contacts', CONTACT_HEADER, [0.17, 0.15, 0.13, 0.2, 0.08, 0.27].map((f) => f * avail), reportContacts(p));
+  table('Site access', ['Topic', 'Details'], [0.2, 0.8].map((f) => f * avail), reportAccessLines(p));
   table('Devices', ['Name', 'Type', 'Model', 'IP', 'Serial', 'Asset tag', 'Rack'], [0.18, 0.16, 0.14, 0.12, 0.13, 0.1, 0.17].map((f) => f * avail),
     deviceRows(p).map((d) => [d.name, d.type, d.model, d.ip, d.serial, d.assetTag, d.rack || d.location]));
   table('Rack contents', ['Rack', 'Position', 'Depth', 'Item', 'Model', 'Serial', 'Asset tag', 'Power'], [0.13, 0.1, 0.07, 0.2, 0.15, 0.14, 0.11, 0.1].map((f) => f * avail),
@@ -711,16 +817,12 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     table('IP addresses', ['IP', 'Device', 'VLAN', 'Check'], [0.15, 0.35, 0.25, 0.25].map((f) => f * avail), ip.ips.map((r) => [r.ip, r.device, r.vlan, r.check]));
   }
   // Data → Compliance: each network's scope, and the data flows (numbered as on the Logical network page).
-  if (p.compliance) {
-    const c = p.compliance;
-    const fw = FRAMEWORKS[c.framework];
-    const scopeText = (s?: string) => (s === 'in' ? `In scope (${c.framework === 'custom' ? c.name || 'in scope' : fw.scope})` : s === 'connected' ? 'Connected to scope' : s === 'out' ? 'Out of scope' : 'Not assessed');
-    table(`Compliance scope: ${fw.label}`, ['VLAN', 'Name', 'Subnet', 'Gateway', 'Scope'], [0.08, 0.22, 0.18, 0.14, 0.38].map((f) => f * avail),
-      (p.vlans ?? []).map((v) => [v.vlan, v.name, v.subnet ?? '', v.gateway ?? '', scopeText(v.scope)]));
-    const lm = logicalModel(p, getStencil);
-    const devName = (id: string) => allDevices(p).find((d) => d.id === id)?.data.name;
-    table('Data flows', ['#', 'Flow', 'From', 'To', 'Protocol', 'Encrypted', 'Notes'], [0.04, 0.18, 0.19, 0.19, 0.12, 0.1, 0.18].map((f) => f * avail),
-      (c.flows ?? []).map((f, i) => [String(i + 1), f.name, endName(f.from, lm, devName), endName(f.to, lm, devName), f.protocol ?? '', f.encrypted === false ? 'No' : 'Yes', f.notes ?? '']));
+  {
+    const ct = complianceTables(p);
+    if (ct) {
+      table(ct.scope.title, ct.scope.header, [0.08, 0.22, 0.18, 0.14, 0.38].map((f) => f * avail), ct.scope.rows);
+      table(ct.flows.title, ct.flows.header, [0.04, 0.18, 0.19, 0.19, 0.12, 0.1, 0.18].map((f) => f * avail), ct.flows.rows);
+    }
   }
   {
     const lc = lifecycleTableRows(p);
@@ -729,7 +831,7 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     table('Circuits', ['On', 'Carrier', 'Circuit ID', 'Type', 'Bandwidth', 'Support phone', 'Contract ends', 'Monthly'], [0.15, 0.15, 0.13, 0.15, 0.1, 0.12, 0.12, 0.08].map((f) => f * avail),
       lc.circuits.map((r) => [r.device, r.carrier, r.circuitId, r.kind, r.bandwidth, r.support, r.contractEnd, r.monthly === '' ? '' : String(r.monthly)]));
   }
-  table('Renewals', RENEWAL_HEADER, [0.12, 0.2, 0.11, 0.09, 0.1, 0.05, 0.07, 0.07, 0.19].map((f) => f * avail), renewalTable(renewalRows(p)).map((r) => r.map(String)));
+  table('Renewals', RENEWAL_HEADER, [0.11, 0.19, 0.1, 0.09, 0.09, 0.05, 0.07, 0.09, 0.21].map((f) => f * avail), renewalTable(renewalRows(p)).map((r) => r.map(String)));
   table('Connections', ['Page', 'From', 'Port', 'To', 'Port', 'Cable', 'Function', 'VLAN', 'Length', 'Label'], [0.09, 0.15, 0.07, 0.15, 0.07, 0.08, 0.1, 0.07, 0.08, 0.14].map((f) => f * avail),
     connectionRows(p).map((c) => [c.page, c.fromDevice, c.fromPort, c.toDevice, c.toPort, c.cable, c.role, c.vlan, c.length, c.label]));
   table('Port notes', ['Device', 'Port', 'Uplink', 'Link', 'Connected to', 'IP', 'VLAN', 'Notes'], [0.15, 0.07, 0.07, 0.13, 0.2, 0.11, 0.06, 0.21].map((f) => f * avail),
@@ -738,45 +840,69 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
   // The sheet index (and revision history) goes in after the cover, now that every sheet's page is known.
   const front = asSet ? 1 : 0;
   if (asSet) {
-    const revs = p.titleBlock?.revisions ?? [];
-    const rowH = 15;
-    const lines = sheets.length + 3 + (revs.length ? revs.length + 4 : 0);
-    const per = Math.max(10, Math.floor((bottom - tableTop) / rowH));
-    const n = Math.max(1, Math.ceil(lines / per));
+    const revs = revisionRows(p);
+    const rowH = 15, lineH = 11;
+    const avail2 = R - L;
+    const sw = [0.14, 0.62, 0.12, 0.12].map((f) => f * avail2);
+    const rw = [0.08, 0.14, 0.18, 0.6].map((f) => f * avail2);
+    // Laid out twice: first to count the pages it needs (a long title or note wraps, and its row grows to fit), then
+    // drawn on the pages put in for it.
+    const lay = (draw: boolean) => {
+      let pg = 2, y = tableTop;
+      if (draw) { doc.setPage(pg); header('Sheet index'); }
+      const room = (h: number) => {
+        if (y + h <= bottom || y === tableTop) return;
+        pg++;
+        if (draw) { doc.setPage(pg); header('Sheet index (cont.)'); }
+        y = tableTop;
+      };
+      const cols = (cells: string[], widths: number[], bold = false) => {
+        doc.setFont('helvetica', bold ? 'bold' : 'normal');
+        doc.setFontSize(9);
+        const ls = cells.map((c, i) => doc.splitTextToSize(pdfText(c), widths[i] - 6) as string[]);
+        const n = Math.max(1, ...ls.map((l) => l.length));
+        room(rowH + (n - 1) * lineH);
+        if (draw) {
+          let x = L;
+          ls.forEach((l, i) => { doc.text(l, x + 3, y, { lineHeightFactor: lineH / 9 }); x += widths[i]; });
+          doc.setDrawColor(220);
+          doc.line(L, y + 5 + (n - 1) * lineH, R, y + 5 + (n - 1) * lineH);
+        }
+        y += rowH + (n - 1) * lineH;
+      };
+      const heading = (t: string) => {
+        room(rowH * 3);
+        if (draw) { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(t, L, y); }
+        y += rowH + 2;
+      };
+      heading('Sheets');
+      cols(['Sheet', 'Title', 'Rev', 'Page'], sw, true);
+      for (const x of sheets) cols([x.no, x.title, currentRevision(p.titleBlock), String(x.page)], sw);
+      if (revs.length) {
+        y += rowH;
+        heading('Revision history');
+        cols(REVISION_TABLE, rw, true);
+        for (const r of revs) cols(r, rw);
+      }
+      doc.setFont('helvetica', 'normal');
+      return pg - 1;
+    };
+    // The page numbers in the index count the index's own pages: grow until the count settles.
+    let n = 1;
+    for (let k = 0; k < 4; k++) {
+      const shifted = sheets.map((x) => ({ ...x, page: x.page + n }));
+      const saved = sheets.splice(0, sheets.length, ...shifted);
+      const need = lay(false);
+      sheets.splice(0, sheets.length, ...saved);
+      if (need === n) break;
+      n = need;
+    }
     for (let k = 0; k < n; k++) doc.insertPage(2 + k);
     sheetTitles.splice(1, 0, ...Array<string>(n).fill('Sheet index'));
     sheetNos.splice(1, 0, ...Array<string>(n).fill(''));
     for (const x of sheets) x.page += n;
     for (const v of vectors) v.page += n;
-    let pg = 2;
-    doc.setPage(pg);
-    header('Sheet index');
-    let y = tableTop;
-    const next = () => { if (y > bottom - rowH) { pg++; doc.setPage(pg); header('Sheet index (cont.)'); y = tableTop; } };
-    const avail2 = R - L;
-    const cols = (cells: string[], widths: number[], bold = false, size = 9) => {
-      next();
-      doc.setFont('helvetica', bold ? 'bold' : 'normal');
-      doc.setFontSize(size);
-      let x = L;
-      cells.forEach((c, i) => { doc.text(pdfText(c), x + 3, y, { maxWidth: widths[i] - 6 }); x += widths[i]; });
-      doc.setDrawColor(220);
-      doc.line(L, y + 5, R, y + 5);
-      y += rowH;
-    };
-    const sw = [0.14, 0.62, 0.12, 0.12].map((f) => f * avail2);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Sheets', L, y); y += rowH + 2;
-    cols(['Sheet', 'Title', 'Rev', 'Page'], sw, true);
-    for (const x of sheets) cols([x.no, x.title, currentRevision(p.titleBlock), String(x.page)], sw);
-    if (revs.length) {
-      y += rowH;
-      next();
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Revision history', L, y); y += rowH + 2;
-      const rw = [0.08, 0.14, 0.18, 0.6].map((f) => f * avail2);
-      cols(['Rev', 'Date', 'By', 'Description'], rw, true);
-      for (const r of [...revs].reverse()) cols([r.rev, r.date, r.by ?? '', r.note], rw);
-    }
-    doc.setFont('helvetica', 'normal');
+    lay(true);
   }
 
   // Borders & Titles, on every sheet, now that the number of sheets is known.
@@ -817,11 +943,12 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     const total = doc.getNumberOfPages();
     for (let i = 1 + front; i <= total; i++) {
       doc.setPage(i);
-      drawTitleBlock(doc, [...titleBlockCells(p, sheetTitles[i - 1] ?? '', sheetNos[i - 1] || undefined), { label: 'Page', value: `${i} of ${total}`, weight: 0.6 }], m, H - m - tbH, W - m * 2, tbH);
+      drawTitleBlock(doc, [...titleBlockCells(p, sheetTitles[i - 1] ?? '', sheetNos[i - 1] || undefined), { label: 'Page', value: `${i} of ${total}`, weight: 0.6 }], tbX, tbY, tbW, tbH);
     }
   }
 
-  const name = `${safeName(p.name)}.pdf`;
+  // The proposal under a name of its own, so saving one doesn't replace the other.
+  const name = `${safeName(p.name)}${opts.proposal ? '-proposal' : ''}.pdf`;
   if (!vectors.length) { doc.save(name); return; }
   // The sharp pictures go on their sheets (pdf-lib measures from the bottom of the page, jsPDF from the top).
   // What goes over a sharp picture (its legend) is drawn on a spare sheet at the end, laid over it, then removed.
@@ -928,6 +1055,24 @@ function drawBorderPdf(doc: Pdf, parts: BorderPart[]) {
   doc.setLineWidth(0.5);
 }
 
+/**
+ * `text` wrapped to `width`, at most `max` lines; the last one ends in "..." when there was more. In characters the
+ * built-in PDF font can draw (pdfText); uses the current font and size.
+ */
+export function clipLines(doc: Pdf, text: string, width: number, max: number): string[] {
+  const ls = doc.splitTextToSize(hyphenBreaks(doc, pdfText(text), width), width) as string[];
+  if (ls.length <= max) return ls;
+  let last = ls[max - 1].trimEnd();
+  while (last && doc.getTextWidth(`${last}...`) > width) last = last.slice(0, -1).trimEnd();
+  // Not ending on a dangling colon or comma ("Rack elevation: Rack A:...").
+  return [...ls.slice(0, max - 1), `${last.replace(/[\s:;,·-]+$/, '')}...`];
+}
+
+/** A word wider than its column that has hyphens breaks after them ("Auto-renew" → "Auto-" / "renew"). */
+function hyphenBreaks(doc: Pdf, s: string, width: number) {
+  return s.replace(/\S*-\S+/g, (w) => (doc.getTextWidth(w) > width ? w.replace(/-(?=\S)/g, '- ') : w));
+}
+
 /** A one-row bordered title block: small grey labels over values. */
 function drawTitleBlock(doc: Pdf, cells: { label: string; value: string; weight: number }[], x: number, y: number, w: number, h: number) {
   const total = cells.reduce((s, c) => s + c.weight, 0);
@@ -945,9 +1090,15 @@ function drawTitleBlock(doc: Pdf, cells: { label: string; value: string; weight:
     doc.setTextColor(120);
     doc.text(c.label.toUpperCase(), cx + 4, y + 8);
     doc.setFont('helvetica', i === 0 ? 'bold' : 'normal');
-    doc.setFontSize(8.5);
     doc.setTextColor(20);
-    doc.text(doc.splitTextToSize(pdfText(c.value), cw - 8)[0] ?? '', cx + 4, y + h - 8);
+    // One line when it fits; else smaller, on two lines, with "..." when even that is not enough.
+    doc.setFontSize(8.5);
+    if (doc.getTextWidth(pdfText(c.value)) <= cw - 8) doc.text(pdfText(c.value), cx + 4, y + h - 8);
+    else {
+      doc.setFontSize(7);
+      const ls = clipLines(doc, c.value, cw - 8, 2);
+      doc.text(ls, cx + 4, ls.length > 1 ? y + h - 14.5 : y + h - 8, { lineHeightFactor: 8 / 7 });
+    }
     cx += cw;
   });
   doc.setTextColor(0);
@@ -958,10 +1109,17 @@ function drawTitleBlock(doc: Pdf, cells: { label: string; value: string; weight:
 
 const csv = (rows: (string | number)[][]) => csvOf(rows);
 
-export function exportCsv(p: Project) {
+/** Every table of the report as one CSV sheet (sections one under the other), for Excel. */
+export function reportCsvRows(p: Project): (string | number)[][] {
   const conns = connectionRows(p);
-  const lines = [
+  const ct = complianceTables(p);
+  const st = siteRowsForReport(p);
+  const section = (title: string, header: string[], rows: (string | number)[][]) => (rows.length ? [[title], header, ...rows, []] : []);
+  return [
     ['Client', p.name], ['Site', p.site ?? ''], [],
+    // Who to call and how to get in first, as in the PDF report (codes taken out: the file may be shared).
+    ...section('CONTACTS', CONTACT_HEADER, reportContacts(p)),
+    ...section('SITE ACCESS', ['Topic', 'Details'], reportAccessLines(p)),
     ['DEVICES'], ['Page', 'Name', 'Type', 'Model', 'IP', 'Serial', 'Asset tag', 'Rack position', 'Location', 'Power (W)', 'Notes'],
     ...deviceRows(p).map((d) => [d.page, d.name, d.type, d.model, d.ip, d.serial, d.assetTag, d.rack, d.location, d.powerW, d.notes]),
     [],
@@ -992,14 +1150,21 @@ export function exportCsv(p: Project) {
     ['CIRCUITS'], ['On', 'Carrier', 'Circuit ID', 'Type', 'Bandwidth', 'Support phone', 'Contract ends', 'Monthly cost'],
     ...lifecycleTableRows(p).circuits.map((r) => [r.device, r.carrier, r.circuitId, r.kind, r.bandwidth, r.support, r.contractEnd, r.monthly]),
     [],
+    ...section('RENEWALS', RENEWAL_HEADER, renewalTable(renewalRows(p))),
+    ...section('SITES', st.header, st.rows),
+    ...(ct ? [...section(ct.scope.title.toUpperCase(), ct.scope.header, ct.scope.rows), ...section('DATA FLOWS', ct.flows.header, ct.flows.rows)] : []),
     ['BILL OF MATERIALS'], ['Section', 'Item', 'Detail', 'Qty', 'Unit'],
     ...bomRows(quotedBom(p, getStencil).sections),
     [],
     ['PORT NOTES'], ['Page', 'Device', 'Port', 'Uplink', 'Link', 'Connected to', 'IP', 'VLAN', 'Notes'],
     ...portRows(p).map((r) => [r.page, r.device, r.port, r.uplink, r.link, r.connectedTo, r.ip, r.vlan, r.notes]),
+    ...(revisionRows(p).length ? [[], ['REVISION HISTORY'], REVISION_TABLE, ...revisionRows(p)] : []),
   ];
+}
+
+export function exportCsv(p: Project) {
   // BOM so Excel reads UTF-8 correctly.
-  downloadBlob(`${safeName(p.name)}.csv`, new Blob(['\ufeff' + csv(lines)], { type: 'text/csv;charset=utf-8' }));
+  downloadBlob(`${safeName(p.name)}.csv`, new Blob(['\ufeff' + csv(reportCsvRows(p))], { type: 'text/csv;charset=utf-8' }));
 }
 
 /**

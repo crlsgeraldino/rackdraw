@@ -26,3 +26,9 @@ export const csvMinimal = (v: unknown) => {
 
 /** Rows as CSV text (Windows line ends), every cell quoted. */
 export const csvOf = (rows: unknown[][]) => rows.map((r) => r.map(csvQuoted).join(',')).join('\r\n');
+
+/**
+ * Rows as tab-separated text for the clipboard ("Copy" buttons: pastes into Excel or Word as a table), with the same
+ * formula guard as the CSV files. Tabs and line breaks inside a cell become spaces.
+ */
+export const tsvOf = (rows: unknown[][]) => rows.map((r) => r.map((c) => csvText(c).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\r\n');
