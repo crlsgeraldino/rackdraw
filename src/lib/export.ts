@@ -199,7 +199,7 @@ export function portMapTableRows(p: Project): string[][] {
 /** Sites as table rows, when the client has more than one (one site says nothing the other tables don't). */
 export function siteRowsForReport(p: Project): { header: string[]; rows: string[][] } {
   const { sites } = siteSummaries(p, getStencil);
-  return { header: SITE_TABLE, rows: sites.length > 1 ? siteTableRows(sites) : [] };
+  return { header: SITE_TABLE, rows: sites.length > 1 ? siteTableRows(sites, p.quote?.currency) : [] };
 }
 
 export const CHANGE_TABLE = ['When', 'Kind', 'What', 'Change'];

@@ -2,7 +2,7 @@
 
 import { notify } from '@/components/MessageHost';
 import { useMemo, useRef, useState } from 'react';
-import { billOfMaterials, ON_SITE_SECTION, onSiteQty, type BomRow, type OnSite } from '@/lib/bom';
+import { billOfMaterials, ON_SITE_SECTION, onSiteQty, onSiteRunsKey, type BomRow, type OnSite } from '@/lib/bom';
 import { writeDocx } from '@/lib/docx';
 import { downloadBlob, safeName } from '@/lib/export';
 import { setPref } from '@/lib/prefs';
@@ -61,6 +61,8 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
     const next: OnSite = { ...qs.onSite };
     for (const r of rows) {
       const v = have(r);
+      // A count typed by hand no longer says which cable runs are installed (Quote what's planned recorded that).
+      delete next[onSiteRunsKey(r.key)];
       if (v === 'all' || v >= r.qty) next[r.key] = 'all';
       else if (v > 0) next[r.key] = v;
       else delete next[r.key];
@@ -210,7 +212,8 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
                               <td className="w-10 py-1 pr-3 text-xs text-gray-500">{r.unit}</td>
                               <td className={`py-1 pr-3 ${order ? 'text-gray-800' : 'text-gray-400'}`}>{r.item}</td>
                               <td className="py-1 pr-3 text-xs text-gray-500">
-                                {r.detail}
+                                {/* A bulk cable line partly on site describes what is supplied (its runs and feet), as the quote does. */}
+                                {(have > 0 && r.runs !== undefined && q.lines.find((l) => l.key === r.key)?.detail) || r.detail}
                                 {have > 0 && r.qty > 1 && (
                                   <span className="ml-1 whitespace-nowrap">
                                     {r.detail ? '· ' : ''}client has{' '}

@@ -3,7 +3,8 @@
  * work the diagram shows (cable drops, fiber runs, rack equipment, endpoints, racks, patch cords), markup and tax on
  * materials, and circuits / services as monthly recurring charges.
  */
-import { scopeBom, type BomRow, type BomSection, type OnSite, type WorkCounts } from './bom';
+import { billOfMaterials, scopeBom, type BomRow, type BomSection, type OnSite, type Stencils, type WorkCounts } from './bom';
+import type { Project } from './types';
 
 export type LaborTask = 'copperRuns' | 'fiberRuns' | 'rackDevices' | 'endpoints' | 'racks' | 'cords';
 
@@ -95,6 +96,36 @@ export function priceQuote(all: BomSection[], allWork: WorkCounts, prices: Recor
     monthly: lines.filter((l) => l.monthly).reduce((t, l) => t + l.amount, 0),
     unpriced: lines.filter((l) => l.price === undefined).length,
   };
+}
+
+/**
+ * The client's quote as the Bill of Materials dialog prices it: its bill, its quote settings (what is already on
+ * site, markup, tax, labor), and the prices the client's file keeps, overlaid by the price book when one is given
+ * (the dialog's order: the book wins). For reports (the proposal PDF) that print prices, not only quantities.
+ */
+export function projectQuote(p: Project, stencil: Stencils, book: Record<string, number> = {}): Quote {
+  const b = billOfMaterials(p, stencil);
+  return priceQuote(b.sections, b.work, { ...p.quote?.prices, ...book }, p.quote ?? {});
+}
+
+/**
+ * A warning for a quote that covers everything as supplied while the drawing marks new / going work: the tech never
+ * clicked "Quote what's planned", so the client's existing equipment is quoted. Undefined when there is nothing to say.
+ */
+export function quoteScopeNote(p: Project): string | undefined {
+  if (Object.keys(p.quote?.onSite ?? {}).length) return undefined;
+  const marked = p.pages.some((pg) => pg.nodes.some((n) => n.type === 'device' && (n.data.status === 'planned' || n.data.status === 'retired')) || pg.edges.some((e) => e.data?.change === 'new' || e.data?.change === 'remove'));
+  return marked
+    ? 'Every line is quoted as supplied, including equipment the client already has. To quote only the planned work, open Data → Bill of Materials and click "Quote what\'s planned".'
+    : undefined;
+}
+
+/** The priced lines of a quote section as table rows: Qty, Item, Detail, Unit price, Amount (in the quote's currency). */
+export function quoteTableRows(q: Quote, section: string, currency = QUOTE_DEFAULTS.currency): string[][] {
+  return q.lines.filter((l) => l.section === section).map((l) => [
+    `${l.qty.toLocaleString()} ${l.unit === 'each' ? '' : l.unit}`.trim(), l.item, l.detail,
+    l.price !== undefined ? money(l.price, currency) : '—', l.price !== undefined ? money(l.amount, currency) : '—',
+  ]);
 }
 
 /**

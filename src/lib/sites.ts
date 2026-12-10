@@ -1,5 +1,6 @@
 import { vlanOfIp } from './ipam';
 import { warrantyState } from './lifecycle';
+import { money as moneyIn, QUOTE_DEFAULTS } from './quote';
 import { portMap } from './portMap';
 import { rackPower } from './rackPower';
 import { isPassThrough } from './trace';
@@ -165,9 +166,9 @@ export function siteSummaries(p: Project, stencil: Stencils, today = new Date())
 
 export const SITE_TABLE = ['Site', 'Devices', 'Network', 'Servers', 'End devices', 'Racks', 'Ports used / free', 'PoE', 'Rack power', 'Circuits', 'Monthly', 'Warranty'];
 
-/** The sites as table rows (dialog, CSV and reports). */
-export function siteTableRows(sites: SiteSummary[]): string[][] {
-  const money = (n: number) => (n ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '');
+/** The sites as table rows (dialog, CSV and reports), money in the client's quote currency. */
+export function siteTableRows(sites: SiteSummary[], currency: string = QUOTE_DEFAULTS.currency): string[][] {
+  const money = (n: number) => (n ? moneyIn(n, currency) : '');
   return sites.map((s) => [
     s.site, String(s.devices), String(s.groups.network), String(s.groups.servers), String(s.groups.endpoints),
     s.racks.join(', '), s.ports.total ? `${s.ports.used} / ${s.ports.free}` : '', s.ports.poe ? String(s.ports.poe) : '',

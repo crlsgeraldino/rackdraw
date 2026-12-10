@@ -203,7 +203,7 @@ export function checkProject(p: Project, stencilOf: (id: string) => StencilDef |
   if (p.compliance) {
     const logical = p.pages.find((pg) => pg.kind === 'logical');
     const deviceIds = new Set(devices.map((d) => d.n.id));
-    for (const c of complianceIssues(p.compliance, p.vlans ?? [], logicalModel(p, stencilOf), deviceIds)) {
+    for (const c of complianceIssues(p.compliance, p.vlans ?? [], logicalModel(p, stencilOf), deviceIds, (id) => devices.find((d) => d.n.id === id)?.n.data.name)) {
       const home = c.deviceId ? pageOfDevice.get(c.deviceId) : undefined;
       add(c.severity, c.rule, c.message, home && !logical ? home : (logical ?? p.pages[0]).id, 'node', home && !logical ? c.deviceId! : '');
     }
