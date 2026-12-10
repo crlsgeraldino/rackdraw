@@ -63,7 +63,7 @@ import { describeStep, type HistoryState } from '@/lib/history';
 import { setPref, usePref } from '@/lib/prefs';
 import { printProject, type PrintOptions } from '@/lib/print';
 import { activePage, allNodes } from '@/lib/project';
-import { SCALE_PRESETS, SET_SCALE_EVENT } from '@/lib/units';
+import { realLength, SCALE_PRESETS, SET_SCALE_EVENT, sizeAtScale } from '@/lib/units';
 import type { AppNode, CableColorBy, CalloutStyle, DeviceColorBy, LinePattern, Page, Project, ShapeKind, ShapeNode, ZoneNode, ZoneStyle } from '@/lib/types';
 import { allLinks, dashFor, FRAME_COLOR } from '@/lib/types';
 import { BORDER_DESIGNS, borderLayout } from '@/lib/borders';
@@ -109,7 +109,8 @@ function contentBoundsOf(rf: ReturnType<typeof useReactFlow<AppNode>>, ids: stri
   // For a selection, only the labels / info boxes of the selected items count.
   const scope = onlyTheirs ? ids.map((id) => `.react-flow__node[data-id="${CSS.escape(id)}"]`) : ['.react-flow__viewport'];
   // Camera views reach well past their camera: the whole cone is in the picture.
-  const cones = onlyTheirs ? ids.map((id) => `.nc-camera-views path[data-camera="${CSS.escape(id)}"]:not(.nc-noprint)`) : ['.react-flow__viewport .nc-camera-views path:not(.nc-noprint)'];
+  // The Wi-Fi coverage map reaches past the plan too (whole drawing only).
+  const cones = onlyTheirs ? ids.map((id) => `.nc-camera-views path[data-camera="${CSS.escape(id)}"]:not(.nc-noprint)`) : ['.react-flow__viewport .nc-camera-views path:not(.nc-noprint)', '.react-flow__viewport .nc-wifi-map'];
   document.querySelectorAll([...scope.flatMap((s) => [`${s} .nc-infobox`, `${s} .nc-device-label`, `${s}.nc-measure, ${s} .nc-measure *`]), ...cones].join(', ')).forEach((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width) return;
@@ -1196,10 +1197,24 @@ function InsertTab() {
           try {
             const r = parseDxf(await f.text());
             const st = useDiagram.getState();
+            const had = activePage(st.projects[st.currentId]).scale;
+            // A page that already has a scale (walls drawn, cameras and cables measured) keeps it: the drawing is
+            // sized to it instead, so it lines up with what is there.
+            const fit = had && r.scale ? sizeAtScale(r.width * r.scale.perPx, r.height * r.scale.perPx, r.scale.unit, had) : null;
+            if (had && r.scale && fit) {
+              st.setBackdrop(r.dataUrl, r.width, r.height, fit);
+              return notify(`Inserted "${f.name}" (${r.entities} items, drawn in ${r.units}), sized to this page's drawing scale (100 = ${realLength(100, had)}), so it lines up with what is already drawn. The page scale is unchanged.`);
+            }
             st.setBackdrop(r.dataUrl, r.width, r.height);
-            // The picture was sized to fit the page: carry its real-world scale over to the page (Visio's drawing scale).
+            if (had) {
+              return notify(r.scale
+                ? `Inserted "${f.name}" (${r.entities} items), but at this page's drawing scale it would be too small or too large to use, so it was fitted to the page. The page scale is unchanged: untick Locked under the page's background (in the panel on the right) to resize it so it lines up.`
+                : `Inserted "${f.name}" (${r.entities} items). The file doesn't say what units it uses, so it was fitted to the page. The page scale is unchanged: untick Locked under the page's background (in the panel on the right) to resize it so it lines up with what is drawn.`);
+            }
+            // The picture was sized to fit the page: carry its real-world scale over to the page (Visio's drawing
+            // scale), in the same undo step as the picture (one Ctrl+Z takes both away).
             const bd = activePage(useDiagram.getState().projects[st.currentId]).nodes.find((n) => n.type === 'backdrop');
-            if (r.scale && bd?.width) st.setPageScale({ perPx: (r.scale.perPx * r.width) / bd.width, unit: r.scale.unit });
+            if (r.scale && bd?.width) { const scale = { perPx: (r.scale.perPx * r.width) / bd.width, unit: r.scale.unit }; st.editPage((pg) => ({ ...pg, scale }), false); }
             notify(r.scale
               ? `Inserted "${f.name}" (${r.entities} items, drawn in ${r.units}). The page scale is set from it, so dimension lines and cable lengths measure in ${r.scale.unit === 'ft' ? 'feet' : 'metres'}.`
               : `Inserted "${f.name}" (${r.entities} items). The file doesn't say what units it uses: use Design → Drawing Scale → Measure two points… on a known length (a door is about 3 ft / 0.9 m).`);

@@ -364,6 +364,25 @@ function Canvas() {
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [calib]);
+  // The crosshair layer over the canvas takes the clicks, so it zooms with the wheel itself (as the canvas does,
+  // about the pointer): on a full-sheet plan you zoom in on the door you are measuring between the two clicks.
+  const calibLayer = useRef<HTMLDivElement | null>(null);
+  const calibOn = !!calib;
+  useEffect(() => {
+    const el = calibLayer.current;
+    if (!calibOn || !el) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const vp = rf.getViewport();
+      const step = -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode ? 1 : 0.002) * (e.ctrlKey ? 10 : 1);
+      const zoom = Math.min(4, Math.max(0.1, vp.zoom * 2 ** step));
+      const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false });
+      void rf.setViewport({ x: vp.x + p.x * (vp.zoom - zoom), y: vp.y + p.y * (vp.zoom - zoom), zoom });
+      setCalib((c) => (c ? [...c] : c)); // the points already clicked follow the zoom
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [calibOn, rf]);
   const calibClick = async (e: React.MouseEvent) => {
     const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false });
     const pts = [...(calib ?? []), p];
@@ -590,7 +609,7 @@ function Canvas() {
       {comments && <CommentsPanel key={String(comments.add)} startAdding={comments.add} onClose={() => setComments(null)} />}
       {menu && <ContextMenu target={menu} onClose={() => setMenu(null)} />}
       {calib && (
-        <div className="absolute inset-0 z-30 cursor-crosshair" onClick={calibClick}>
+        <div ref={calibLayer} className="absolute inset-0 z-30 cursor-crosshair" onClick={calibClick}>
           <div className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded bg-blue-600 px-3 py-1.5 text-sm text-white shadow">
             {calib.length ? 'Now click the second point' : 'Set scale: click the first of two points a known distance apart (e.g. both sides of a door)'} · Esc cancels
           </div>

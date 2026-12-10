@@ -91,3 +91,14 @@ export function conePoints(cx: number, cy: number, direction: number, angle: num
   for (let i = 0; i <= n - (full ? 1 : 0); i++) pts.push(at(from + (span * i) / n));
   return pts;
 }
+
+/**
+ * A camera icon turned by `delta` degrees (clockwise) turns its view with it: the view as it should then be, or
+ * undefined when the device isn't a camera (or nothing turns).
+ */
+export function turnedView(d: DeviceNode, delta: number, st?: StencilDef): CameraView | undefined {
+  if (!delta || !isCamera(d, st)) return undefined;
+  const v = cleanCameraView(d.data.cameraView) ?? {};
+  const from = v.direction ?? CAMERA_DEFAULTS.direction;
+  return { ...v, direction: (((from + delta) % 360) + 360) % 360 };
+}
