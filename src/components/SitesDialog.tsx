@@ -4,7 +4,7 @@ import { useEscape } from '@/lib/useEscape';
 import { useDialogFocus } from '@/lib/useDialogFocus';
 import { notify } from '@/components/MessageHost';
 import { useMemo, useState } from 'react';
-import { csvMinimal } from '@/lib/csv';
+import { csvMinimal, tsvOf } from '@/lib/csv';
 import { downloadBlob, safeName } from '@/lib/export';
 import { money as moneyIn, QUOTE_DEFAULTS } from '@/lib/quote';
 import { GROUP_LABEL, NO_SITE, SITE_TABLE, siteSummaries, siteTableRows, type EquipmentGroup } from '@/lib/sites';
@@ -37,7 +37,7 @@ export function SitesDialog({ onClose }: { onClose: () => void }) {
   };
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(table().map((r) => r.join('\t')).join('\n'));
+      await navigator.clipboard.writeText(tsvOf(table()));
       setMsg('Copied: paste it into Excel.');
     } catch {
       notify('The clipboard is blocked here. Use CSV instead.');

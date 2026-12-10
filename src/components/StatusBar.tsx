@@ -37,8 +37,8 @@ export function StatusBar() {
     const size = (v: number) => (page.scale ? realLength(v, page.scale) : fmtLen(v, units));
     const one = selNodes[0];
     // A wall or dimension line is a line: its length, not the size of its (tiny) box.
-    if (n && one.type === 'measure') selection = `${one.data.variant === 'wall' ? 'Wall' : 'Dimension'} length: ${size(Math.hypot(one.data.dx, one.data.dy))}   X: ${fmtLen(n.internals.positionAbsolute.x, units)}   Y: ${fmtLen(n.internals.positionAbsolute.y, units)}`;
-    else selection = n ? `Width: ${size(w)}   Height: ${size(h)}   X: ${fmtLen(n.internals.positionAbsolute.x, units)}   Y: ${fmtLen(n.internals.positionAbsolute.y, units)}` : '';
+    if (n && one.type === 'measure') selection = `${one.data.variant === 'wall' ? 'Wall' : 'Dimension'} length: ${size(Math.hypot(one.data.dx, one.data.dy))}   X: ${size(n.internals.positionAbsolute.x)}   Y: ${size(n.internals.positionAbsolute.y)}`;
+    else selection = n ? `Width: ${size(w)}   Height: ${size(h)}   X: ${size(n.internals.positionAbsolute.x)}   Y: ${size(n.internals.positionAbsolute.y)}` : '';
   } else if (selEdges.length === 1) selection = '1 cable selected';
 
   const btn = 'flex h-5 w-5 items-center justify-center rounded text-gray-600 hover:bg-gray-200 disabled:opacity-40';

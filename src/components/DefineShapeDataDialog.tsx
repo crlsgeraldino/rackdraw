@@ -33,8 +33,9 @@ export function DefineShapeDataDialog({ onClose }: { onClose: () => void }) {
   const project = useCurrentProject();
   const setFieldDefs = useDiagram((s) => s.setFieldDefs);
   const defs = project.fieldDefs ?? [];
-  // Every change is one undo step (taken before it, so Ctrl+Z gives back the fields and the devices' values together).
-  const setDefs = (next: FieldDef[]) => { useDiagram.getState().snapshot(); setFieldDefs(next); };
+  // Every change is one undo step: setFieldDefs takes it (before it, so Ctrl+Z gives back the fields and the devices'
+  // values together).
+  const setDefs = (next: FieldDef[]) => setFieldDefs(next);
   // A name being typed is kept here until the box is left, then the field is renamed on every device in one step.
   const [draft, setDraft] = useState<{ id: string; label: string } | null>(null);
   const change = (id: string, patch: Partial<FieldDef>) => setDefs(defs.map((d) => (d.id === id ? { ...d, ...patch } : d)));

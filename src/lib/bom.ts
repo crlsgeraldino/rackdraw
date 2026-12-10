@@ -3,6 +3,7 @@
  * cable runs and patch cords by type and length, transceivers for fiber / copper SFP ports, wall-end terminations,
  * racks and rack accessories, and the circuits and services the sites need. Plus port capacity per switch.
  */
+import { hasNoRear } from './rack';
 import { rackKitFor } from './autoRack';
 import { sourceOf, validCords } from './powerCords';
 import { circuitName } from './lifecycle';
@@ -235,7 +236,7 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
   for (const r of p.racks ?? []) {
     // The kind of rack and its depth matter when ordering one.
     const kind = r.type === '2-post' ? 'relay rack (2-post)' : r.type === '4-post' ? 'open frame rack (4-post)' : r.type === 'wall' ? 'wall-mount cabinet' : 'rack / cabinet';
-    count(racks, `${r.units}U ${kind}${r.depthIn ? `, ${r.depthIn} in deep` : ''}`);
+    count(racks, `${r.units}U ${kind}${r.depthIn && !hasNoRear(r) ? `, ${r.depthIn} in deep` : ''}`);
     for (const it of r.items) {
       if (it.kind === 'device') continue;
       if (it.zeroU) count(accessories, it.kind === 'pdu' ? 'Vertical rack PDU (0U)' : it.kind === 'cable-manager' ? 'Vertical cable manager (0U)' : `${ACC[it.kind] ?? it.kind} (0U)`);

@@ -88,8 +88,10 @@ const IGNORED = /^(type|status)$/i;
  */
 export function visioShapeName(name: string, masterName?: string): string {
   const n = name.trim();
-  if (!/\.\d+$/.test(n)) return n || masterName?.trim() || '';
-  return masterName?.trim() || n.replace(/\.\d+$/, '');
+  // A master's own name can carry the copy number too ("Ethernet.25"): Visio shows it without.
+  const m = masterName?.trim().replace(/\.\d+$/, '');
+  if (!/\.\d+$/.test(n)) return n || m || '';
+  return m || n.replace(/\.\d+$/, '');
 }
 
 const isEquipment = (it: PageItem) => looksLikeEquipment(it.data, it.fields ?? [], it.masterName);

@@ -409,7 +409,24 @@ function sameValue(f: FieldKey, a: string, b: string): boolean {
   // A sheet that lists one of a device's IPs (or the IP without its /24) has nothing new to say about them.
   if (f === 'ip') { const y = ipsOf(b); return ipsOf(a).every((ip) => y.includes(ip)); }
   if (f === 'mac') { const x = matchNorm('mac', a); return !!x && x === matchNorm('mac', b); }
-  return a === b;
+  return a === b || excelMangled(a, b);
+}
+
+/**
+ * A value Excel changed when the CSV was opened and saved there, not a real edit: a long number shown as
+ * "1.23457E+15" (serial 1234567890123456), or leading zeros dropped ("00123" → "123"). The current value is kept.
+ */
+export function excelMangled(sheet: string, current: string): boolean {
+  const s = sheet.trim(), c = current.trim();
+  if (!c || !/^\d+$/.test(c)) return false;
+  if (/^\d+$/.test(s) && /^0+\d/.test(c) && c.replace(/^0+(?=\d)/, '') === s) return true;
+  const m = s.match(/^(\d)(?:[.,](\d+))?E\+?(\d+)$/i);
+  if (!m) return false;
+  const digits = m[1] + (m[2] ?? '');
+  // The shown digits are the current value's leading digits, rounded, and the exponent gives its length.
+  if (Number(m[3]) !== c.length - 1) return false;
+  const lead = Math.round(Number(`${c.slice(0, digits.length)}.${c.slice(digits.length)}`));
+  return String(lead) === digits || c.startsWith(digits);
 }
 
 export interface PlannedChange {
@@ -521,7 +538,7 @@ export function planImport(p: Project, t: Table, m: Mapping, matchKey: FieldKey,
     for (const c of custom) {
       const to = readCustom(c);
       const from = extraOf(d.data, c.label);
-      if (to && to !== from) changes.push({ field: 'extra', label: c.label, from, to });
+      if (to && to !== from && !excelMangled(to, from)) changes.push({ field: 'extra', label: c.label, from, to });
     }
     if (changes.length) plan.updates.push({ nodeId: d.id, name: d.data.name, changes });
     else plan.unchanged++;

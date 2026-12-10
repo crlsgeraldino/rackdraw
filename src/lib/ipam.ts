@@ -59,7 +59,9 @@ export function ipKey(v?: string): string | undefined {
 export function ipv6Of(v?: string): string | undefined {
   const m = v?.match(/(?:^|[^0-9a-f:])((?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4})(?=$|[^0-9a-f:])/i);
   const a = m?.[1];
-  if (!a || !/[0-9a-f]/i.test(a) || (a.match(/::/g)?.length ?? 0) > 1) return undefined;
+  if (!a || !/[0-9a-f]/i.test(a) || (a.match(/::/g)?.length ?? 0) > 1 || a.includes(':::')) return undefined;
+  // "::ffff:10.0.0.1" (an IPv4 address written as IPv6): the IPv4 address is what counts, not "::ffff:10".
+  if (v![(m!.index ?? 0) + m![0].length] === '.') return undefined;
   const groups = a.split(':');
   if (!a.includes('::') && groups.length !== 8) return undefined;
   return a;

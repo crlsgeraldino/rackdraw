@@ -2,7 +2,7 @@
 
 import { conePoints } from '../cameraView';
 import type { ReactFlowInstance } from '@xyflow/react';
-import { displayColors, hiddenLayers } from '../display';
+import { displayColors } from '../display';
 import { DEFAULT_SETUP, pageBounds, PX_PER_IN, sheetSize } from '../pageSetup';
 import { editableCopy } from '../shapeCopy';
 import { realLength } from '../units';
@@ -140,7 +140,6 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
     return mediaFor.get(key)!;
   };
   const colors = displayColors(project);
-  const hidden = hiddenLayers(project);
   const pages: VPage[] = [];
   // Layers: the same list on every page; shapes refer to them by index.
   const layerList = project.layers ?? [];
@@ -208,7 +207,6 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
       const b = box(n.id);
       if (!b || !b.w || !b.h) continue;
       const layer = n.type === 'device' || n.type === 'shape' || n.type === 'measure' ? n.data.layer : undefined;
-      if (layer && hidden.has(layer)) continue;
       if (isRackOnly(n)) continue; // drawn in its rack only
       if (hiddenIn(project.display?.scenario, deviceChange(n))) continue; // not in this scenario (Review → Scenario)
       const f0 = front.length, t0 = texts.length, z0 = zones.length;
@@ -542,7 +540,6 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
     const drawn = drawingCables(pg.nodes, pg.edges, ctx.stencilOf);
     for (const e of [...pg.edges.filter((x) => !drawn.hidden.has(x.id)), ...drawn.via]) {
       const d = (e.data ?? { cable: 'Cat6' }) as CableData;
-      if (d.layer && hidden.has(d.layer)) continue;
       const chg = cableChange(e, new Map(pg.nodes.map((x) => [x.id, x])));
       if (hiddenIn(project.display?.scenario, chg)) continue;
       const path = document.querySelector<SVGPathElement>(`.react-flow__edge[data-id="${CSS.escape(e.id)}"] path.react-flow__edge-path`);

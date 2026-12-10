@@ -2,6 +2,7 @@ import { vlanNumbers } from './switchConfig';
 import { complianceIssues } from './compliance';
 import { logicalModel } from './logicalView';
 import { rackPower } from './rackPower';
+import { fits } from './rack';
 import { ipKey, ipOf, ipPlanProblems, ipv6Of } from './ipam';
 import { lifecycleProblems } from './lifecycle';
 import { renewalProblems } from './clientInfo';
@@ -89,6 +90,14 @@ export function checkProject(p: Project, stencilOf: (id: string) => StencilDef |
     for (const { n, pg } of list) {
       const others = list.filter((x) => x.n !== n && coexist(change(x.n), change(n)));
       if (others.length) add('error', 'Duplicate IP', `${n.data.name}: IP ${shownIp(n.data.ip)} is also used by ${others.map((x) => x.n.data.name).join(', ')}`, pg.id, 'node', n.id);
+    }
+  }
+  // A dual-stack device ("10.0.0.5, 2001:db8::5") is grouped above by its IPv4 address: its IPv6 one is checked here.
+  const v6Key = (v?: string) => { const a = ipv6Of(v); return a ? ipKey(a) : undefined; };
+  for (const [, list] of group(devices, ({ n }) => v6Key(n.data.ip))) {
+    for (const { n, pg } of list) {
+      const others = list.filter((x) => x.n !== n && coexist(change(x.n), change(n)) && (ipOf(x.n.data.ip) !== undefined || ipOf(n.data.ip) !== undefined) && ipKey(x.n.data.ip) !== ipKey(n.data.ip));
+      if (others.length) add('error', 'Duplicate IP', `${n.data.name}: IP ${ipv6Of(n.data.ip)} is also used by ${others.map((x) => x.n.data.name).join(', ')}`, pg.id, 'node', n.id);
     }
   }
   // The same name twice on one page (a device drawn on an overview page and again on a detail page is one device):
@@ -280,6 +289,24 @@ export function checkProject(p: Project, stencilOf: (id: string) => StencilDef |
     const pw = rackPower(p, r, stencilOf);
     const anchor = r.items.map((it) => it.nodeId).find((id) => id && pageOfDevice.has(id));
     for (const w of pw.warnings) add(/over the|overloaded|none of them has power/.test(w) ? 'warning' : 'info', 'Rack power', `${r.name}: ${w}`, anchor ? pageOfDevice.get(anchor)! : p.pages[0].id, 'node', anchor ?? '');
+    // Two items in the same rack units at the same time (a planned device may take a retired one's units, but once
+    // both are current, e.g. the new one marked Active and the old one never removed, they overlap).
+    const node = new Map(devices.map((d) => [d.n.id, d.n]));
+    const itemChange = (it: (typeof r.items)[number]) => (it.nodeId ? deviceChange(node.get(it.nodeId)) : undefined);
+    const told = new Set<string>();
+    for (const it of r.items) {
+      if (it.shelf || told.has(it.id)) continue;
+      const mine = itemChange(it);
+      const others = r.items.filter((o) => o.id !== it.id && !o.shelf && !(mine && itemChange(o) && itemChange(o) !== mine));
+      if (fits({ ...r, items: others }, it.u, it.height, it.depth, undefined, it.zeroU)) continue;
+      const clash = others.filter((o) => !fits({ ...r, items: [o] }, it.u, it.height, it.depth, undefined, it.zeroU));
+      clash.forEach((o) => told.add(o.id));
+      told.add(it.id);
+      const label = (x: (typeof r.items)[number]) => (x.nodeId ? node.get(x.nodeId)?.data.name : undefined) || x.label || x.kind;
+      const at = it.nodeId && pageOfDevice.has(it.nodeId) ? it.nodeId : clash.find((o) => o.nodeId && pageOfDevice.has(o.nodeId))?.nodeId;
+      add('warning', 'Rack space', `${r.name}: ${label(it)} and ${clash.map(label).join(', ')} take the same rack units (U${it.u}${it.height > 1 ? `–U${it.u + it.height - 1}` : ''}). Remove the one that goes, or move one.`,
+        at ? pageOfDevice.get(at)! : p.pages[0].id, 'node', at ?? '');
+    }
   }
 
   // Compliance scope and data flows (Data → Compliance): shown on the Logical network page when there is one.

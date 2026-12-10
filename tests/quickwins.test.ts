@@ -156,7 +156,7 @@ describe('rack types and zero-U items', () => {
   it('the bill of materials names the rack kind and the vertical PDU', () => {
     const p = project([dev('sw', 'switch-24-poe')], [], { racks: [{ ...rack(), depthIn: 30 }] } as Partial<Project>);
     const rows = billOfMaterials(p, st).sections.flatMap((s) => s.rows.map((r) => r.item));
-    assert.ok(rows.includes('12U relay rack (2-post), 30 in deep'), rows.join(' | '));
+    assert.ok(rows.includes('12U relay rack (2-post)'), rows.join(' | ')); // a relay rack has no depth (a stored one isn't printed)
     assert.ok(rows.includes('Vertical rack PDU (0U)'), rows.join(' | '));
   });
 

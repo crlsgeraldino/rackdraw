@@ -23,7 +23,8 @@ test('PDF text: Windows-1252 signs kept, accents dropped only where the font lac
   assert.equal(pdfText('Zbigniew Łukasz, Łódź'), 'Zbigniew Lukasz, Lódz'); // ó is in the font
   assert.equal(pdfText('Café € 12 ™ Œuvre “q” – —'), 'Café € 12 ™ Œuvre “q” – —');
   assert.equal(pdfText('Ŝ ź Ş ğ İ ı č ř'), 'S z S g I i c r');
-  assert.equal(pdfText('SN-Ω-123'), 'SN-O-123');
+  assert.equal(pdfText('SN-Ω-123'), 'SN-?-123'); // an identifier is not changed into another real-looking one
+  assert.equal(pdfText('75 Ω'), '75 Ohm');
   assert.equal(pdfText('10 \u2126'), '10 Ohm');
   assert.equal(pdfText('Москва, Київ'), 'Moskva, Kiyiv');
   assert.equal(pdfText('Αθήνα'), 'Athina');

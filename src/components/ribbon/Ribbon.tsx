@@ -278,13 +278,21 @@ function useDocument() {
           pages.push({ name: pg.name, image: shot.url, width: shot.width, height: shot.height, hotspots });
         }
         if (!pages.length) return notify('There is nothing to put on a web page yet.');
-        const html = buildWebPage({ name: project.name, site: project.site, date: new Date().toLocaleDateString() }, pages);
+        const html = buildWebPage({ name: project.name, site: project.site, date: project.titleBlock?.date || new Date().toLocaleDateString() }, pages);
         downloadBlob(`${safeName(project.name)}.html`, new Blob([html], { type: 'text/html' }));
       } finally {
         back();
       }
     }),
     vsdx: () => run(async () => {
+      // Items on hidden layers go into the drawing too, on their Visio layer (which is hidden there as well): for the
+      // export they are drawn on the canvas, then the layers are put back as they were.
+      const showAll = (project.layers ?? []).some((l) => !l.visible);
+      const setLayers = (layers: typeof project.layers) => useDiagram.setState((st) => {
+        const cp = st.projects[project.id];
+        return cp ? { projects: { ...st.projects, [project.id]: { ...cp, layers } } } : {};
+      });
+      if (showAll) setLayers((project.layers ?? []).map((l) => ({ ...l, visible: true })));
       try {
         const bytes = await exportVsdx(project, {
           rf,
@@ -293,6 +301,10 @@ function useDocument() {
         });
         downloadBlob(`${safeName(project.name)}.vsdx`, new Blob([bytes as BlobPart], { type: 'application/vnd.ms-visio.drawing' }));
       } finally {
+        if (showAll) {
+          const was = new Map((project.layers ?? []).map((l) => [l.id, l.visible]));
+          setLayers((useDiagram.getState().projects[project.id]?.layers ?? []).map((l) => ({ ...l, visible: was.get(l.id) ?? l.visible })));
+        }
         back();
       }
     }),

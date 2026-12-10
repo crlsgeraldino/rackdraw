@@ -47,7 +47,8 @@ export function numberText(old: string, i: number, o: NumberOptions): string {
   const n = `${o.prefix}${String(o.start + i * o.step).padStart(Math.max(1, o.digits), '0')}`;
   const t = old.trim();
   if (o.place === 'replace' || !t) return n;
-  const pre = o.prefix.trim() ? `(?:${escapeRe(o.prefix.trim())})?` : '';
+  // The prefix as written before the number, with whatever separated them ("AP 01", "AP-01").
+  const pre = o.prefix.trim() ? `(?:${escapeRe(o.prefix.trim())}[\\s#_-]*)?` : '';
   if (o.place === 'after') return `${o.renumber ? t.replace(new RegExp(`(?:^|[\\s#_-]+|(?<=[A-Za-z]))${pre}\\d+$`), '') : t} ${n}`.trim();
   return `${n} ${o.renumber ? t.replace(new RegExp(`^${pre}\\d+(?=$|[\\s#_-]|\\.\\s)[\\s.#_-]*`), '') : t}`.trim();
 }

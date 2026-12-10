@@ -80,8 +80,15 @@ export function pdfText(s: string) {
   const out = s.replace(/\u2126/g, 'Ohm').normalize('NFC')
     .replace(/[→⟶➝]/g, '->').replace(/[←]/g, '<-').replace(/[↔]/g, '<->').replace(/≈/g, '~').replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/⤷/g, '>');
   let r = '';
-  for (const c of out) {
+  const chars = [...out];
+  const script = (c?: string) => !!c && /[\p{Script=Greek}\p{Script=Cyrillic}]/u.test(c) && /\p{L}/u.test(c);
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
     if (drawable(c)) { r += c; continue; }
+    // A lone Greek or Cyrillic letter among Latin text is a symbol or part of an identifier ("SN-Ω-123"), not a
+    // word: an Ω after a number is "Ohm"; anything else is shown as lost ("?"), not as a different, real-looking
+    // letter.
+    if (script(c) && !script(chars[i - 1]) && !script(chars[i + 1])) { r += c === '\u03a9' && /\d\s?$/.test(r) ? 'Ohm' : '?'; continue; }
     const t = LATIN_EXTRA[c] ?? TRANSLIT[c];
     if (t !== undefined) { r += t; continue; }
     // An accented letter: the letter without what the font can't draw (NFKD also splits ligatures: "ﬁ" → "fi").
@@ -813,10 +820,10 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
         secs.flatMap((sec) => quoteTableRows(q, sec, cur).map((r) => [sec, ...r])));
       if (q.labor.length) {
         table('Labor', ['Task', 'Qty', 'Hours each', 'Hours', 'Amount'], [0.4, 0.15, 0.15, 0.15, 0.15].map((f) => f * avail),
-          q.labor.map((l) => [l.label, `${l.qty} ${l.unit}`.trim(), String(l.hoursEach), String(Math.round(l.hours * 10) / 10), money(l.amount, cur)]));
+          q.labor.map((l) => [l.label, `${l.qty} ${l.qty !== 1 && l.unit && !/s$/.test(l.unit) ? `${l.unit}s` : l.unit}`.trim(), String(l.hoursEach), String(Math.round(l.hours * 10) / 10), money(l.amount, cur)]));
       }
       const note = quoteScopeNote(p);
-      table('Quote totals', ['', ''], [0.5, 0.5].map((f) => f * avail), [
+      table('Quote totals', ['Total', 'Amount'], [0.5, 0.5].map((f) => f * avail), [
         ['Materials', money(q.materials, cur)],
         ...(q.markup ? [['Markup', money(q.markup, cur)]] : []),
         ...(q.tax ? [['Tax', money(q.tax, cur)]] : []),
