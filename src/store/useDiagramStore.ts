@@ -2337,8 +2337,10 @@ export const useDiagram = create<DiagramState>()(
           set({ projects: { ...get().projects, [p.id]: { ...p, theme: themeId, display } } });
         },
         setFieldDefs: (defs, renamed) => {
-          get().snapshot();
-          if (renamed && renamed.from.trim() && renamed.from !== renamed.to) {
+          // One undo step: a rename's own step (mapAllDevices takes it) covers the definitions too.
+          const renaming = !!renamed && !!renamed.from.trim() && renamed.from !== renamed.to;
+          if (!renaming) get().snapshot();
+          if (renamed && renaming) {
             const from = renamed.from.trim().toLowerCase();
             get().mapAllDevices((d) => (d.extraFields?.some((f) => f.label.trim().toLowerCase() === from)
               ? { extraFields: d.extraFields.map((f) => (f.label.trim().toLowerCase() === from ? { ...f, label: renamed.to } : f)) }

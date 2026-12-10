@@ -4,6 +4,8 @@ import { printScale } from './printScale';
 import { patchRows, rackCables, rackPortStates } from './rackPatching';
 import { allPaths, pathLength, type TraceHop } from './trace';
 import { bomRows, quotedBom } from './bom';
+import { money, projectQuote, quoteScopeNote, quoteTableRows } from './quote';
+import { getPref } from './prefs';
 import { scrubSecrets } from './redact';
 import { DEFAULT_SETUP, PAPER } from './pageSetup';
 import { deviceIps, ipPlanProblems, subnetUsage, vlanOfIp } from './ipam';
@@ -802,8 +804,33 @@ export async function exportPdf(p: Project, renderPage: PageRenderer, opts: PdfO
     cablePathRows(p).map((r) => [r.from, r.via, r.to, r.notes, r.cables]));
   {
     const { sections, capacity } = quotedBom(p, getStencil);
-    table('Bill of materials', ['Section', 'Qty', 'Unit', 'Item', 'Detail'], [0.15, 0.07, 0.06, 0.35, 0.37].map((f) => f * avail),
-      bomRows(sections).map((r) => [String(r[0]), String(r[3]), String(r[4]), String(r[1]), String(r[2])]));
+    if (opts.proposal) {
+      // The proposal is for the client: the quote with its prices (price book on this computer, then the client's own).
+      const q = projectQuote(p, getStencil, getPref('priceBook') ?? {});
+      const cur = p.quote?.currency;
+      const secs = [...new Set(q.lines.map((l) => l.section))];
+      table('Quote', ['Section', 'Qty', 'Item', 'Detail', 'Unit price', 'Amount'], [0.14, 0.08, 0.27, 0.27, 0.12, 0.12].map((f) => f * avail),
+        secs.flatMap((sec) => quoteTableRows(q, sec, cur).map((r) => [sec, ...r])));
+      if (q.labor.length) {
+        table('Labor', ['Task', 'Qty', 'Hours each', 'Hours', 'Amount'], [0.4, 0.15, 0.15, 0.15, 0.15].map((f) => f * avail),
+          q.labor.map((l) => [l.label, `${l.qty} ${l.unit}`.trim(), String(l.hoursEach), String(Math.round(l.hours * 10) / 10), money(l.amount, cur)]));
+      }
+      const note = quoteScopeNote(p);
+      table('Quote totals', ['', ''], [0.5, 0.5].map((f) => f * avail), [
+        ['Materials', money(q.materials, cur)],
+        ...(q.markup ? [['Markup', money(q.markup, cur)]] : []),
+        ...(q.tax ? [['Tax', money(q.tax, cur)]] : []),
+        [`Labor (${Math.round(q.laborHours * 10) / 10} h)`, money(q.labor$, cur)],
+        ['One-time total', money(q.oneTime, cur)],
+        ...(q.monthly ? [['Monthly services', money(q.monthly, cur)]] : []),
+        ...(q.unpriced ? [['Lines without a price', String(q.unpriced)]] : []),
+        ...(note ? [['Note', note]] : []),
+      ]);
+      if (q.onSite.length) table('Already on site (not quoted)', ['Qty', 'Item', 'Detail'], [0.1, 0.4, 0.5].map((f) => f * avail), q.onSite.map((r) => [`${r.qty} ${r.unit === 'each' ? '' : r.unit}`.trim(), r.item, r.detail]));
+    } else {
+      table('Bill of materials', ['Section', 'Qty', 'Unit', 'Item', 'Detail'], [0.15, 0.07, 0.06, 0.35, 0.37].map((f) => f * avail),
+        bomRows(sections).map((r) => [String(r[0]), String(r[3]), String(r[4]), String(r[1]), String(r[2])]));
+    }
     table('Port capacity', ['Device', 'Model', 'Ports', 'Used', 'Free', 'PoE W / budget', 'Check'], [0.18, 0.24, 0.07, 0.07, 0.07, 0.12, 0.25].map((f) => f * avail),
       capacity.map((c) => [c.device, c.model, String(c.ports), String(c.used), String(c.free), c.poeBudgetW ? `${c.poeW} / ${c.poeBudgetW}` : '', c.warning]));
   }
