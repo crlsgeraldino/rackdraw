@@ -264,7 +264,8 @@ async function saveNow(as: boolean): Promise<{ path: string; name: string } | nu
         saveAs = go === 'new';
       }
     }
-    const r = await d.save(bytes, suggested, link?.path, saveAs);
+    // An older .json client file isn't linked (it is saved as a new .rackdraw), but Save suggests its folder.
+    const r = await d.save(bytes, suggested, link?.path ?? openedFrom.get(p.id), saveAs);
     if (!r) return null;
     linkFile(p.id, r.path, r.name, contentSignature(p), await mtimeOf(r.path));
     addRecent(r.path, r.name);
@@ -280,6 +281,9 @@ async function saveNow(as: boolean): Promise<{ path: string; name: string } | nu
  * Opens a client file (double-clicked in Explorer, File → Open or Recent in the desktop app). A file that is already
  * open as a client goes to that client unless you choose to open the saved file again as another one.
  */
+/** Older client files (.rackdraw.json / .netcraft.json) opened this session, by client: where Save suggests a name. */
+const openedFrom = new Map<string, string>();
+
 export async function openClientFile(file: File, path: string): Promise<void> {
   const s = useDiagram.getState();
   const links = getPref('fileLinks');
@@ -316,6 +320,7 @@ export async function openClientFile(file: File, path: string): Promise<void> {
     rememberProtection(newId, opened.check);
   }
   if (path) addRecent(path, file.name);
+  if (path && !/\.rackdraw$/i.test(path)) openedFrom.set(newId, path);
   if (dropped) {
     // Not linked: Save must not write the file back without the items that couldn't be read.
     notify(`${dropped} damaged item${dropped === 1 ? '' : 's'} in "${file.name}" could not be opened and ${dropped === 1 ? 'was' : 'were'} left out.\n\nThe file itself is not changed: Save asks for a new name, so the original stays as it is.`);

@@ -101,6 +101,7 @@ export function VisioImportDialog({ file, onClose }: { file: File; onClose: () =
     const target = resolveLibrary(library, groupLibraries(Object.values(custom)).map((l) => l.name));
     const warnings = new Set<string>();
     let done = 0, failed = 0;
+    const failedNames: string[] = [];
     for (const m of chosen) {
       setProgress(`Converting ${done + failed + 1} of ${chosen.length}: ${m.name}`);
       await new Promise((r) => setTimeout(r, 0)); // let the progress text paint
@@ -126,12 +127,13 @@ export function VisioImportDialog({ file, onClose }: { file: File; onClose: () =
         done++;
       } catch {
         failed++;
+        failedNames.push(m.name);
       }
     }
     setProgress(null);
     notify(
       `Imported ${done} stencil${done === 1 ? '' : 's'} into the library "${target}".` +
-      (failed ? `\n${failed} could not be converted.` : '') +
+      (failed ? `\n${failed} could not be converted (nothing to draw or unreadable): ${failedNames.slice(0, 10).join(', ')}${failedNames.length > 10 ? ` and ${failedNames.length - 10} more` : ''}.` : '') +
       (warnings.size ? `\n\nNotes:\n• ${[...warnings].join('\n• ')}` : '') +
       '\n\nHover a stencil and click ✎ to name its ports.',
     );

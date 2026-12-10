@@ -17,6 +17,20 @@ export function resolveLink(link?: string): LinkTarget | null {
   return null;
 }
 
+/**
+ * A link made safe to hand to a mail client or Visio: mailto: keeps its address and only the subject / body of its
+ * query (attach=, cc=, bcc= and the like are dropped); web links are returned as they are. Anything else: null.
+ */
+export function safeMailto(url: string): string | null {
+  const v = url.trim();
+  if (/^https?:\/\//i.test(v)) return v;
+  if (!/^mailto:/i.test(v)) return null;
+  const q = v.indexOf('?');
+  if (q < 0) return v;
+  const keep = v.slice(q + 1).split('&').filter((p) => /^(subject|body)=/i.test(p));
+  return v.slice(0, q) + (keep.length ? `?${keep.join('&')}` : '');
+}
+
 /** Opens a web link in a new browser tab (the desktop app opens it in the default browser). */
 export function openUrl(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer');

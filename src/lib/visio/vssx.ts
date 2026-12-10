@@ -383,10 +383,14 @@ export class VisioPackage {
       const textEl = children(s, 'Text')[0];
       const text = (textEl?.textContent ?? '').replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').trim();
       const data: Record<string, string> = {};
+      // Rows Visio keeps out of the Shape Data window (ShapeClass, ShapeType…): not device fields, but still read for
+      // recognising what the shape is (a room's "Shape type").
+      const hidden: Record<string, string> = {};
       const prop = section(s, 'Property');
       if (prop) for (const row of children(prop, 'Row')) {
-        const v = cell(row, 'Value');
-        if (v != null && v !== '') data[cell(row, 'Label') || row.getAttribute('N') || 'Field'] = v;
+        const r = dataRow(row);
+        const v = shapeDataValue(r);
+        if (v != null) (r.invisible ? hidden : data)[r.key] = v;
       }
       const corners = ([[0, 0], [t.w, 0], [0, t.h], [t.w, t.h]] as [number, number][]).map(([x, y]) => toPx(apply(t.m, x, y)));
       const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
@@ -408,7 +412,7 @@ export class VisioPackage {
       const userSec = section(s, 'User');
       const container = !!userSec && children(userSec, 'Row').some((r) => r.getAttribute('N') === 'msvStructureType' && /container/i.test(cell(r, 'Value') ?? ''));
       // Every Shape Data field name (even empty ones) and the master's name: what kind of thing the shape is.
-      const fields = prop ? children(prop, 'Row').map((row) => cell(row, 'Label') || row.getAttribute('N') || '').filter(Boolean) : [];
+      const fields = prop ? children(prop, 'Row').map(dataRow).filter((r) => !r.invisible).map((r) => r.key) : [];
       const masterName = s.getAttribute('Master') ? this.allMasters.get(s.getAttribute('Master')!)?.name : undefined;
       // Text alignment and weight, as the shape (or its text style) sets them.
       const ha = num(paraCell(s, 'HorzAlign', this.styles), 1), va = num(styleCell(s, 'VerticalAlign', 'text', this.styles), 1);
@@ -466,7 +470,7 @@ export class VisioPackage {
         continue;
       }
       // Visio rooms ("Room", "L" Room): their walls become RackDraw walls, and the room's name stays as text.
-      if (hasKids && (/\broom\b/i.test(masterName ?? '') || /^room$/i.test(data['Shape type'] ?? ''))) {
+      if (hasKids && (/\broom\b/i.test(masterName ?? '') || /^room$/i.test(data['Shape type'] ?? hidden['Shape type'] ?? hidden.ShapeType ?? ''))) {
         const walls = roomWalls(s, t.m);
         if (walls.length) {
           for (const w of walls) items.push({ ...base, kind: 'wall', points: [toPx(w.a), toPx(w.b)], thicknessPx: Math.max(2, w.thick * PX * sc), lineColor: lineColor ?? '#000000' });
@@ -876,6 +880,31 @@ function children(el: Element, local: string): Element[] {
 function cellUnit(el: Element, name: string): string | null {
   for (const c of Array.from(el.children)) if (c.localName === 'Cell' && c.getAttribute('N') === name) return c.getAttribute('U');
   return null;
+}
+
+/** One Shape Data row as Visio stores it: its value cell (value, formula, unit), the row's type and visibility. */
+export interface ShapeDataRow { key: string; v: string | null; f: string | null; u: string | null; type: string | null; invisible: boolean }
+
+export function dataRow(row: Element): ShapeDataRow {
+  const c = Array.from(row.children).find((x) => x.localName === 'Cell' && x.getAttribute('N') === 'Value');
+  const inv = cell(row, 'Invisible');
+  return {
+    key: cell(row, 'Label') || row.getAttribute('N') || 'Field',
+    v: c?.getAttribute('V') ?? null, f: c?.getAttribute('F') ?? null, u: c?.getAttribute('U') ?? null,
+    type: cell(row, 'Type'), invisible: inv != null && inv !== '' && inv !== '0' && !/^false$/i.test(inv),
+  };
+}
+
+/**
+ * The text a Shape Data row holds, or null when it was never filled in. Visio's own masters store an empty row as
+ * V='0' with F='No Formula' (a number 0, not the text "0"). A real 0 (typed as text, which Visio marks U='STR', a
+ * number field set to 0, or a formula's result) is kept.
+ */
+export function shapeDataValue(r: Pick<ShapeDataRow, 'v' | 'f' | 'u' | 'type'>): string | null {
+  const v = r.v;
+  if (v == null || v === '') return null;
+  if (/^no formula$/i.test((r.f ?? '').trim()) && r.u !== 'STR' && Number(v) === 0) return null;
+  return v;
 }
 
 function cell(el: Element, name: string): string | null {
