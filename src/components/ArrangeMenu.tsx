@@ -3,11 +3,13 @@
 import { notify } from '@/components/MessageHost';
 import { useState } from 'react';
 import { useReactFlow } from '@xyflow/react';
-import { isLocked, type AlignMode, type DistributeAxis } from '@/lib/arrange';
+import { isLocked, settleRows, type AlignMode, type DistributeAxis } from '@/lib/arrange';
+import { DEFAULT_SETUP, sheetSize } from '@/lib/pageSetup';
+import { fixedDevices, tidyDevices } from '@/lib/tidy';
 import { deviceSize, layoutPage, type LayoutKind, type LayoutItem } from '@/lib/autolayout';
 import { INFO_GAP, overlaySize } from '@/lib/overlays';
 import type { AppNode } from '@/lib/types';
-import { getStencil, useCurrentPage, useDiagram } from '@/store/useDiagramStore';
+import { getStencil, useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 import { OPEN_CHECK_EVENT } from './CheckPanel';
 import { safeFitView } from '@/lib/fit';
 
@@ -90,10 +92,13 @@ export function ArrangeButtons() {
 export function useAutoArrange() {
   const rf = useReactFlow<AppNode>();
   const page = useCurrentPage();
+  const project = useCurrentProject();
   const { setPositions } = useDiagram.getState();
   return (kind: LayoutKind = 'top-down', spacing = 1) => {
-    const sel = page.nodes.filter((n) => n.selected && n.type === 'device');
-    const nodes = (sel.length >= 2 ? sel : page.nodes.filter((n) => n.type === 'device')).filter((n) => !isLocked(n));
+    // Only devices drawn on the diagram that can be moved: not rack-only, locked, or on a hidden or locked layer.
+    const movable = tidyDevices(page, project.layers);
+    const sel = movable.filter((n) => n.selected);
+    const nodes = (sel.length >= 2 ? sel : movable).filter((n) => !isLocked(n));
     if (nodes.length < 2) return notify('Add or select at least two devices to arrange.');
     const items: LayoutItem[] = nodes.map((n) => {
       const size = deviceSize(n, getStencil, page.look);
@@ -120,7 +125,15 @@ export function useAutoArrange() {
       const p = st?.ports.find((x) => x.id === handle);
       return p ? p.x + p.w / 2 : undefined;
     };
-    setPositions(layoutPage(kind, items, page.edges, origin, { spacing, portX }));
+    // Rows never straddle a page break, and nothing lands on a device that stays put (locked, or on a locked layer).
+    const sizes = new Map(items.map((i) => [i.id, { w: i.w, h: i.h }]));
+    const obstacles = fixedDevices(page, project.layers).map((n) => {
+      const sz = deviceSize(n, getStencil, page.look);
+      const label = overlaySize(`${n.id}|label`);
+      return { x: n.position.x, y: n.position.y, w: Math.max(sz.w, label?.w ?? 0), h: sz.h + (label ? label.h + 8 : 0) };
+    });
+    const sheet = sheetSize(page.setup ?? DEFAULT_SETUP);
+    setPositions(settleRows(layoutPage(kind, items, page.edges, origin, { spacing, portX }), (id) => sizes.get(id)!, { sheetH: sheet.h, obstacles }));
     setTimeout(() => safeFitView(rf, { padding: 0.2, duration: 300 }), 80);
   };
 }

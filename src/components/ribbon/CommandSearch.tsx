@@ -8,12 +8,14 @@ import { Icon } from './icons';
  * The search box in the title bar (Alt+Q or Ctrl+K, like Office's "Tell me"). While it is open the ribbon renders
  * every tab out of sight (`hidden`, see Ribbon), and the commands are read from that copy.
  */
-export function CommandSearch({ open, setOpen, hidden, run }: {
+export function CommandSearch({ open, setOpen, hidden, run, extra = [] }: {
   open: boolean;
   setOpen: (v: boolean) => void;
   /** The hidden copy of the tabs: one element per tab with data-cmd-where and data-cmd-tab. */
   hidden: React.ReactNode;
   run: (c: Command) => void;
+  /** Commands that aren't a control in the tabs (they carry their own `run`). */
+  extra?: Command[];
 }) {
   const [q, setQ] = useState('');
   const [all, setAll] = useState<Command[]>([]);
@@ -47,9 +49,12 @@ export function CommandSearch({ open, setOpen, hidden, run }: {
       setAll(list);
     };
     read();
-    // Some controls appear once they have loaded (Interface size asks the desktop app).
-    const t = setTimeout(read, 250);
-    return () => clearTimeout(t);
+    // Some controls appear once they have loaded (Interface size asks the desktop app): read again whenever the
+    // hidden copy changes, however long that takes.
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(read, 30); });
+    if (copy.current) mo.observe(copy.current, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    return () => { mo.disconnect(); clearTimeout(t); };
   }, [open]);
 
   useEffect(() => {
@@ -59,12 +64,13 @@ export function CommandSearch({ open, setOpen, hidden, run }: {
     return () => window.removeEventListener('mousedown', down);
   }, [open, setOpen]);
 
-  const found = useMemo(() => searchCommands(all, q), [all, q]);
+  const found = useMemo(() => searchCommands([...all, ...extra], q), [all, extra, q]);
   const pick = (c: Command | undefined) => {
     if (!c || c.disabled) return;
     setOpen(false);
     setQ('');
-    run(c);
+    if (c.run) c.run();
+    else run(c);
   };
 
   return (

@@ -154,7 +154,7 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
     if (route === 'straight') return getStraightPath(pos).slice(0, 3) as [string, number, number];
     if (route === 'curved') return getBezierPath(pos).slice(0, 3) as [string, number, number];
     if (laned) {
-      const { d, mid } = roundedPath(laned, corners, jumpsOn ? jumpsFor(id, laned) : undefined, jumpR, jumpStyle);
+      const { d, mid } = roundedPath(laned, corners, jumpsOn ? jumpsFor(id, laned, jumpR, corners) : undefined, jumpR, jumpStyle);
       return [d, mid.x, mid.y];
     }
     // No clear path (e.g. devices overlapping): fall back to a plain right-angle line.
@@ -163,9 +163,6 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route, laned, jumpsOn, jumpStyle, jumpR, corners, drawnVersion, id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition]);
 
-  // Text position along the cable (Visio lets you drag connector text); the middle unless moved.
-  const at = data?.labelAt;
-  const labelPt = useMemo(() => (at === undefined ? { x: labelX, y: labelY } : pointAlong(path, at)), [path, at, labelX, labelY]);
   const rf = useReactFlow();
   const update = useDiagram((s) => s.updateEdgeData);
   const snapshot = useDiagram((s) => s.snapshot);
@@ -192,6 +189,16 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
     return p ? edgeRole(activePage(p).nodes, { source, target, sourceHandle: sourceHandleId, targetHandle: targetHandleId, data }, getStencil) : undefined;
   });
   const text = cableText(data, role, tag);
+  // Text position along the cable (Visio lets you drag connector text); the middle unless moved. Where the middle
+  // would cover a device or its name (e.g. after Tidy packs rows close), the text slides along the cable to the
+  // nearest clear spot.
+  const at = data?.labelAt;
+  const labelPt = useMemo(() => {
+    if (at !== undefined) return pointAlong(path, at);
+    const mid = { x: labelX, y: labelY };
+    if (!laned || !text) return mid;
+    return clearLabelSpot(path, mid, text.length, parseObstacles(key));
+  }, [path, at, labelX, labelY, laned, text, key]);
   // Design → Cable Text → port names at the ends: the port each end plugs into, a little way along the cable.
   const endName = (nodeId: string, handle?: string | null) => (s: ReturnType<typeof useDiagram.getState>) => {
     const p = s.projects[s.currentId];
@@ -291,6 +298,23 @@ function measurePath(d: string) {
   }
   probe.setAttribute('d', d);
   return probe;
+}
+
+/**
+ * Where a cable's middle text goes: the middle when that is clear of the obstacles (devices, their names and info
+ * boxes), else the nearest clear point along the cable (staying off its ends), else the middle.
+ */
+function clearLabelSpot(d: string, mid: { x: number; y: number }, chars: number, obstacles: Obstacle[]) {
+  const hw = (chars * 5.6 + 12) / 2, hh = 10;
+  const clear = (p: { x: number; y: number }) => !obstacles.some((o) => p.x + hw > o.left && p.x - hw < o.right && p.y + hh > o.top && p.y - hh < o.bottom);
+  if (clear(mid)) return mid;
+  for (let k = 1; k <= 7; k++) {
+    for (const t of [0.5 - k * 0.05, 0.5 + k * 0.05]) {
+      const p = pointAlong(d, t);
+      if (clear(p)) return p;
+    }
+  }
+  return mid;
 }
 
 /** Point a fraction `t` of the way along an SVG path. */

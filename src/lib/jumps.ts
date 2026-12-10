@@ -107,27 +107,34 @@ function drawnVerticals() {
   if (!drawnIndex || drawnIndex.rev !== drawnVersion) drawnIndex = { rev: drawnVersion, vs: verticalsOf(drawn.entries()) };
   return drawnIndex.vs;
 }
-/** Line jumps of cable `id` over every other drawn cable (same result as findJumps with all the others). */
-export function jumpsFor(id: string, pts: Pt[]): Map<number, number[]> {
-  return jumpsOver(pts, drawnVerticals(), id);
+/**
+ * Line jumps of cable `id` over every other drawn cable (same result as findJumps with all the others), for hops of
+ * radius `r` on a cable with corners rounded by `corner`.
+ */
+export function jumpsFor(id: string, pts: Pt[], r = JUMP_R, corner = 8): Map<number, number[]> {
+  return jumpsOver(pts, drawnVerticals(), id, r, corner);
 }
 
-/** Hop radius, and how close to a corner or end a hop may sit. */
+/** Default hop radius. */
 export const JUMP_R = 5;
-const MARGIN = JUMP_R + 8;
 
 /**
  * Where this cable's horizontal segments cross other cables' vertical segments: segment index → x positions
  * (sorted along the direction of travel). Crossings too close to a corner are skipped so hops stay clean.
  */
-export function findJumps(pts: Pt[], others: Pt[][]): Map<number, number[]> {
-  return jumpsOver(pts, verticalsOf(others.map((o, i) => [String(i), o] as [string, Pt[]])), null);
+export function findJumps(pts: Pt[], others: Pt[][], r = JUMP_R, corner = 8): Map<number, number[]> {
+  return jumpsOver(pts, verticalsOf(others.map((o, i) => [String(i), o] as [string, Pt[]])), null, r, corner);
 }
 
-/** Where `pts` crosses the given verticals (sorted by x), leaving out cable `skip`'s own. */
-function jumpsOver(pts: Pt[], verticals: Vertical[], skip: string | null): Map<number, number[]> {
+/**
+ * Where `pts` crosses the given verticals (sorted by x), leaving out cable `skip`'s own. A hop keeps clear of the
+ * segment's rounded corners (`corner`), and hops never overlap: with big hops over cables running close together, a
+ * crossing too near the previous hop gets none (overlapping arcs drew loops).
+ */
+function jumpsOver(pts: Pt[], verticals: Vertical[], skip: string | null, r = JUMP_R, corner = 8): Map<number, number[]> {
   const out = new Map<number, number[]>();
   if (!verticals.length) return out;
+  const MARGIN = r + Math.max(8, corner) + 2;
   for (let k = 1; k < pts.length; k++) {
     const a = pts[k - 1], b = pts[k];
     if (Math.abs(a.y - b.y) > 0.5) continue;
@@ -142,7 +149,7 @@ function jumpsOver(pts: Pt[], verticals: Vertical[], skip: string | null): Map<n
     // One hop per crossing point, and none overlapping each other.
     const sorted = [...new Set(xs)].sort((p, q) => (b.x > a.x ? p - q : q - p));
     const kept: number[] = [];
-    for (const x of sorted) if (!kept.length || Math.abs(x - kept[kept.length - 1]) >= JUMP_R * 2 + 2) kept.push(x);
+    for (const x of sorted) if (!kept.length || Math.abs(x - kept[kept.length - 1]) >= r * 2 + 3) kept.push(x);
     out.set(k, kept);
   }
   return out;
