@@ -4,6 +4,7 @@ import { ask } from '@/components/MessageHost';
 import { useEffect, useRef, useState } from 'react';
 import type { PageKind } from '@/lib/types';
 import { useEscape } from '@/lib/useEscape';
+import { stepIndex } from '@/lib/menuKeys';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
 /** Visio-style page tabs under the canvas: switch, add, rename (double-click), and a menu per page. */
@@ -36,10 +37,10 @@ export function PageTabs() {
     const items = [...(menuBox.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
     const i = items.indexOf(e.target as HTMLElement);
     if (i < 0) return; // e.g. the Background list uses its own arrow keys
-    const go = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null;
+    const go = stepIndex(e.key, i, items.length);
     if (go === null) return;
     e.preventDefault();
-    items[(go + items.length) % items.length].focus();
+    items[go].focus();
   };
 
   const startRename = (id: string, name: string) => { setRenaming(id); setDraft(name); setMenu(null); };

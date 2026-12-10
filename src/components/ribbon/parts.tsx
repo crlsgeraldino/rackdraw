@@ -3,6 +3,7 @@
 import { Children, createContext, isValidElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { useEscape } from '@/lib/useEscape';
+import { popupAria } from '@/lib/menuKeys';
 
 /** Set around a Drop's trigger: the button opens a panel, and says whether it is open (rather than "pressed"). */
 const DropTrigger = createContext<{ open: boolean } | null>(null);
@@ -12,10 +13,7 @@ const DropTrigger = createContext<{ open: boolean } | null>(null);
  * Drop's trigger it is automatic; `caret` marks one that manages its own menu (Excel Data, Layers).
  */
 export function usePopupAria(active: boolean | undefined, caret?: boolean) {
-  const drop = useContext(DropTrigger);
-  if (drop) return { 'aria-haspopup': 'true' as const, 'aria-expanded': drop.open };
-  if (caret) return { 'aria-haspopup': 'menu' as const, 'aria-expanded': !!active };
-  return { 'aria-pressed': active };
+  return popupAria(useContext(DropTrigger), active, caret);
 }
 
 /** A labelled group of ribbon commands with its name along the bottom, like Office. */

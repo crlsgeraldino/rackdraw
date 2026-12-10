@@ -45,9 +45,9 @@ function Field({ label, value, onChange, mono, area, list, after, type }: { labe
     <label className="mb-2 block">
       <span className="mb-0.5 flex items-center text-[11px] font-medium text-gray-500">{label}{after && <span className="ml-auto">{after}</span>}</span>
       {area ? (
-        <textarea className={cls} rows={3} value={value ?? ''} onFocus={armSnapshot} onChange={(e) => onChange(e.target.value)} />
+        <textarea className={cls} aria-label={label} rows={3} value={value ?? ''} onFocus={armSnapshot} onChange={(e) => onChange(e.target.value)} />
       ) : (
-        <input className={cls} type={type} value={value ?? ''} list={list} onFocus={armSnapshot} onChange={(e) => onChange(e.target.value)} />
+        <input className={cls} aria-label={label} type={type} value={value ?? ''} list={list} onFocus={armSnapshot} onChange={(e) => onChange(e.target.value)} />
       )}
     </label>
   );
@@ -410,7 +410,7 @@ function DeviceProps({ node }: { node: DeviceNode }) {
           <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Angle</span>
           <div className="flex items-center gap-1">
             <input
-              type="number" min={0} max={359} className="w-20 rounded border border-gray-300 px-1.5 py-1 text-sm" value={Math.round(d.rotation ?? 0)}
+              type="number" min={0} max={359} aria-label="Angle (degrees)" className="w-20 rounded border border-gray-300 px-1.5 py-1 text-sm" value={Math.round(d.rotation ?? 0)}
               onFocus={armSnapshot}
               onChange={(e) => useDiagram.getState().setDeviceRotation(node.id, Number(e.target.value) || 0)}
             />
@@ -1086,7 +1086,7 @@ function ShapeProps({ node }: { node: ShapeNode }) {
           <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Angle{d.kind === 'arrow' ? ' (0° points right)' : ''}</span>
           <div className="flex items-center gap-1">
             <input
-              type="number" min={0} max={359} className="w-20 rounded border border-gray-300 px-1.5 py-1 text-sm" value={Math.round(d.rotation ?? 0)}
+              type="number" min={0} max={359} aria-label="Angle (degrees)" className="w-20 rounded border border-gray-300 px-1.5 py-1 text-sm" value={Math.round(d.rotation ?? 0)}
               onFocus={armSnapshot}
               onChange={(e) => set({ rotation: ((Number(e.target.value) % 360) + 360) % 360 })}
             />

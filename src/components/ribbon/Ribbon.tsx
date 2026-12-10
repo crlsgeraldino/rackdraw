@@ -3,6 +3,7 @@
 import { useEscape } from '@/lib/useEscape';
 import { useDialogFocus } from '@/lib/useDialogFocus';
 import { modalOpen } from '@/lib/modal';
+import { stepIndex } from '@/lib/menuKeys';
 import { ask, notify } from '@/components/MessageHost';
 import { NEW_CLIENT_EVENT, OPEN_FILE_EVENT } from '@/lib/events';
 import { CommandSearch } from './CommandSearch';
@@ -525,10 +526,10 @@ export function Ribbon() {
           const tabs = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')];
           const i = tabs.indexOf(e.target as HTMLElement);
           if (i < 0) return;
-          const j = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
+          const j = stepIndex(e.key, i, tabs.length, 'horizontal');
           if (j === null) return;
           e.preventDefault();
-          const next = tabs[(j + tabs.length) % tabs.length];
+          const next = tabs[j];
           next.focus();
           next.click();
         }}>
@@ -1334,7 +1335,7 @@ function DataGraphicsMenu() {
               {list.map((g, i) => (
                 <li key={`${g.field}${i}`} className="flex items-center gap-1">
                   <span className="flex-1 truncate">{label(g.field)}</span>
-                  <select className="rounded border border-gray-300 px-1 py-0.5" value={g.style} onChange={(e) => save(list.map((x, j) => (j === i ? { ...x, style: e.target.value as 'tag' | 'icon' } : x)))}>
+                  <select aria-label={`Show ${label(g.field)} as`} className="rounded border border-gray-300 px-1 py-0.5" value={g.style} onChange={(e) => save(list.map((x, j) => (j === i ? { ...x, style: e.target.value as 'tag' | 'icon' } : x)))}>
                     <option value="tag">Text tag</option><option value="icon">Icon</option>
                   </select>
                   <button className="px-1 text-gray-400 hover:text-red-600" onClick={() => save(list.filter((_, j) => j !== i))} aria-label={`Remove ${label(g.field)}`}>×</button>
@@ -1342,10 +1343,10 @@ function DataGraphicsMenu() {
               ))}
             </ul>
             <div className="flex items-center gap-1 border-t border-gray-100 pt-2">
-              <select className="min-w-0 flex-1 rounded border border-gray-300 px-1 py-0.5" value={field} onChange={(e) => setField(e.target.value)}>
+              <select aria-label="Field to show" className="min-w-0 flex-1 rounded border border-gray-300 px-1 py-0.5" value={field} onChange={(e) => setField(e.target.value)}>
                 {fields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
               </select>
-              <select className="rounded border border-gray-300 px-1 py-0.5" value={style} onChange={(e) => setStyle(e.target.value as 'tag' | 'icon')}>
+              <select aria-label="Show it as" className="rounded border border-gray-300 px-1 py-0.5" value={style} onChange={(e) => setStyle(e.target.value as 'tag' | 'icon')}>
                 <option value="tag">Text tag</option><option value="icon">Icon</option>
               </select>
               <button className="rounded bg-blue-600 px-2 py-0.5 text-white hover:bg-blue-700" onClick={() => save([...list.filter((g) => g.field !== field), { field, style }])}>Add</button>

@@ -8,6 +8,7 @@ import { getStencil, useCurrentPage, useDiagram } from '@/store/useDiagramStore'
 import { OPEN_CHECK_EVENT } from './CheckPanel';
 import { openChangeShape } from './ChangeShapeDialog';
 import { SAVE_SELECTION_EVENT } from '@/lib/events';
+import { stepIndex } from '@/lib/menuKeys';
 
 /** Asks the palette to open the stencil editor for a custom stencil (it owns the editor). */
 export const EDIT_STENCIL_EVENT = 'netcraft:edit-stencil';
@@ -36,11 +37,11 @@ export function ContextMenu({ target, onClose }: { target: MenuTarget; onClose: 
     const key = (e: KeyboardEvent) => {
       const list = items();
       const i = list.indexOf(document.activeElement as HTMLElement);
+      const go = stepIndex(e.key, i, list.length);
       if (e.key === 'Escape' || e.key === 'Tab') onClose();
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
-        const go = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? (i < 0 ? -1 : i - 1) : e.key === 'Home' ? 0 : list.length - 1;
-        if (list.length) list[(go + list.length) % list.length].focus();
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Delete' || e.key === 'Backspace') { /* swallowed */ }
+      else if (go !== null) list[go].focus();
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { /* no enabled items */ }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Delete' || e.key === 'Backspace') { /* swallowed */ }
       else return;
       e.preventDefault();
       e.stopPropagation();
