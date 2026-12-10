@@ -11,6 +11,7 @@ import type { Table } from '@/lib/dataImport';
 import { activePage } from '@/lib/project';
 import { STENCILS } from '@/lib/stencils';
 import { useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { getStencil, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
 let seq = 0;
@@ -25,6 +26,7 @@ export function CableImportDialog({ fileName, table, onClose, title = 'Import ca
   fromSwitch?: boolean;
 }) {
   useEscape(onClose);
+  const box = useDialogFocus<HTMLDivElement>();
   const project = useCurrentProject();
   const custom = useDiagram((s) => s.customStencils);
   const [mapping, setMapping] = useState<CableMapping>(() => autoMapCables(table.headers));
@@ -42,13 +44,16 @@ export function CableImportDialog({ fileName, table, onClose, title = 'Import ca
   const apply = () => {
     if (!plan) return;
     useDiagram.getState().applyCableImport(plan);
-    notify(`Added ${plan.cables.length} cable${plan.cables.length === 1 ? '' : 's'}${plan.devices.length ? ` and ${plan.devices.length} device${plan.devices.length === 1 ? '' : 's'}` : ''}.${plan.skipped.length ? `\n${plan.skipped.length} row${plan.skipped.length === 1 ? '' : 's'} skipped.` : ''}\n\nUndo takes the whole import back.`);
+    // Which page(s) they went on: the import may land on a page other than the one open.
+    const pages = [...new Set(plan.cables.map((c) => pageName(c.pageId)).filter(Boolean))];
+    const on = pages.length ? ` on ${pages.length === 1 ? `the page "${pages[0]}"` : `the pages ${pages.map((x) => `"${x}"`).join(', ')}`}` : '';
+    notify(`Added ${plan.cables.length} cable${plan.cables.length === 1 ? '' : 's'}${plan.devices.length ? ` and ${plan.devices.length} device${plan.devices.length === 1 ? '' : 's'}` : ''}${on}.${plan.skipped.length ? `\n${plan.skipped.length} row${plan.skipped.length === 1 ? '' : 's'} skipped.` : ''}\n\nUndo takes the whole import back.`);
     onClose();
   };
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex h-[620px] max-h-full w-[1000px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={box} className="flex h-[620px] max-h-full w-[1000px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">{title}</h2>

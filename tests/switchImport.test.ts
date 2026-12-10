@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { autoMapCables, planCableImport } from '../src/lib/cableImport';
 import { STENCIL_MAP } from '../src/lib/stencils';
-import { canonPort, findLocal, normMac, parseSwitchOutput, switchRows } from '../src/lib/switchImport';
+import { canonPort, findLocal, normMac, parseSwitchOutput, splitByHost, switchRows } from '../src/lib/switchImport';
 import type { DeviceNode, Project } from '../src/lib/types';
 
 const st = (id: string) => STENCIL_MAP[id];
@@ -256,7 +256,7 @@ describe('switch output: what the testers pasted', () => {
       '*   10     0050.5689.1234   dynamic  0         F      F    Eth1/5',
       'G    -     0011.2233.4455   static   -         F      F    sup-eth1(R)',
     ].join('\n'));
-    assert.deepEqual(mac.macs, [{ mac: '005056891234', port: 'Eth1/5', vlan: '10' }]);
+    assert.deepEqual(mac.macs.map((m) => ({ mac: m.mac, port: m.port, vlan: m.vlan })), [{ mac: '005056891234', port: 'Eth1/5', vlan: '10' }]);
     const lldp = parseSwitchOutput([
       'N9K# show lldp neighbors detail',
       'Chassis id: 0011.2233.4401',
@@ -324,7 +324,7 @@ describe('switch output: what the testers pasted', () => {
     const opts = { activePageId: 'pg', createMissing: true, newStencilId: 'workstation', newId: (() => { let i = 0; return () => `n${i++}`; })() };
     const plan = planCableImport(p, table, autoMapCables(table.headers), st, opts);
     assert.equal(plan.cables.length, 30, JSON.stringify(plan.skipped.slice(0, 2)));
-    assert.equal(plan.devices.find((d) => d.name === 'BIG2')?.stencilId, 'switch-48');
+    assert.equal(plan.devices.find((d) => d.name === 'BIG2')?.stencilId, 'switch-48-poe', 'PoE: phones, APs and cameras');
   });
 
   it('Dell, UniFi / Netgear, Cisco SB, Extreme, FortiSwitch, Comware, MikroTik, Junos detail and tables, Linux', () => {
@@ -433,6 +433,98 @@ describe('switch output: what the testers pasted', () => {
       '10.0.0.7         0011.2233.4405     Vl1        Dynamic 0h 1m',
     ].join('\n'));
     assert.deepEqual(o.arps.map((x) => x.ip), ['10.0.0.1', '192.168.88.10', '10.0.0.5', '10.0.0.6', '10.0.0.7']);
+  });
+
+  it('more prompts, a log of several switches, MikroTik 7, Extreme fdb, FortiSwitch, Dell "Not Advertised"', () => {
+    const log = `[admin@MikroTik] > /interface bridge host print
+Flags: D - DYNAMIC; L - LOCAL
+Columns: MAC-ADDRESS, VID, ON-INTERFACE, BRIDGE
+ #    MAC-ADDRESS        VID  ON-INTERFACE  BRIDGE
+ 0 D  B8:69:F4:11:22:33   10  ether2,bridge bridge
+(GS728TP) #show mac-addr-table
+VLAN ID  MAC Address         Interface  IfIndex  Status
+-------  -----------------  ---------  -------  --------
+1        00:11:22:33:44:01  g5         5        Learned
+* X460.5 # show fdb
+Mac                     Vlan       Age  Flags         Port / Virtual Port List
+------------------------------------------------------------------------------
+00:11:22:33:44:02    Default(0001) 0000  d m           1:7
+FS1D24 # diagnose switch mac-address list
+MAC: 00:11:22:33:44:03  VLAN: 10 Port: port4(port-id 4)
+MAC: 01:00:5e:00:00:fb  VLAN: 10 Port: port4(port-id 4)
+MAC: 00:11:22:33:44:04  VLAN: 1 Port: internal(port-id 29)
+`;
+    const o = parseSwitchOutput(log);
+    assert.deepEqual(o.hosts, ['MikroTik', 'GS728TP', 'X460', 'FS1D24']);
+    assert.deepEqual(o.macs.map((m) => [m.host, m.port]), [['MikroTik', 'ether2'], ['GS728TP', 'g5'], ['X460', '1:7'], ['FS1D24', 'port4']]);
+    const parts = splitByHost(o);
+    assert.equal(parts.length, 4);
+    assert.deepEqual(parts.map((x) => x.macs.length), [1, 1, 1, 1]);
+    const dell = parseSwitchOutput(`OS10# show lldp neighbors
+Loc PortID          Rem Host Name     Rem Port Id                    Rem Chassis Id
+--------------------------------------------------------------------------------------
+ethernet1/1/1       Not Advertised    00:11:22:33:44:aa              00:11:22:33:44:aa
+`);
+    assert.equal(dell.neighbors[0].remote, '00:11:22:33:44:aa');
+  });
+
+  it('Junos ELS MAC table and LLDP detail, Comware, Aruba per port, Nexus, Cisco SB', () => {
+    const junos = parseSwitchOutput(`admin@EX2300> show ethernet-switching table
+MAC flags (S - static MAC, D - dynamic MAC)
+Vlan                MAC                 MAC      Age    Logical                NH        RTR
+name                address             flags           interface              Index     ID
+default             00:aa:bb:cc:dd:ee   D        -      ge-0/0/3.0             0         0
+admin@EX2300> show lldp neighbors interface ge-0/0/1
+Local Interface    : ge-0/0/1
+Chassis ID         : 00:11:22:33:44:55
+Port ID            : 514
+Port ID subtype    : Locally assigned
+Port description   : ge-0/0/12
+System name        : EX-CORE
+`);
+    assert.equal(junos.macs[0].port, 'ge-0/0/3.0');
+    assert.deepEqual([junos.neighbors[0].localPort, junos.neighbors[0].remotePort], ['ge-0/0/1', 'ge-0/0/12']);
+    const cw = parseSwitchOutput(`<HPE>display mac-address
+MAC ADDR       VLAN ID  STATE          PORT INDEX                AGING TIME(s)
+0011-2233-4455  1        Learned        GigabitEthernet1/0/5      AGING
+`);
+    assert.equal(cw.macs[0].port, 'GigabitEthernet1/0/5');
+    assert.equal(canonPort('GE1/0/5'), canonPort('GigabitEthernet1/0/5'));
+    assert.equal(canonPort('XGE1/0/49'), canonPort('Ten-GigabitEthernet1/0/49'));
+    const aruba = parseSwitchOutput(`SW# show mac-address 5
+ Status and Counters - Port Address Table - Port 5
+  MAC Address   VLANs
+  ------------- ------
+  001122-334455 1
+`);
+    assert.deepEqual(aruba.macs.map((m) => [m.mac, m.port]), [['001122334455', '5']]);
+    const nx = parseSwitchOutput(`N9K# show mac address-table
+   VLAN     MAC Address      Type      age     Secure NTFY Ports/SWID.SSID.LID
+---------+-----------------+--------+---------+------+----+------------------
+*   10     0050.5689.1234   dynamic  0         F      F    Eth1/5
+*   10     0050.5689.9999   dynamic  0         F      F    vPC Peer-Link
+`);
+    assert.deepEqual(nx.macs.map((m) => m.port), ['Eth1/5']);
+    const sb = parseSwitchOutput(`SG350#show cdp neighbors
+Device ID        Local      Adv  Time To Capability   Platform     Port ID
+                 Interface  Ver. Live
+---------------- ---------- ---- ------- ----------- ------------ -----------
+SEP00AABBCCDDEE  gi1/0/5    2    157     H P         IP Phone 7960 Port 1
+SG350#show mac address-table
+  Vlan        Mac Address         Port       Type
+-------- --------------------- ---------- ----------
+   1       00:11:22:33:44:66        0         self
+   1       00:11:22:33:44:77     gi1/0/9    dynamic
+More: <space>,  Quit: q or CTRL+Z, One line: <return>
+`);
+    assert.deepEqual([sb.neighbors[0].remote, sb.neighbors[0].localPort, sb.neighbors[0].kind], ['SEP00AABBCCDDEE', 'gi1/0/5', 'phone']);
+    assert.deepEqual(sb.macs.map((m) => m.port), ['gi1/0/9']);
+  });
+
+  it('a long line without a colon, or of dashes, is read quickly', () => {
+    const t0 = performance.now();
+    parseSwitchOutput(`SW#show lldp neighbors detail\n${'a '.repeat(20000)}x\n${'-'.repeat(50000)}x\n`);
+    assert.ok(performance.now() - t0 < 500, `${Math.round(performance.now() - t0)} ms`);
   });
 });
 

@@ -10,7 +10,8 @@ import { create } from 'zustand';
 import { csvOf } from '@/lib/csv';
 import { downloadBlob, safeName } from '@/lib/export';
 import { failureImpact, refKey, singlePoints, type FailRef, type Hit } from '@/lib/impact';
-import { useEscape } from '@/lib/useEscape';
+import { escapeBusy, useEscape } from '@/lib/useEscape';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { useFocus } from './FocusLayer';
 import { getStencil, useCurrentPage, useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
@@ -51,8 +52,8 @@ export function ImpactLayer() {
   const scenario = project.display?.scenario;
   const impact = useMemo(() => (ref ? failureImpact(project, ref, getStencil, scenario) : null), [ref, project, scenario]);
 
-  useEffect(() => useDiagram.subscribe((s, prev) => { if (s.currentId !== prev.currentId) showImpact(null); }), []);
-  // The device was deleted: nothing to show.
+  // Another client, or the rack view (where nothing shows it): the failure is put away.
+  useEffect(() => useDiagram.subscribe((s, prev) => { if (s.currentId !== prev.currentId || (s.view !== prev.view && s.view !== 'diagram')) showImpact(null); }), []);
   // The device, rack or PDU was deleted: nothing to show.
   useEffect(() => {
     if (!ref) return;
@@ -65,7 +66,8 @@ export function ImpactLayer() {
     if (!ref) return;
     const esc = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[aria-modal="true"], [role=alertdialog]')) return;
+      // A dialog or side panel (Comments, Check Diagram) closes first.
+      if (e.key !== 'Escape' || e.defaultPrevented || escapeBusy() || document.querySelector('[aria-modal="true"], [role=alertdialog]')) return;
       // First Escape clears this; the VLAN Focus bar (if on too) waits for the next one.
       if (!t?.closest('input, textarea, select')) { e.preventDefault(); showImpact(null); }
     };
@@ -125,6 +127,7 @@ export function ImpactLayer() {
 /** Review → Failure Impact: the single points of failure, worst first. */
 export function FailureImpactDialog({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
+  const box = useDialogFocus<HTMLDivElement>();
   const project = useCurrentProject();
   const scenario = project.display?.scenario;
   const list = useMemo(() => singlePoints(project, getStencil, scenario), [project, scenario]);
@@ -148,7 +151,7 @@ export function FailureImpactDialog({ onClose }: { onClose: () => void }) {
   };
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { (document.activeElement as HTMLElement | null)?.blur(); onClose(); } }}>
-      <div className="flex max-h-full w-[820px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Failure impact">
+      <div ref={box} className="flex max-h-full w-[820px] max-w-full flex-col rounded-lg bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Failure impact">
         <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2.5">
           <div>
             <h2 className="font-semibold text-gray-900">Failure impact: single points of failure</h2>

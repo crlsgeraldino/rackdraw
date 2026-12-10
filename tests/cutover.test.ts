@@ -108,9 +108,73 @@ describe('cutover plan', () => {
       cab('pp', 'PP1', 'sw', 'P2', { change: 'new' }), cab('pp', 'PP2', 'sw', 'P1', { change: 'new' }),
       cab('pc', 'NIC', 'fw', 'HA', { change: 'new' }), cab('prn', 'NIC', 'fw', 'HA', { change: 'new' }));
     const plan = cutoverPlan(q, st);
-    const swaps = plan.steps.filter((s) => s.section === 'move' && /unplug both first/.test(s.detail));
+    const swaps = plan.steps.filter((s) => s.section === 'move' && /unplug them all first/.test(s.detail));
     assert.equal(swaps.length, 2, plan.steps.map((s) => `${s.text} | ${s.detail}`).join('\n'));
-    assert.ok(plan.steps.some((s) => s.section === 'prep' && /two new cables on .*FW01 HA/.test(s.text)), plan.steps.map((s) => s.text).join('\n'));
+    assert.ok(plan.steps.some((s) => s.section === 'prep' && /more cables than the port takes on .*FW01 HA/.test(s.text)), plan.steps.map((s) => s.text).join('\n'));
+  });
+
+  const bare = (nodes: DeviceNode[], edges: CableEdge[], racks: Rack[] = []): Project =>
+    ({ id: 'p', name: 'J', activePageId: 'pg', createdAt: 0, updatedAt: 0, racks, pages: [{ id: 'pg', name: 'Network', kind: 'network', nodes, edges }] }) as unknown as Project;
+
+  it('a three-way rotation is flagged once each; a chain is put in order with no note', () => {
+    const sw = dev('sw', 'switch-24-poe', { name: 'SW' }), pp = dev('pp', 'patch-panel-24', { name: 'PP' });
+    const rot = cutoverPlan(bare([sw, pp], [
+      cab('pp', 'PP1', 'sw', 'P1', { change: 'remove' }), cab('pp', 'PP1', 'sw', 'P2', { change: 'new' }),
+      cab('pp', 'PP2', 'sw', 'P2', { change: 'remove' }), cab('pp', 'PP2', 'sw', 'P3', { change: 'new' }),
+      cab('pp', 'PP3', 'sw', 'P3', { change: 'remove' }), cab('pp', 'PP3', 'sw', 'P1', { change: 'new' }),
+    ]), st);
+    assert.equal(rot.steps.filter((x) => /These 3 cables/.test(x.detail)).length, 3);
+    const chain = cutoverPlan(bare([sw, pp], [
+      cab('pp', 'PP1', 'sw', 'P1', { change: 'remove' }), cab('pp', 'PP1', 'sw', 'P2', { change: 'new' }),
+      cab('pp', 'PP2', 'sw', 'P2', { change: 'remove' }), cab('pp', 'PP2', 'sw', 'P3', { change: 'new' }),
+    ]), st);
+    const moves = chain.steps.filter((x) => x.section === 'move');
+    assert.deepEqual(moves.map((x) => x.text), ['At PP port 2: move the cable from SW port 2 to SW port 3', 'At PP port 1: move the cable from SW port 1 to SW port 2']);
+    assert.ok(moves.every((x) => !/unplug/.test(x.detail)));
+  });
+
+  it("a panel's punch-down and patch cord aren't one move; unnamed look-alikes are told apart; reversed duplicates count", () => {
+    const q = bare([dev('pp', 'patch-panel-24', { name: 'PP' }), dev('old', 'switch-24-poe', { name: 'Old', status: 'retired' }), dev('pc', 'workstation', { name: 'New PC', status: 'planned' }),
+      dev('a1', 'access-point', { name: '', status: 'planned', location: 'Lobby' }), dev('a2', 'access-point', { name: '', status: 'planned', location: 'Hall' }), dev('sw', 'switch-24-poe', { name: 'SW' })], [
+      cab('pp', 'PP7', 'old', 'P7', { change: 'remove' }), cab('pc', 'NIC', 'pp', 'PP7', { change: 'new' }),
+      cab('sw', 'P5', 'a1', 'ETH', { change: 'new' }), cab('a1', 'ETH', 'sw', 'P5', { change: 'new' }), cab('sw', 'P6', 'a2', 'ETH', { change: 'new' }),
+    ]);
+    const plan = cutoverPlan(q, st);
+    assert.ok(!plan.steps.some((x) => x.section === 'move'), plan.steps.map((x) => x.text).join('\n'));
+    const names = plan.steps.filter((x) => x.section === 'install').map((x) => x.text);
+    assert.equal(new Set(names).size, names.length, names.join(' | '));
+    assert.ok(plan.steps.some((x) => /1 new cable is drawn twice/.test(x.text)));
+    assert.equal(plan.steps.filter((x) => /^Connect .*SW port 5/.test(x.text)).length, 1);
+  });
+
+  it('a new cable on a port a staying cable uses is flagged; staying gear on a retired UPS is warned about; single-supply re-plugs say so', () => {
+    const q = bare([dev('sw', 'switch-24-poe', { name: 'SW' }), dev('prn', 'printer', { name: 'Printer' }), dev('pc', 'workstation', { name: 'PC', status: 'planned' }),
+      dev('oldups', 'ups', { name: 'Old UPS', status: 'retired' }), dev('newups', 'ups', { name: 'New UPS', status: 'planned' }), dev('srv', 'server-1u', { name: 'Srv' })],
+    [cab('prn', 'NIC', 'sw', 'P5'), cab('pc', 'NIC', 'sw', 'P5', { change: 'new' })],
+    [{ id: 'r', name: 'R1', units: 42, items: [
+      { id: 'u1', kind: 'device', nodeId: 'oldups', u: 1, height: 2, depth: 'full' }, { id: 'u2', kind: 'device', nodeId: 'newups', u: 3, height: 2, depth: 'full' },
+      { id: 'is', kind: 'device', nodeId: 'srv', u: 10, height: 1, depth: 'full' }, { id: 'iw', kind: 'device', nodeId: 'sw', u: 12, height: 1, depth: 'full' }],
+    power: [{ id: 'c1', from: 'is', inlet: 'PSU', to: 'u1', outlet: 1 }, { id: 'c2', from: 'is', inlet: 'PSU', to: 'u2', outlet: 1 }, { id: 'c3', from: 'iw', inlet: 'PSU', to: 'u1', outlet: 2 }] } as Rack]);
+    const plan = cutoverPlan(q, st);
+    const t = plan.steps.map((x) => `${x.text} | ${x.detail} | ${x.undo}`).join('\n');
+    assert.match(t, /more cables than the port takes on SW port 5/);
+    assert.match(t, /Check the power first: SW .* plugged into equipment that comes out/);
+    assert.match(t, /Re-plug Srv .*one power supply: it goes off/);
+    assert.match(t, /back into Old UPS outlet 1/);
+    assert.match(t, /Remove Old UPS .*Still powers SW/);
+  });
+
+  it('a 1,000-port refresh is planned quickly', () => {
+    const nodes = [dev('old', 'switch-48', { name: 'Old', status: 'retired' }), dev('new', 'switch-48', { name: 'New', status: 'planned' })];
+    const edges: CableEdge[] = [];
+    for (let i = 0; i < 1000; i++) {
+      nodes.push(dev(`pp${i}`, 'patch-panel-24', { name: `PP${i}` }));
+      edges.push(cab(`pp${i}`, 'PP1', 'old', `P${(i % 48) + 1}`, { change: 'remove' }), cab(`pp${i}`, 'PP1', 'new', `P${(i % 48) + 1}`, { change: 'new' }));
+    }
+    const t0 = performance.now();
+    const plan = cutoverPlan(bare(nodes, edges), st);
+    assert.equal(plan.counts.move, 1000);
+    assert.ok(performance.now() - t0 < 1500, `${Math.round(performance.now() - t0)} ms`);
   });
 });
 

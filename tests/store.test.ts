@@ -112,3 +112,21 @@ describe('stencils from a file', () => {
     assert.equal(Object.keys(S().customStencils).length, 1);
   });
 });
+
+describe('undo and redo across pages', () => {
+  it('redo shows the page it changes; undo does not bring back an old selection', () => {
+    const p = { id: 'p1', name: 'Test', activePageId: 'a', createdAt: 0, updatedAt: 0, layers: [], racks: [],
+      pages: [{ id: 'a', name: 'A', kind: 'network', nodes: [], edges: [] }, { id: 'b', name: 'B', kind: 'network', nodes: [dev('x'), dev('y', undefined, 100)], edges: [] }] } as unknown as Project;
+    useDiagram.setState({ projects: { p1: p }, currentId: 'p1', past: [], future: [] });
+    S().setActivePage('b');
+    S().selectAll();
+    S().deleteSelected();
+    S().setActivePage('a');
+    S().undo();
+    assert.equal(S().projects.p1.activePageId, 'b', 'undo shows page B');
+    assert.ok(page().nodes.every((n) => !n.selected), 'nothing selected after undo');
+    S().setActivePage('a');
+    S().redo();
+    assert.equal(S().projects.p1.activePageId, 'b', 'redo shows page B too');
+  });
+});

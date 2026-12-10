@@ -22,7 +22,7 @@ test('switch output, failure impact, cutover plan, IT Glue and a contractor copy
     // Cables from a switch's CDP neighbours: the output names a switch the drawing doesn't have; pick the core switch.
     await tab(page, 'Data');
     await page.locator('header').getByRole('button', { name: 'Excel Data' }).click();
-    await page.getByRole('button', { name: /Import from switch output/ }).click();
+    await page.getByRole('menuitem', { name: /Import from switch output/ }).click();
     const paste = page.getByRole('dialog', { name: 'Import from switch output' });
     await paste.getByLabel('Switch output').fill(CDP);
     await expect(paste.getByText('IDF-X (new: not on the drawing)')).toBeAttached();

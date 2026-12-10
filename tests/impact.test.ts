@@ -138,9 +138,14 @@ describe('failure impact: the way out', () => {
     p.pages[0].nodes.push(shape('o1', 'page:pg2') as unknown as DeviceNode);
     p.pages[0].edges.push(cab('core', 'o1'));
     p.pages.push({ id: 'pg2', name: 'Floor 2', kind: 'network', nodes: [shape('o2', 'page:pg', 'To floor 2') as unknown as DeviceNode, dev('sw2', 'switch-24-poe'), dev('pc2', 'workstation')], edges: [cab('o2', 'sw2'), cab('sw2', 'pc2')] } as Project['pages'][0]);
-    p.pages.push({ id: 'pg3', name: 'Detail', kind: 'network', nodes: [dev('core2', 'switch-core-24sfp', { name: 'Core' }), dev('sw3', 'switch-24-poe')], edges: [cab('core2', 'sw3')] } as Project['pages'][0]);
+    // The detail page repeats "Core" and is joined to the main page by a connector pair: the same switch.
+    p.pages[0].nodes.push({ ...shape('o5', 'page:pg3', 'Detail'), data: { kind: 'offpage', link: 'page:pg3', text: '', pair: 'o6' } } as unknown as DeviceNode);
+    p.pages.push({ id: 'pg3', name: 'Detail', kind: 'network', nodes: [dev('core2', 'switch-core-24sfp', { name: 'Core' }), dev('sw3', 'switch-24-poe'),
+      { ...shape('o6', 'page:pg', ''), data: { kind: 'offpage', link: 'page:pg', text: '', pair: 'o5' } } as unknown as DeviceNode], edges: [cab('core2', 'sw3')] } as Project['pages'][0]);
     const i = failureImpact(p, { nodeId: 'core' }, st);
     assert.deepEqual(i.down.map((h) => h.id).sort(), ['pc2', 'sw2', 'sw3'].sort());
+    // Listed once, not once per page.
+    assert.equal(singlePoints(p, st).filter((x) => x.name === 'Core').length, 1);
   });
 
   it('an HA sync link is not a way out; planned or offline gear changes nothing', () => {
@@ -151,6 +156,71 @@ describe('failure impact: the way out', () => {
     const off = failureImpact(p, { nodeId: 'fw2' }, st);
     assert.equal(off.hidden, 'offline');
     assert.equal(off.down.length, 0);
+  });
+
+  it('two sites with the same names are two networks', () => {
+    const site = (pg: string, x: string) => ({ id: pg, name: pg, kind: 'network', nodes: [dev(`i${x}`, 'internet'), dev(`f${x}`, 'firewall', { name: 'Firewall' }), dev(`s${x}`, 'switch-24-poe', { name: 'Switch' }), dev(`c${x}`, 'workstation')],
+      edges: [cab(`i${x}`, `f${x}`), cab(`f${x}`, `s${x}`), cab(`s${x}`, `c${x}`)] });
+    const p = { ...project([], []), pages: [site('A', 'a'), site('B', 'b')] } as unknown as Project;
+    assert.deepEqual(failureImpact(p, { nodeId: 'fa' }, st).down.map((h) => h.id).sort(), ['ca', 'sa']);
+    assert.equal(singlePoints(p, st).filter((x) => x.name === 'Firewall').length, 2);
+  });
+
+  it('a patch panel is a port-to-port path, not a hub', () => {
+    const port = (a: string, ah: string, b: string, bh: string) => ({ ...cab(a, b), sourceHandle: ah, targetHandle: bh });
+    // core1 → panel port 1 → access switch; core2 → panel port 2 → another switch. The panel doesn't join them.
+    const p = project([dev('inet', 'internet'), dev('fw', 'firewall'), dev('c1', 'switch-core-24sfp'), dev('c2', 'switch-core-24sfp'), dev('pp', 'patch-panel-24'), dev('a1', 'switch-24-poe'), dev('a2', 'switch-24-poe')],
+      [cab('inet', 'fw'), cab('fw', 'c1'), cab('fw', 'c2'), port('c1', 'X1', 'pp', 'P1'), port('pp', 'P1', 'a1', 'X1'), port('c2', 'X1', 'pp', 'P2'), port('pp', 'P2', 'a2', 'X1')]);
+    assert.deepEqual(failureImpact(p, { nodeId: 'c1' }, st).down.map((h) => h.id), ['a1']);
+    assert.deepEqual(failureImpact(p, { nodeId: 'c1' }, st).backup.map((h) => h.id), []);
+    assert.deepEqual(failureImpact(p, { nodeId: 'pp' }, st).down.map((h) => h.id).sort(), ['a1', 'a2']);
+  });
+
+  it('edge devices in series, a vendor firewall as the way out, LTE backup, VPN and UPS cards', () => {
+    // Router LAN to firewall LAN is a path, not an HA pair.
+    const a = project([dev('inet', 'internet'), dev('rt', 'router'), dev('fw', 'firewall'), dev('sw', 'switch-24-poe'), dev('pc', 'workstation')],
+      [cab('inet', 'rt'), { ...cab('rt', 'fw'), sourceHandle: 'LAN', targetHandle: 'LAN' }, cab('fw', 'sw'), cab('sw', 'pc')]);
+    assert.deepEqual(failureImpact(a, { nodeId: 'rt' }, st).down.map((h) => h.id).sort(), ['fw', 'pc', 'sw']);
+    // No modem or Internet drawn: the SonicWall is the way out, the core going down doesn't take it down.
+    const b = project([dev('fw', 'sonicwall-tz570-670'), dev('core', 'switch-core-24sfp'), dev('srv', 'server-1u'), dev('ups', 'ups')],
+      [cab('fw', 'core'), cab('core', 'srv'), { ...cab('ups', 'core'), sourceHandle: 'NMC' }]);
+    const bi = failureImpact(b, { nodeId: 'core' }, st);
+    assert.deepEqual(bi.down.map((h) => h.id), ['srv'], 'the UPS only loses its network card');
+    // A modem and an LTE router: the modem failing leaves the firewall on its backup.
+    const c = project([dev('m', 'modem'), dev('lte', 'lte-router'), dev('fw', 'firewall'), dev('sw', 'switch-24-poe')],
+      [cab('m', 'fw'), cab('lte', 'fw'), cab('fw', 'sw')]);
+    assert.equal(failureImpact(c, { nodeId: 'm' }, st).down.length, 0);
+    // A VPN tunnel is no second path: it rides the branch's circuit.
+    const d = project([dev('mb', 'modem'), dev('fwb', 'firewall'), dev('fwa', 'firewall'), dev('sw', 'switch-24-poe')],
+      [cab('mb', 'fwb'), cab('fwb', 'fwa', { cable: 'VPN' }), cab('fwb', 'sw')]);
+    assert.deepEqual(failureImpact(d, { nodeId: 'mb' }, st).down.map((h) => h.id).sort(), ['fwb', 'sw']);
+  });
+
+  it('planned gear is no backup in the default view; a lab of two is no single point', () => {
+    const p = project([dev('inet', 'internet'), dev('fw1', 'firewall'), dev('fw2', 'firewall', { status: 'planned' }), dev('sw', 'switch-24-poe')],
+      [cab('inet', 'fw1'), cab('inet', 'fw2'), cab('fw1', 'sw'), cab('fw2', 'sw')]);
+    assert.deepEqual(failureImpact(p, { nodeId: 'fw1' }, st).down.map((h) => h.id), ['sw']);
+    assert.deepEqual(failureImpact(p, { nodeId: 'fw1' }, st, 'proposed').down.map((h) => h.id), []);
+    const lab = project([dev('s', 'server-1u'), dev('w', 'workstation')], [cab('s', 'w')]);
+    assert.equal(singlePoints(lab, st).length, 0);
+  });
+
+  it('power: a PDU on a retired UPS feeds nothing; a device in two racks is listed once; two "Rack 1"s are told apart', () => {
+    const p = net();
+    p.pages[0].nodes.push(dev('ups1', 'ups', { status: 'retired' }));
+    const rk = (id: string, items: Rack['items'], power: Rack['power']): Rack => ({ id, name: 'Rack 1', units: 42, items, power } as Rack);
+    p.racks = [
+      rk('r1', [{ id: 'u', kind: 'device', nodeId: 'ups1', u: 1, height: 2, depth: 'full' }, { id: 'pa', kind: 'pdu', u: 3, height: 1, depth: 'rear', label: 'PDU A' }, { id: 'd', kind: 'device', nodeId: 'sw1', u: 10, height: 1, depth: 'full' }],
+        [{ id: 'c1', from: 'pa', inlet: 'IN', to: 'u', outlet: 1 }, { id: 'c2', from: 'd', inlet: 'PSU', to: 'pa', outlet: 1 }]),
+      rk('r2', [{ id: 'pa', kind: 'pdu', u: 3, height: 1, depth: 'rear', label: 'PDU A' }, { id: 'd', kind: 'device', nodeId: 'sw2', u: 10, height: 1, depth: 'full' }],
+        [{ id: 'c3', from: 'd', inlet: 'PSU', to: 'pa', outlet: 1 }]),
+    ];
+    // PDU A in r1 has no power (its UPS is retired): failing it changes nothing.
+    assert.equal(failureImpact(p, { rackId: 'r1', itemId: 'pa' }, st).down.length, 0);
+    const names = singlePoints(p, st).filter((x) => !('nodeId' in x.ref)).map((x) => x.name);
+    assert.equal(new Set(names).size, names.length, names.join());
+    const two = failureImpact(p, { rackId: 'r2', itemId: 'pa' }, st);
+    assert.ok(two.name.endsWith('in Rack 1'));
   });
 });
 

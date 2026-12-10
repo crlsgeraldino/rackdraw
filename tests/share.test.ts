@@ -4,8 +4,8 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { unzipSync, strFromU8 } from 'fflate';
-import { configType, itGlueCsv, itGlueRows, itGlueZip, itgPhone, manufacturerOf, splitName } from '../src/lib/itglue';
-import { ALL_REDACT, redactProject, scrubAddresses, scrubIds, scrubSecrets } from '../src/lib/redact';
+import { configType, itGlueCsv, itGlueRows, itGlueZip, itgPhone, manufacturerOf, splitAddress, splitName } from '../src/lib/itglue';
+import { ALL_REDACT, redactProject, scrubAddresses, scrubIds, scrubPeople, scrubSecrets } from '../src/lib/redact';
 import { STENCIL_MAP } from '../src/lib/stencils';
 import type { CableEdge, DeviceNode, Project, StencilDef } from '../src/lib/types';
 
@@ -78,7 +78,7 @@ describe('IT Glue export', () => {
 
   it('configurations, contacts and the location, as IT Glue reads them', () => {
     const x = itGlueRows(client(), st, { organization: 'Acme Dental, Inc.', endpoints: true, retired: false });
-    assert.deepEqual(x.skipped, { passive: 1, endpoints: 0, retired: 1, unnamed: 0 });
+    assert.deepEqual(x.skipped, { passive: 1, endpoints: 0, retired: 1, unnamed: 0, rackPdus: 0, contacts: 0 });
     const names = x.configurations.map((r) => r[1]);
     assert.deepEqual(names, ['FW01', 'Core SW', 'Front Desk']);
     const sw = x.configurations[1];
@@ -162,6 +162,76 @@ describe('IT Glue export', () => {
     assert.ok(all.includes('Ask (removed)'), all);
     for (const gone of ['Dana Q. Smith', 'SN1234', 'C-9001', '4471', '555 0100']) assert.ok(!all.includes(gone), gone);
     assert.ok(all.includes('IOS 15.2.7.3'));
+  });
+
+  it('secrets: more ways of writing them, and plain words after a label stay', () => {
+    const t = (x: string) => scrubSecrets(x);
+    assert.equal(t('enable secret 5 $1$abc$xyz'), 'enable secret 5 (removed)');
+    assert.equal(t('password 0 Cisco123'), 'password 0 (removed)');
+    assert.equal(t('snmp community Publ1c'), 'snmp community (removed)');
+    assert.equal(t('alarm 4455 at the back door'), 'alarm (removed) at the back door');
+    assert.equal(t('wifi password is "summer fun"'), 'wifi password is (removed)');
+    assert.equal(t('login admin:pw'), 'login admin:(removed)');
+    assert.equal(t('admin / P@ss'), 'admin / (removed)');
+    assert.equal(t('https://admin:hunter2@10.0.0.1/'), 'https://admin:(removed)@10.0.0.1/');
+    for (const keep of ['password policy enforced', 'Pin 12 rack', 'PSK rotated quarterly', 'Alarm: Panel by the back door; code in the password vault']) assert.equal(t(keep), keep);
+  });
+  it('ids, addresses and phones: the right ones', () => {
+    assert.equal(scrubIds('Serial0/0/0 to the ISP, circuit 20A breaker'), 'Serial0/0/0 to the ISP, circuit 20A breaker');
+    assert.equal(scrubIds('Service tag 7XK2Q93, SN: FDO1234X'), 'Service tag (removed), SN: (removed)');
+    assert.equal(scrubIds('SNMPv3 on'), 'SNMPv3 on');
+    assert.equal(scrubAddresses('FW 192.168.1.1, POS 10.0.30.5, v6.5.54.1'), 'FW x.x.x.x, POS x.x.x.x, v6.5.54.1');
+    assert.equal(scrubAddresses('IP:2001:db8::5 and ::ffff:10.0.0.1, MAC 0011:2233:4455'), 'IP:x::x and x::x, MAC xx:xx:xx:xx:xx:xx');
+    assert.equal(scrubPeople('Call +44 20 7946 0958 or +49 30 12345678 or (212) 555-0100'), 'Call (phone) or (phone) or (phone)');
+    assert.equal(scrubPeople('Port 555-0142, date 2024-01-05\n555 0100'), 'Port 555-0142, date 2024-01-05\n555 0100');
+  });
+  it('the copy leaves references, numbers and pictures alone and scrubs a circuit kind', () => {
+    const p = client();
+    const fw = p.pages[0].nodes.find((x) => x.id === 'fw')!.data as Record<string, unknown>;
+    fw.serial = '12';
+    fw.vlan = '12';
+    fw.circuit = { kind: 'Fiber from 10.1.1.1' };
+    fw.extraFields = JSON.parse('{"__proto__": "10.0.0.9"}');
+    const c = redactProject(p, { ...ALL_REDACT, notes: false, myFields: false });
+    const d = c.pages[0].nodes.find((x) => x.id === 'fw')!.data as Record<string, unknown>;
+    assert.equal(d.vlan, '12');
+    assert.equal((d.circuit as { kind: string }).kind, 'Fiber from x.x.x.x');
+    assert.equal(Object.getPrototypeOf(d.extraFields), Object.prototype);
+    assert.equal(JSON.stringify(d.extraFields), '{"__proto__":"x.x.x.x"}');
+  });
+
+  it('IT Glue: phones, dates, names, makers, types, addresses and formula cells done properly', () => {
+    assert.equal(itgPhone('+1 212 555 0100x12'), '212-555-0100 x12');
+    assert.equal(itgPhone('1 012 555 0100'), '1 012 555 0100', 'area codes start 2–9');
+    assert.equal(itgPhone('+44 1234 567890'), '+44 1234 567890');
+    assert.deepEqual(splitName('Dr.'), ['Dr.', '']);
+    assert.deepEqual(splitName('Dr. Patel'), ['Dr.', 'Patel']);
+    assert.deepEqual(splitName('Dana Smith (IT) <dana@example.com>'), ['Dana', 'Smith']);
+    assert.deepEqual(splitAddress('1 Main St\nSuite 4\nSpringfield, IL 62701\nUSA'), { address1: '1 Main St', address2: 'Suite 4', city: 'Springfield', region: 'IL', postal: '62701', country: 'USA' });
+    assert.deepEqual(splitAddress('9 King St W, Toronto ON M5V 2T6'), { address1: '9 King St W', address2: '', city: 'Toronto', region: 'ON', postal: 'M5V 2T6', country: '' });
+    const mk = (model: string) => manufacturerOf(dev('x', 'workstation', { model }), undefined);
+    assert.deepEqual(['MX68', 'CBS350-24P', 'FAP-231F', 'DS920+', 'ProLiant DL380', 'Axis Bank kiosk', 'Surface Pro 9', 'SIP-T54W'].map(mk), ['Cisco Meraki', 'Cisco', 'Fortinet', 'Synology', 'HPE', '', 'Microsoft', 'Yealink']);
+    assert.equal(configType(dev('p', 'ip-pbx'), st('ip-pbx')), 'Phone System');
+    assert.equal(configType(dev('n', 'nvr'), st('nvr')), 'Video Recorder');
+    assert.equal(itGlueCsv(['organization', 'notes'], [['-Plus Corp', '- check the UPS'], ['=x', '-2+3']]), "organization,notes\r\n-Plus Corp,- check the UPS\r\n'=x,'-2+3\r\n");
+    const p = client();
+    const nodes = p.pages[0].nodes;
+    nodes.push(dev('a', 'switch-48', { name: 'Core SW (2)' }), dev('b', 'switch-48', { name: 'Core SW' }), dev('c', 'switch-48', { name: 'Core SW' }),
+      dev('d', 'router', { name: 'R1', ip: 'DHCP', purchaseDate: '2024-13-45', notes: 'wifi password: Summer2026!' }));
+    p.contacts = [...(p.contacts ?? []), { id: 'z', name: '' }, { id: 'y', name: 'Lee Park', email: 'lee@x.com; lee2@x.com' }];
+    p.racks![0].items.push({ id: 'pz', kind: 'pdu', u: 1, height: 1, depth: 'rear' } as never);
+    const x = itGlueRows(p, st, { organization: 'Acme', endpoints: true, retired: true });
+    const names = x.configurations.filter((r) => r[2] === 'Switch').map((r) => r[1].toLowerCase());
+    assert.equal(new Set(names).size, names.length, names.join('|'));
+    const r1 = x.configurations.find((r) => r[1] === 'R1')!;
+    assert.equal(r1[5], '');
+    assert.equal(r1[15], '');
+    assert.match(r1[14], /IP: DHCP/);
+    assert.match(r1[14], /Purchased: 2024-13-45/);
+    assert.match(r1[14], /wifi password: \(removed\)/);
+    assert.equal(x.contacts.find((c) => c[1] === 'Lee')?.[5], 'lee@x.com');
+    assert.equal(x.skipped.contacts, 1);
+    assert.equal(x.skipped.rackPdus, 1);
   });
 });
 

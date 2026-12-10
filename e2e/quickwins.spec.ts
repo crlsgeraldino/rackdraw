@@ -50,7 +50,7 @@ test('contacts, renewals, a cable schedule, camera views and a 0U PDU', async ()
     writeFileSync(csv, 'From device,From port,To device,To port,Cable,Label\r\nNobody here,1,Also nobody,2,Cat6,X\r\n');
     await page.evaluate(() => { (window as unknown as { showOpenFilePicker?: unknown }).showOpenFilePicker = undefined; });
     await page.locator('header').getByRole('button', { name: 'Excel Data' }).click();
-    await chooseFile(page, csv, () => page.getByRole('button', { name: /Import cable schedule/ }).click());
+    await chooseFile(page, csv, () => page.getByRole('menuitem', { name: /Import cable schedule/ }).click());
     const imp = page.getByRole('dialog', { name: 'Import cable schedule' });
     await expect(imp.getByText('no device named "Nobody here"')).toBeVisible();
     await imp.getByText(/Add them/).click();
