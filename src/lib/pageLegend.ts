@@ -26,7 +26,22 @@ export interface LegendItem {
 }
 export interface LegendGroup { title: string; items: LegendItem[] }
 
-export function pageLegend(p: Project, page: Page, stencil: (id: string) => StencilDef | undefined): LegendGroup[] {
+/**
+ * The page as drawn: items on hidden layers (Data → Layers) aren't on it, nor, in print and exports (`print`), items on
+ * layers that don't print. A cable to a device that isn't drawn isn't drawn either.
+ */
+export function drawnPage(p: Project, page: Page, o: { print?: boolean } = {}): Page {
+  const off = new Set((p.layers ?? []).filter((l) => !l.visible || (o.print && l.print === false)).map((l) => l.id));
+  if (!off.size) return page;
+  const layerOf = (n: Page['nodes'][number]) => (n.type === 'device' || n.type === 'shape' || n.type === 'measure' ? n.data.layer : undefined);
+  const nodes = page.nodes.filter((n) => { const l = layerOf(n); return !l || !off.has(l); });
+  const kept = new Set(nodes.map((n) => n.id));
+  const edges = page.edges.filter((e) => !(e.data?.layer && off.has(e.data.layer)) && kept.has(e.source) && kept.has(e.target));
+  return { ...page, nodes, edges };
+}
+
+export function pageLegend(p: Project, shown: Page, stencil: (id: string) => StencilDef | undefined, o: { print?: boolean } = {}): LegendGroup[] {
+  const page = drawnPage(p, shown, o);
   const s = p.display ?? DEFAULT_DISPLAY;
   const colors = displayColors(p);
   const groups: LegendGroup[] = [];

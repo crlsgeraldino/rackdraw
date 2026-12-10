@@ -7,9 +7,19 @@ import type { Page, Project, Revision, TitleBlock } from './types';
 
 export const SHEET_PREFIX = { network: 'NW', logical: 'LG', floorplan: 'FP', rack: 'RK', table: 'TB' } as const;
 
-/** "NW-01": a page's drawing number, by its kind and its place among the client's pages of that kind. */
+/**
+ * Does a page get a sheet of its own in the reports (PDF, print, Word, slides)? Background pages print behind the pages
+ * that use them, and an empty page is left out. A Logical network page is drawn from the client's data (its items
+ * aren't stored on the page), so it always has a sheet.
+ */
+export const pageHasSheet = (pg: Pick<Page, 'kind' | 'nodes' | 'background'>) => !pg.background && (pg.nodes.length > 0 || pg.kind === 'logical');
+
+/**
+ * "NW-01": a page's drawing number, by its kind and its place among the client's pages of that kind that get a sheet
+ * (an empty page left out of the reports doesn't use up a number; an empty page itself still shows the next one).
+ */
 export function pageSheetNumber(p: Pick<Project, 'pages'>, pg: Pick<Page, 'id' | 'kind'>): string {
-  const same = p.pages.filter((x) => !x.background && x.kind === pg.kind);
+  const same = p.pages.filter((x) => !x.background && x.kind === pg.kind && (x.id === pg.id || pageHasSheet(x)));
   const i = same.findIndex((x) => x.id === pg.id);
   return sheetNo(SHEET_PREFIX[pg.kind], i < 0 ? 1 : i + 1);
 }

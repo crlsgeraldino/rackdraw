@@ -22,7 +22,7 @@ test('revisions go A → B → … → Z → AA, numbers count up, and the last 
 });
 
 test('pages are numbered by kind, background pages left out', () => {
-  const pg = (id: string, kind: Page['kind'], background = false): Page => ({ id, name: id, kind, nodes: [], edges: [], background });
+  const pg = (id: string, kind: Page['kind'], background = false): Page => ({ id, name: id, kind, nodes: [{ id: `n${id}`, type: 'note', position: { x: 0, y: 0 }, data: { text: '' } } as unknown as Page['nodes'][number]], edges: [], background });
   const p = { pages: [pg('a', 'network'), pg('bg', 'network', true), pg('b', 'floorplan'), pg('c', 'network'), pg('d', 'logical')] };
   assert.deepEqual(['a', 'c', 'b', 'd'].map((id) => pageSheetNumber(p, p.pages.find((x) => x.id === id)!)), ['NW-01', 'NW-02', 'FP-01', 'LG-01']);
 });

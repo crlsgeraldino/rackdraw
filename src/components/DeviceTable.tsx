@@ -7,6 +7,7 @@ import { setPref } from '@/lib/prefs';
 import { CABLE_STYLES, DEVICE_STATUSES, isDocumented, PORT_SPEEDS, POE_CLASSES, PORT_STATUSES, type AppNode, type CableData, type CableEdge, type CableType, type DeviceData, type DeviceNode, type PortData } from '@/lib/types';
 import { getStencil, useCurrentProject, useDiagram, type ItemEdit } from '@/store/useDiagramStore';
 import { safeFitView } from '@/lib/fit';
+import { tsvOf } from '@/lib/csv';
 
 const key = (s: string) => s.trim().toLowerCase();
 
@@ -277,7 +278,7 @@ export function DeviceTable() {
   const copyTable = () => {
     const head = [...(scope === 'all' ? ['Page'] : []), ...cols.map((c) => c.label)];
     const body = rows.map((r) => [...(scope === 'all' ? [r.pageName] : []), ...cols.map((c) => (c.key === 'status' ? DEVICE_STATUSES.find((x) => x.value === c.get(r))?.label ?? c.get(r) : c.get(r)))]);
-    const tsv = [head, ...body].map((line) => line.map((v) => v.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\r\n');
+    const tsv = tsvOf([head, ...body]);
     void navigator.clipboard?.writeText(tsv).then(() => { setNote(`Copied ${rows.length} rows: paste them into Excel.`); setTimeout(() => setNote(''), 4000); }, () => notify('Could not use the clipboard.'));
   };
 

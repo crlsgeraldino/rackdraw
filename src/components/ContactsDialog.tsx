@@ -6,9 +6,9 @@
  * the codes themselves.
  */
 import { useState } from 'react';
-import { accessLines, ACCESS_FIELDS, CONTACT_HEADER, contactTable, newContact, type Contact, type SiteAccess } from '@/lib/clientInfo';
+import { ACCESS_FIELDS, CONTACT_HEADER, newContact, type Contact, type SiteAccess } from '@/lib/clientInfo';
 import { csvOf } from '@/lib/csv';
-import { downloadBlob, safeName } from '@/lib/export';
+import { downloadBlob, reportAccessLines, reportContacts, safeName } from '@/lib/export';
 import { useEscape } from '@/lib/useEscape';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
 
@@ -39,7 +39,8 @@ export function ContactsDialog({ onClose }: { onClose: () => void }) {
     updateProject({ access: Object.values(next).some(Boolean) ? next : undefined });
   };
   const csv = () => {
-    const rows = [CONTACT_HEADER, ...contactTable(contacts), [], ['Site access', ''], ...accessLines(access)];
+    // Alarm and lockbox codes are taken out (lib/redact.ts), as in the reports: the file may be shared.
+    const rows = [CONTACT_HEADER, ...reportContacts(project), [], ['Site access', ''], ...reportAccessLines(project)];
     downloadBlob(`${safeName(project.name)}-contacts.csv`, new Blob(['\ufeff' + csvOf(rows)], { type: 'text/csv;charset=utf-8' }));
   };
 

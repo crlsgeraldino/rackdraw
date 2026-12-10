@@ -8,7 +8,7 @@ import { downloadBlob, safeName } from '@/lib/export';
 import { deviceIps, ipPlanProblems, subnetUsage, undefinedVlans, vlanOfIp, vlansInUse, type VlanDef } from '@/lib/ipam';
 import { writeXlsx } from '@/lib/xlsx';
 import { useCurrentProject, useDiagram } from '@/store/useDiagramStore';
-import { csvOf } from '@/lib/csv';
+import { csvOf, tsvOf } from '@/lib/csv';
 import { guessZone, ZONES, type ZoneKind } from '@/lib/logicalView';
 
 /** A field's undo step, made only if typing in it changes something. */
@@ -63,7 +63,7 @@ export function IpPlanDialog({ onClose }: { onClose: () => void }) {
   const toCsv = () => downloadBlob(`${file}.csv`, new Blob(['﻿' + csvOf([header, ...rows])], { type: 'text/csv;charset=utf-8' }));
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText([header, ...rows].map((r) => r.map((c) => String(c).replace(/[\t\n]+/g, ' ')).join('\t')).join('\n'));
+      await navigator.clipboard.writeText(tsvOf([header, ...rows]));
     } catch {
       notify('Copying was blocked by the system. Click inside RackDraw and press Copy again, or use CSV / Excel.');
       return;

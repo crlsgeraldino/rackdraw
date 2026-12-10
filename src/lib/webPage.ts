@@ -24,6 +24,94 @@ export interface WebPage {
   hotspots: WebHotspot[];
 }
 
+/** Splits an inline style ("a: 1; b: url(\"x;y\")") into its declarations, minding brackets and quotes. */
+function declarations(style: string): [string, string][] {
+  const out: [string, string][] = [];
+  let depth = 0, quote = '', start = 0;
+  const s = style.replace(/&quot;/g, '\u0001');
+  const push = (end: number) => {
+    const d = s.slice(start, end);
+    const i = d.indexOf(':');
+    if (i > 0) out.push([d.slice(0, i).trim(), d.slice(i + 1).trim().replace(/\u0001/g, '&quot;')]);
+  };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote) { if (c === quote) quote = ''; continue; }
+    if (c === '\u0001' || c === "'") quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (c === ';' && !depth) { push(i); start = i + 1; }
+  }
+  push(s.length);
+  return out;
+}
+
+/**
+ * A page picture from html-to-image carries every element's whole computed style inline (some 350 properties each),
+ * which made the web page hundreds of megabytes for a big client. The same picture, smaller: for each kind of element
+ * the values most of them share go into one style rule, and each element keeps inline only what differs. Every
+ * element still gets every property set (inline, or by the rule, which an inline value overrides), so it draws the
+ * same. The data URL is also written with only the characters that must be escaped.
+ */
+export function compactSvgMarkup(svg: string): string {
+  const open = svg.search(/<foreignObject\b/);
+  const close = svg.lastIndexOf('</foreignObject>');
+  if (open < 0 || close < open) return svg;
+  const head = svg.slice(0, open), body = svg.slice(open, close), tail = svg.slice(close);
+  const TAG = /<([a-zA-Z][\w:.-]*)((?:\s[^>]*?)?)(\/?)>/g;
+  // Per tag name: how many there are, how many have a style, and each property's values.
+  const tags = new Map<string, { all: number; styled: number; values: Map<string, Map<string, number>> }>();
+  for (const m of body.matchAll(TAG)) {
+    const t = tags.get(m[1]) ?? { all: 0, styled: 0, values: new Map() };
+    tags.set(m[1], t);
+    t.all++;
+    const st = / style="([^"]*)"/.exec(m[2]);
+    if (!st) continue;
+    t.styled++;
+    for (const [k, v] of declarations(st[1])) {
+      const vals = t.values.get(k) ?? new Map<string, number>();
+      t.values.set(k, vals);
+      vals.set(v, (vals.get(v) ?? 0) + 1);
+    }
+  }
+  // The shared value of each property, for tags where every element has a style and sets that property.
+  const base = new Map<string, Map<string, string>>();
+  for (const [tag, t] of tags) {
+    if (tag === 'foreignObject' || t.styled < 2 || t.styled !== t.all) continue;
+    const b = new Map<string, string>();
+    for (const [k, vals] of t.values) {
+      if ([...vals.values()].reduce((a, n) => a + n, 0) !== t.styled) continue;
+      const [v, n] = [...vals.entries()].sort((x, y) => y[1] - x[1])[0];
+      if (n > 1) b.set(k, v);
+    }
+    if (b.size) base.set(tag, b);
+  }
+  if (!base.size) return svg;
+  const slim = body.replace(TAG, (all, tag: string, attrs: string, selfClose: string) => {
+    const b = base.get(tag);
+    if (!b) return all;
+    const a = attrs.replace(/ style="([^"]*)"/, (_m, st: string) => {
+      const keep = declarations(st).filter(([k, v]) => b.get(k) !== v).map(([k, v]) => `${k}: ${v}`).join('; ');
+      return keep ? ` style="${keep}"` : '';
+    });
+    return `<${tag}${a}${selfClose}>`;
+  });
+  // Entities in the copied values ("&quot;") are read back by the XML parser, as they were in the attributes.
+  const rules = [...base].map(([tag, b]) => `foreignObject ${tag}{${[...b].map(([k, v]) => `${k}:${v}`).join(';')}}`).join('');
+  const at = head.lastIndexOf('>') + 1;
+  return `${head.slice(0, at)}<style>${rules}</style>${head.slice(at)}${slim}${tail}`;
+}
+
+/** compactSvgMarkup for a data URL as html-to-image makes it (other pictures are returned as they are). */
+export function compactSvgDataUrl(url: string): string {
+  const prefix = 'data:image/svg+xml;charset=utf-8,';
+  if (!url.startsWith(prefix)) return url;
+  let svg: string;
+  try { svg = decodeURIComponent(url.slice(prefix.length)); } catch { return url; }
+  // Only what a data URL can't hold as it is: % and # (and line breaks).
+  return prefix + compactSvgMarkup(svg).replace(/%/g, '%25').replace(/#/g, '%23').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+}
+
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The viewer: plain JavaScript (no build step), reading the pages from the embedded JSON. */
