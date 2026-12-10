@@ -5,7 +5,7 @@ import { applyScanRows, type ScanRow } from '@/lib/scanImport';
 import type { WallMaterial } from '@/lib/wifi';
 import { addEdge, type Connection, type EdgeChangeset, type NodeChangeset } from '@xyflow/react';
 import { isPassThrough } from '@/lib/trace';
-import { isShelfDevice, mountInto, planRacks, rackUnitsOf } from '@/lib/autoRack';
+import { isShelfDevice, isSmallGear, mountInto, planRacks, rackUnitsOf } from '@/lib/autoRack';
 import { placeOnShelf, shelfWidth } from '@/lib/rackShelf';
 import { plugInAll } from '@/lib/powerCords';
 import { backIds, backOf, backPortId, deviceName, withBack } from '@/lib/backView';
@@ -22,7 +22,8 @@ import { DEFAULT_DISPLAY } from '@/lib/display';
 import { DEFAULT_LIBRARY, libraryOf, resolveLibrary, sameLibrary } from '@/lib/libraries';
 import { STENCIL_MAP, STENCILS } from '@/lib/stencils';
 import { activePage, allDevices, migrateProject, newPage } from '@/lib/project';
-import { findFreeU, fits, isFullSpan, MIN_ZERO_U, resizeRack } from '@/lib/rack';
+import { deviceChange } from '@/lib/scenario';
+import { findFreeU, fits, fitsInJob, isFullSpan, MIN_ZERO_U, nextRackName, resizeRack } from '@/lib/rack';
 import { alignPositions, distributePositions, isLocked, movable, orderZ, type AlignMode, type DistributeAxis } from '@/lib/arrange';
 import { replaceHits, type FindHit } from '@/lib/find';
 import { themeById } from '@/lib/themes';
@@ -461,6 +462,36 @@ function unghost(pages: Page[], racks: Rack[]): Page[] {
   });
 }
 
+/**
+ * Mounted devices that changed shape (Change Shape, or a new stencil picked in Edit shape) take the new shape's rack
+ * height: where they are if it fits there, else in the highest free units; a shape that isn't rack equipment any more
+ * (a laptop) comes out of the rack. Devices on a shelf stay on it.
+ */
+function refitRacks(racks: Rack[] | undefined, stencilOf: Map<string, StencilDef | undefined>): Rack[] | undefined {
+  if (!racks?.length || !stencilOf.size) return racks;
+  let changed = false;
+  const out = racks.map((r) => {
+    let rack = r;
+    for (const it of r.items) {
+      if (!it.nodeId || !stencilOf.has(it.nodeId) || it.shelf || it.kind !== 'device') continue;
+      const st = stencilOf.get(it.nodeId);
+      const units = rackUnitsOf(st);
+      if (units === it.height || (!units && isSmallGear(st))) continue;
+      changed = true;
+      const others = { ...rack, items: rack.items.filter((x) => x.id !== it.id) };
+      const at = units ? (fits(others, it.u, units, it.depth) ? it.u : findFreeU(others, units, it.depth)) : null;
+      if (at === null) {
+        const ids = new Set(others.items.map((x) => x.id));
+        rack = { ...others, ...(rack.power ? { power: rack.power.filter((c) => ids.has(c.from) && ids.has(c.to)) } : {}) };
+      } else {
+        rack = { ...rack, items: rack.items.map((x) => (x.id === it.id ? { ...x, u: at, height: units } : x)) };
+      }
+    }
+    return rack;
+  });
+  return changed ? out : racks;
+}
+
 function blankProject(name: string): Project {
   const now = Date.now();
   const page = newPage('Network');
@@ -714,6 +745,12 @@ export const useDiagram = create<DiagramState>()(
         return (x: { source?: string; target?: string; data?: Record<string, unknown> }) =>
           !(typeof x.data?.layer === 'string' && blocked.has(x.data.layer)) && x.data?.showOn !== 'rack'
           && !(x.source !== undefined && (rackOnly.has(x.source) || rackOnly.has(x.target ?? '')));
+      };
+      /** A mounted device's place in a job (Planned = new, Retired = goes), for sharing rack units in a proposal. */
+      const changeOfNode = (id: string | undefined) => {
+        if (!id) return undefined;
+        for (const pg of cur().pages) { const n = pg.nodes.find((x) => x.id === id); if (n) return deviceChange(n); }
+        return undefined;
       };
       /** Selected items on layers that were just hidden or locked are deselected. */
       const deselectBlocked = () => {
@@ -1393,6 +1430,11 @@ export const useDiagram = create<DiagramState>()(
           if (!set.size) return;
           get().snapshot();
           commit({ nodes: page().nodes.map((n) => (set.has(n.id) && n.type === 'device' ? { ...n, data: { ...n.data, ...patch } } : n)) });
+          if (patch.stencilId) {
+            const st = findStencil(patch.stencilId, get().customStencils);
+            const racks = refitRacks(cur().racks, new Map(ids.map((id) => [id, st])));
+            if (racks !== cur().racks) commit({ racks: racks!, pages: unghost(cur().pages, racks!) });
+          }
         },
         mapDevices: (ids, fn) => {
           const set = new Set(ids);
@@ -1873,6 +1915,8 @@ export const useDiagram = create<DiagramState>()(
             return [out];
           });
           commit({ nodes, edges });
+          const racks = refitRacks(cur().racks, new Map(sel.map((n) => [n.id, st])));
+          if (racks !== cur().racks) commit({ racks: racks!, pages: unghost(cur().pages, racks!) });
           return dropped;
         },
         changeShapeKind: (kind) => {
@@ -2535,7 +2579,10 @@ export const useDiagram = create<DiagramState>()(
             devices = res.left;
           }
           // One rack per Location (MDF, IDF-1…) when the devices say where they are; otherwise a single rack.
-          const { racks: built, mounted: n } = planRacks(name || `Rack ${String.fromCharCode(65 + racks.length)}`, devices, getStencil, cables);
+          const { racks: planned, mounted: n } = planRacks(name || nextRackName(racks), devices, getStencil, cables);
+          // Every new rack gets a name of its own ("MDF rack" again becomes "MDF rack 2").
+          const built: Rack[] = [];
+          for (const r of planned) built.push({ ...r, name: nextRackName([...racks, ...built], r.name) });
           count += n;
           if (!count) return 0;
           get().snapshot();
@@ -2563,7 +2610,7 @@ export const useDiagram = create<DiagramState>()(
         placeRackItem: (rackId, item) => {
           const racks = cur().racks ?? [];
           const r = racks.find((x) => x.id === rackId);
-          if (!r || !fits(r, item.u, item.height, item.depth, undefined, item.zeroU)) return false;
+          if (!r || !fitsInJob(r, item.u, item.height, item.depth, changeOfNode(item.nodeId), (it) => changeOfNode(it.nodeId), undefined, item.zeroU)) return false;
           // A device can only be mounted once across all racks.
           if (item.nodeId && racks.some((x) => x.items.some((it) => it.nodeId === item.nodeId))) return false;
           get().snapshot();
@@ -2585,7 +2632,7 @@ export const useDiagram = create<DiagramState>()(
           }
           const moved = next.u !== it.u || next.height !== it.height || next.depth !== it.depth || next.zeroU !== it.zeroU;
           if (moved && it.shelf) return get().putOnShelf(rackId, it.nodeId!, next.u);
-          if (moved && !fits(r, next.u, next.height, next.depth, itemId, next.zeroU)) return false;
+          if (moved && !fitsInJob(r, next.u, next.height, next.depth, changeOfNode(it.nodeId), (x) => changeOfNode(x.nodeId), itemId, next.zeroU)) return false;
           if (moved) get().snapshot();
           // What stands on a shelf moves with it.
           const follow = (y: RackItem) => (y.shelf?.id === itemId ? { ...y, u: next.u, height: next.height, depth: next.depth } : y);
@@ -2786,7 +2833,8 @@ export const useDiagram = create<DiagramState>()(
             type: 'device',
             position: { x: 0, y: nodes.length ? bottom + 80 : 0 },
             data: {
-              stencilId, name: count ? `${deviceName(s)} ${count + 1}` : deviceName(s), location: r.name, ...s.defaults,
+              // No Location of its own: it is wherever its rack is (lib/sites.ts), and follows the rack if that changes.
+              stencilId, name: count ? `${deviceName(s)} ${count + 1}` : deviceName(s), ...s.defaults,
               // Patch panels added in the rack view belong in the rack, not on the diagram.
               ...(isPassThrough({ data: { stencilId, name: s.name } } as DeviceNode, s) ? { showOn: 'rack' } : {}),
             } as DeviceData,

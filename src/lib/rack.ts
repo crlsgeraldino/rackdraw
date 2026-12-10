@@ -25,6 +25,31 @@ export function fits(rack: Rack, u: number, height: number, depth: RackDepth, ig
   );
 }
 
+/** A device's place in a job: planned (new) or retired (goes). */
+export type ItemChange = 'new' | 'remove' | undefined;
+
+/**
+ * `fits`, where a planned device may take the units of a retired one (and the other way round): the usual proposal
+ * "the old switch at U14 goes, the new one takes its place". Everything else still needs free units.
+ */
+export function fitsInJob(rack: Rack, u: number, height: number, depth: RackDepth, mine: ItemChange, changeOf: (it: RackItem) => ItemChange, ignoreId?: string, zeroU?: 'left' | 'right') {
+  if (!mine) return fits(rack, u, height, depth, ignoreId, zeroU);
+  const other = mine === 'new' ? 'remove' : 'new';
+  return fits({ ...rack, items: rack.items.filter((it) => changeOf(it) !== other) }, u, height, depth, ignoreId, zeroU);
+}
+
+/** The next free rack name: "Rack A" … "Rack Z", then "Rack 27", "Rack 28"…; a given base name gets " 2", " 3"… */
+export function nextRackName(racks: Pick<Rack, 'name'>[], base?: string) {
+  const taken = new Set(racks.map((r) => r.name.trim().toLowerCase()));
+  if (base?.trim()) {
+    const b = base.trim();
+    if (!taken.has(b.toLowerCase())) return b;
+    for (let i = 2; ; i++) if (!taken.has(`${b} ${i}`.toLowerCase())) return `${b} ${i}`;
+  }
+  for (let i = 0; i < 26; i++) { const n = `Rack ${String.fromCharCode(65 + i)}`; if (!taken.has(n.toLowerCase())) return n; }
+  for (let i = 27; ; i++) if (!taken.has(`rack ${i}`)) return `Rack ${i}`;
+}
+
 /** A side channel with room for a zero-U item spanning the whole rack: the preferred side, else the other. */
 export function freeSide(rack: Rack, depth: RackDepth, prefer: 'left' | 'right'): 'left' | 'right' | null {
   for (const side of [prefer, prefer === 'left' ? 'right' : 'left'] as const) if (fits(rack, 1, rack.units, depth, undefined, side)) return side;
@@ -36,6 +61,14 @@ export function findFreeU(rack: Rack, height: number, depth: RackDepth): number 
   for (let u = rack.units - height + 1; u >= 1; u--) if (fits(rack, u, height, depth)) return u;
   return null;
 }
+
+/** Units equipment takes; blanking panels fill gaps that equipment can still go into (as the Racks Overview counts). */
+export function equipmentUnits(rack: Rack) {
+  return usedUnits({ ...rack, items: rack.items.filter((it) => it.kind !== 'blank') });
+}
+
+/** A rack with no rear to mount on (a 2-post relay rack, a wall-mount bracket). */
+export const hasNoRear = (rack: Rack) => rack.type === '2-post' || rack.type === 'wall';
 
 export function usedUnits(rack: Rack) {
   const taken = new Set<number>();
