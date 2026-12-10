@@ -5,7 +5,7 @@
  * diagram that matches it (PCI DSS 4.0.1 req. 1.2.3 / 1.2.4). The Logical network page draws it; Check Diagram
  * flags the usual gaps.
  */
-import { guessZone, type LvModel } from './logicalView';
+import { flowItem, guessZone, type LvModel } from './logicalView';
 import type { VlanDef } from './ipam';
 
 export type Framework = 'pci' | 'hipaa' | 'cmmc' | 'custom';
@@ -64,7 +64,7 @@ export function endName(ref: string, m: Pick<LvModel, 'subnets' | 'routers' | 'i
 export interface ComplianceIssue { severity: 'error' | 'warning' | 'info'; rule: string; message: string; deviceId?: string }
 
 /** The usual gaps an assessor would find, from the plan, the logical model and the flows. */
-export function complianceIssues(c: Compliance | undefined, vlans: VlanDef[], m: LvModel, deviceIds: Set<string>): ComplianceIssue[] {
+export function complianceIssues(c: Compliance | undefined, vlans: VlanDef[], m: LvModel, deviceIds: Set<string>, devName?: (id: string) => string | undefined): ComplianceIssue[] {
   if (!c) return [];
   const out: ComplianceIssue[] = [];
   const label = scopeShort(c);
@@ -85,6 +85,25 @@ export function complianceIssues(c: Compliance | undefined, vlans: VlanDef[], m:
     for (const ref of [f.from, f.to]) {
       if ((ref.startsWith('net:') && !nets.has(ref.slice(4))) || (ref.startsWith('dev:') && !deviceIds.has(ref.slice(4)))) {
         out.push({ severity: 'warning', rule: 'Data flows', message: `Data flow "${f.name}" points at something no longer in the client.` });
+      }
+    }
+    // The Logical page and the flow table must match: say why a flow isn't drawn there.
+    const gone = (ref: string) => (ref.startsWith('net:') && !nets.has(ref.slice(4))) || (ref.startsWith('dev:') && !deviceIds.has(ref.slice(4)));
+    const name = f.name.trim() || 'Unnamed';
+    if (!f.from || !f.to) {
+      out.push({ severity: 'warning', rule: 'Data flows', message: `Data flow "${name}" has no ${!f.from && !f.to ? 'From or To' : !f.from ? 'From' : 'To'} yet, so it isn't drawn on the Logical network page (Data → Compliance).` });
+    } else if (!gone(f.from) && !gone(f.to)) {
+      const a = flowItem(m, f.from), b = flowItem(m, f.to);
+      const off = [f.from, f.to].filter((ref, i) => !(i ? b : a));
+      if (off.length) {
+        const names = off.map((ref) => (ref.startsWith('dev:') ? devName?.(ref.slice(4)) ?? 'its device' : endName(ref, m, () => undefined)));
+        out.push({
+          severity: 'warning', rule: 'Data flows',
+          message: `Data flow "${name}" isn't drawn on the Logical network page: ${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} not on it (no IP in a network of the IP Plan). Give it an IP, or pick its network as the end.`,
+          deviceId: off.find((r) => r.startsWith('dev:'))?.slice(4),
+        });
+      } else if (a === b) {
+        out.push({ severity: 'warning', rule: 'Data flows', message: `Data flow "${name}" stays inside one network box on the Logical network page, so it can't be drawn as an arrow. Pick ends in different networks, or explain it in the flow's Notes.` });
       }
     }
     if ((f.from.startsWith('ext:') || f.to.startsWith('ext:')) && f.encrypted === false) {
