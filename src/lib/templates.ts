@@ -664,7 +664,19 @@ export function projectFromTemplate(t: Template['project'], name: string): Proje
     activePageId: ids.get(src.activePageId) ?? pages[0].id,
     titleBlock: src.titleBlock ?? { show: true },
     layers: src.layers?.map((l) => ({ ...l, id: layerIds.get(l.id)! })),
-    racks: src.racks?.map((r) => ({ ...r, id: `r-${uid()}`, items: r.items.map((it) => ({ ...it, id: `ri-${uid()}`, nodeId: it.nodeId ? ids.get(it.nodeId) : undefined })) })),
+    racks: src.racks?.map((r) => {
+      // Rack items get new ids: the power cords and the devices on a shelf point at them, so they follow.
+      const itemIds = new Map(r.items.map((it) => [it.id, `ri-${uid()}`]));
+      return {
+        ...r,
+        id: `r-${uid()}`,
+        items: r.items.map((it) => ({
+          ...it, id: itemIds.get(it.id)!, nodeId: it.nodeId ? ids.get(it.nodeId) : undefined,
+          ...(it.shelf ? { shelf: { ...it.shelf, id: itemIds.get(it.shelf.id) ?? it.shelf.id } } : {}),
+        })),
+        ...(r.power ? { power: r.power.map((c) => ({ ...c, id: `pc-${uid()}`, from: itemIds.get(c.from) ?? c.from, to: itemIds.get(c.to) ?? c.to })) } : {}),
+      };
+    }),
     reports: src.reports?.map((r) => ({ ...r, pageId: r.pageId ? ids.get(r.pageId) : undefined, layer: r.layer && r.layer !== '-' ? layerIds.get(r.layer) : r.layer })),
     createdAt: now,
     updatedAt: now,
