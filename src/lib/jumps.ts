@@ -56,6 +56,11 @@ export function publishRoute(id: string, raw: Pt[] | null) {
   changed();
 }
 
+/** For cables that subscribe themselves (they re-render only when their own lanes or hops change). */
+export const subscribeRoutes = subscribe;
+export const routesVersionNow = () => version;
+export const drawnVersionNow = () => drawnVersion;
+
 /** Changes when any cable's raw route changes (re-work out lanes). */
 export function useRoutesVersion() {
   return useSyncExternalStore(subscribe, () => version, () => 0);

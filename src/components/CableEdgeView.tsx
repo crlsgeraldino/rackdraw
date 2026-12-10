@@ -11,7 +11,7 @@ import { cableText, deviceIndex, edgeRole, endPortName, type CableTag } from '@/
 import { linkSpeed, SPEED_WIDTH } from '@/lib/redundancy';
 import { cableChange, CHANGE_COLOR } from '@/lib/scenario';
 import { activePage } from '@/lib/project';
-import { JUMP_R, jumpsFor, laneIndex, publishDrawn, publishRoute, separateParallel, useDrawnVersion, useRoutesVersion } from '@/lib/jumps';
+import { drawnVersionNow, JUMP_R, jumpsFor, laneIndex, publishDrawn, publishRoute, routesVersionNow, separateParallel, subscribeRoutes } from '@/lib/jumps';
 import { useDisplay } from './useDisplay';
 
 /** Items cables steer around: devices, notes and drawing shapes (not zones or the backdrop). */
@@ -161,32 +161,45 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
     if (dragState !== 2) publishRoute(id, pts);
   }, [id, pts, dragState]);
   useEffect(() => () => { publishRoute(id, null); publishDrawn(id, null); }, [id]);
-  const routesVersion = useRoutesVersion();
-  const drawnVersion = useDrawnVersion();
-  // Spread into lanes where it would run on top of other cables.
-  const laned = useMemo(
-    () => (pts ? separateParallel(id, pts, laneIndex()) : null),
-    // routesVersion: re-lane when another cable moves.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [id, pts, routesVersion],
-  );
+  // Spread into lanes where it would run on top of other cables. Worked out again whenever any cable's route changes,
+  // but this cable re-renders only when its own lanes change (every cable used to re-render for every change).
+  const lanedMemo = useRef<{ pts: Pt[] | null; ver: number; out: Pt[] | null }>({ pts: null, ver: -1, out: null });
+  const laned = useSyncExternalStore(subscribeRoutes, () => {
+    const m = lanedMemo.current, ver = routesVersionNow();
+    if (m.pts === pts && m.ver === ver) return m.out;
+    const next = pts ? separateParallel(id, pts, laneIndex()) : null;
+    const out = m.pts === pts && samePts(m.out, next) ? m.out : next;
+    lanedMemo.current = { pts, ver, out };
+    return out;
+  }, () => null);
   useEffect(() => {
     publishDrawn(id, laned);
   }, [id, laned]);
+
+  // Line jumps over the cables drawn across this one: the same way, re-rendering only when its own hops change.
+  const jumpsMemo = useRef<{ laned: Pt[] | null; ver: number; key: string; out: Map<number, number[]> | undefined }>({ laned: null, ver: -1, key: '', out: undefined });
+  const jumps = useSyncExternalStore(subscribeRoutes, () => {
+    if (!laned || !jumpsOn) return undefined;
+    const m = jumpsMemo.current, ver = drawnVersionNow();
+    if (m.laned === laned && m.ver === ver) return m.out;
+    const next = jumpsFor(id, laned);
+    const key = [...next].map(([k, xs]) => `${k}:${xs.join(',')}`).join(';');
+    const out = m.laned === laned && m.key === key ? m.out : next;
+    jumpsMemo.current = { laned, ver, key, out };
+    return out;
+  }, () => undefined);
 
   const [path, labelX, labelY] = useMemo((): [string, number, number] => {
     const pos = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
     if (route === 'straight') return getStraightPath(pos).slice(0, 3) as [string, number, number];
     if (route === 'curved') return getBezierPath(pos).slice(0, 3) as [string, number, number];
     if (laned) {
-      const { d, mid } = roundedPath(laned, corners, jumpsOn ? jumpsFor(id, laned) : undefined, jumpR, jumpStyle);
+      const { d, mid } = roundedPath(laned, corners, jumps, jumpR, jumpStyle);
       return [d, mid.x, mid.y];
     }
     // No clear path (e.g. devices overlapping): fall back to a plain right-angle line.
     return getSmoothStepPath({ ...pos, borderRadius: 8, offset: 16 }).slice(0, 3) as [string, number, number];
-    // drawnVersion: recompute hops when another cable is drawn somewhere else.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route, laned, jumpsOn, jumpStyle, jumpR, corners, drawnVersion, id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition]);
+  }, [route, laned, jumps, jumpStyle, jumpR, corners, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition]);
 
   // Text position along the cable (Visio lets you drag connector text); the middle unless moved.
   const at = data?.labelAt;
@@ -307,6 +320,8 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
     </>
   );
 }
+
+const samePts = (a: Pt[] | null, b: Pt[] | null) => !!a && !!b && a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
 
 /** A hidden SVG path for measuring cable paths (length, points along them). */
 let probe: SVGPathElement | null = null;
