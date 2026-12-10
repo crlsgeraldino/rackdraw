@@ -28,3 +28,24 @@ test('the file signature is the same as before, also after edits of one page', (
     assert.equal(contentSignature(selected), contentSignature(p));
   }
 });
+
+test('line jumps from the banded index are the ones a check against every cable gives', async () => {
+  const { findJumps, jumpsFor, publishDrawn } = await import('../src/lib/jumps');
+  let seed = 5;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
+  const cables: [string, { x: number; y: number }[]][] = [];
+  for (let i = 0; i < 300; i++) {
+    const pts = [{ x: Math.round(rand() * 3000), y: Math.round(rand() * 2000) - 300 }];
+    for (let k = 0; k < 4; k++) {
+      const last = pts[pts.length - 1];
+      pts.push(k % 2 ? { x: last.x, y: last.y + Math.round((rand() - 0.5) * 1500) } : { x: last.x + Math.round((rand() - 0.5) * 2500), y: last.y + (rand() < 0.1 ? 0.3 : 0) });
+    }
+    cables.push([`c${i}`, pts]);
+    publishDrawn(`c${i}`, pts);
+  }
+  for (const [id, pts] of cables) {
+    const others = cables.filter(([o]) => o !== id).map(([, p]) => p);
+    assert.deepEqual([...jumpsFor(id, pts)], [...findJumps(pts, others)], id);
+  }
+  for (const [id] of cables) publishDrawn(id, null);
+});

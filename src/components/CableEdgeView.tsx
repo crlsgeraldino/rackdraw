@@ -11,7 +11,7 @@ import { cableText, deviceIndex, edgeRole, endPortName, type CableTag } from '@/
 import { linkSpeed, SPEED_WIDTH } from '@/lib/redundancy';
 import { cableChange, CHANGE_COLOR } from '@/lib/scenario';
 import { activePage } from '@/lib/project';
-import { drawnVersionNow, JUMP_R, jumpsFor, laneIndex, publishDrawn, publishRoute, routesVersionNow, separateParallel, subscribeRoutes } from '@/lib/jumps';
+import { JUMP_R, liveJumpsFor, liveJumpsRev, liveLaneIndex, publishDrawn, publishRoute, separateParallel, subscribeRoutes } from '@/lib/jumps';
 import { useDisplay } from './useDisplay';
 
 /** Items cables steer around: devices, notes and drawing shapes (not zones or the backdrop). */
@@ -165,9 +165,9 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
   // but this cable re-renders only when its own lanes change (every cable used to re-render for every change).
   const lanedMemo = useRef<{ pts: Pt[] | null; ver: number; out: Pt[] | null }>({ pts: null, ver: -1, out: null });
   const laned = useSyncExternalStore(subscribeRoutes, () => {
-    const m = lanedMemo.current, ver = routesVersionNow();
+    const m = lanedMemo.current, { rev: ver, idx } = liveLaneIndex();
     if (m.pts === pts && m.ver === ver) return m.out;
-    const next = pts ? separateParallel(id, pts, laneIndex()) : null;
+    const next = pts ? separateParallel(id, pts, idx) : null;
     const out = m.pts === pts && samePts(m.out, next) ? m.out : next;
     lanedMemo.current = { pts, ver, out };
     return out;
@@ -180,9 +180,9 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
   const jumpsMemo = useRef<{ laned: Pt[] | null; ver: number; key: string; out: Map<number, number[]> | undefined }>({ laned: null, ver: -1, key: '', out: undefined });
   const jumps = useSyncExternalStore(subscribeRoutes, () => {
     if (!laned || !jumpsOn) return undefined;
-    const m = jumpsMemo.current, ver = drawnVersionNow();
+    const m = jumpsMemo.current, ver = liveJumpsRev();
     if (m.laned === laned && m.ver === ver) return m.out;
-    const next = jumpsFor(id, laned);
+    const next = liveJumpsFor(id, laned);
     const key = [...next].map(([k, xs]) => `${k}:${xs.join(',')}`).join(';');
     const out = m.laned === laned && m.key === key ? m.out : next;
     jumpsMemo.current = { laned, ver, key, out };
