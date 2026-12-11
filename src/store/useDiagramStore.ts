@@ -300,7 +300,7 @@ interface DiagramState {
   // projects
   newProject: (name: string) => void;
   openProject: (id: string) => void;
-  updateProject: (patch: Partial<Pick<Project, 'name' | 'site' | 'address' | 'contact' | 'notes' | 'quote' | 'vlans' | 'compliance' | 'renewals' | 'contacts' | 'access'>>) => void;
+  updateProject: (patch: Partial<Pick<Project, 'name' | 'site' | 'address' | 'contact' | 'notes' | 'quote' | 'vlans' | 'compliance' | 'renewals' | 'contacts' | 'access' | 'cableColors'>>) => void;
   deleteProject: (id: string) => void;
   /** File → Restore from backup: adds the backup's clients (same id → a copy), stencils, templates and versions. */
   restoreBackup: (b: BackupFile) => { clients: number; copies: number; stencils: number; templates: number; ids: Map<string, string>; skipped: string[] };
@@ -414,6 +414,13 @@ interface DiagramState {
   combineWithFront: (nodeId: string) => string | null;
   /** Takes a small device off its shelf and mounts it with its rack-mount kit, in the highest free unit. */
   mountWithKit: (rackId: string, nodeId: string) => boolean;
+  /**
+   * Puts a device in a rack (at unit `u`, else the first free one; small gear on a shelf), moves it to another rack or
+   * unit, or takes it out of its rack (`rackId` null). One undo step; false when it doesn't fit (nothing changes).
+   */
+  setDeviceRack: (nodeId: string, rackId: string | null, u?: number) => boolean;
+  /** Applies cable advice (Bill of Materials → Cable advice): each cable's changes, on any page, as one undo step. */
+  applyCableAdvice: (changes: { pageId: string; id: string; patch: Partial<CableData> }[]) => number;
   /** Shows or hides, on the diagram, every patch panel mounted in a rack (Show on: Rack only). */
   setRackedPanelsShown: (show: boolean) => void;
 
@@ -2920,6 +2927,60 @@ export const useDiagram = create<DiagramState>()(
           });
           commit({ pages: withNotes, racks });
           return front.id;
+        },
+        setDeviceRack: (nodeId, rackId, u) => {
+          const racks = cur().racks ?? [];
+          const from = racks.find((r) => r.items.some((it) => it.nodeId === nodeId));
+          const item = from?.items.find((it) => it.nodeId === nodeId);
+          if (!rackId) {
+            if (from && item) get().removeRackItem(from.id, item.id);
+            return true;
+          }
+          const target = racks.find((r) => r.id === rackId);
+          const dev = cur().pages.flatMap((pg) => pg.nodes).find((n) => n.id === nodeId);
+          if (!target || dev?.type !== 'device') return false;
+          const s = findStencil(dev.data.stencilId, get().customStencils);
+          if (isShelfDevice(s) && !(item && !item.shelf)) {
+            // Small gear stands on a shelf: out of the old rack first, then onto a shelf in the new one.
+            if (from && item && from.id !== rackId) {
+              get().removeRackItem(from.id, item.id);
+              // No room on a shelf there: it goes back where it was.
+              if (!get().putOnShelf(rackId, nodeId, u)) { get().undo(); return false; }
+              return true;
+            }
+            return get().putOnShelf(rackId, nodeId, u);
+          }
+          const height = item && !item.shelf ? item.height : rackUnitsOf(s) || 1;
+          // The rack without the device itself (it may only be moving up or down).
+          const rest = { ...target, items: target.items.filter((it) => it.id !== item?.id && it.shelf?.id !== item?.id) };
+          const at = u ?? findFreeU(rest, height, item?.depth ?? 'full');
+          if (at === null || !fitsInJob(rest, at, height, item?.depth ?? 'full', changeOfNode(nodeId), (it) => changeOfNode(it.nodeId))) return false;
+          get().snapshot();
+          const moved: RackItem = { id: item && from?.id === rackId ? item.id : `ri-${uid()}`, kind: 'device', nodeId, u: at, height, depth: item?.depth ?? 'full' };
+          const next = racks.map((r) => {
+            let x = r;
+            if (from && r.id === from.id && from.id !== rackId) {
+              // Leaving this rack: its power cords go with it.
+              const items = r.items.filter((it) => it.id !== item!.id);
+              const ids = new Set(items.map((it) => it.id));
+              x = { ...r, items, ...(r.power ? { power: r.power.filter((c) => ids.has(c.from) && ids.has(c.to)) } : {}) };
+            }
+            if (r.id === rackId) x = { ...x, items: [...x.items.filter((it) => it.id !== moved.id), moved] };
+            return x;
+          });
+          commit({ racks: next, pages: unghost(cur().pages, next) });
+          return true;
+        },
+        applyCableAdvice: (changes) => {
+          const by = new Map(changes.filter((c) => Object.keys(c.patch).length).map((c) => [`${c.pageId}|${c.id}`, c.patch] as const));
+          if (!by.size) return 0;
+          get().snapshot();
+          commit({
+            pages: cur().pages.map((pg) => (pg.edges.some((e) => by.has(`${pg.id}|${e.id}`))
+              ? { ...pg, edges: pg.edges.map((e) => { const patch = by.get(`${pg.id}|${e.id}`); return patch ? { ...e, data: { ...(e.data ?? { cable: 'Cat6' }), ...patch } } as CableEdge : e; }) }
+              : pg)),
+          });
+          return by.size;
         },
         mountWithKit: (rackId, nodeId) => {
           const racks = cur().racks ?? [];

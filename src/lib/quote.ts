@@ -6,7 +6,7 @@
 import { billOfMaterials, scopeBom, type BomRow, type BomSection, type OnSite, type Stencils, type WorkCounts } from './bom';
 import type { Project } from './types';
 
-export type LaborTask = 'copperRuns' | 'fiberRuns' | 'rackDevices' | 'endpoints' | 'racks' | 'cords';
+export type LaborTask = 'copperRuns' | 'fiberRuns' | 'rackDevices' | 'endpoints' | 'racks' | 'cords' | 'deviceHours';
 
 export interface QuoteSettings {
   /** ISO currency code, e.g. USD, EUR, GBP. */
@@ -36,6 +36,7 @@ export const LABOR_TASKS: { key: LaborTask; label: string; unit: string; hours: 
   { key: 'endpoints', label: 'Install and set up endpoints (APs, cameras, phones, PCs…)', unit: 'device', hours: 0.5 },
   { key: 'racks', label: 'Assemble and dress racks', unit: 'rack', hours: 3 },
   { key: 'cords', label: 'Patch and label cords', unit: 'cord', hours: 0.1 },
+  { key: 'deviceHours', label: 'Install equipment with its own time (set on the device)', unit: 'hour', hours: 1 },
 ];
 
 export const QUOTE_DEFAULTS: Required<Omit<QuoteSettings, 'hours' | 'notes' | 'prices' | 'onSite'>> = { currency: 'USD', markupPct: 20, taxPct: 0, laborRate: 95, validDays: 30 };
@@ -75,7 +76,7 @@ export function priceQuote(all: BomSection[], allWork: WorkCounts, prices: Recor
   const { sections, onSite, work } = scopeBom(all, allWork, s.onSite);
   const lines: QuoteLine[] = sections.flatMap((sec) =>
     sec.rows.map((r) => {
-      const price = r.price ?? prices[r.key];
+      const price = r.price ?? prices[r.priceKey ?? r.key];
       return { section: sec.title, key: r.key, item: r.item, detail: r.detail, qty: r.qty, unit: r.unit, price, amount: price !== undefined ? price * r.qty : 0, monthly: sec.title === 'Circuits & services' };
     }),
   );

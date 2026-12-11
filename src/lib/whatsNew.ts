@@ -11,6 +11,18 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.29.0',
+    title: 'Quotes: a price and install time per device, the rack each device goes in, and cable type, colour and length',
+    items: [
+      'Shape Data → Quote: a device\'s own unit price and install hours. Empty uses the price book and the usual hours per device; a device with its own price gets its own line in the Bill of Materials.',
+      'Shape Data → Rack: pick the rack a device goes in (it takes the first free units, small gear goes on a shelf) and its bottom unit, or take it out. One undo step.',
+      'Cables have a jacket colour: automatic from what the cable does (blue data, yellow PoE, red uplinks, green WAN, purple HA, gray management, white servers, orange storage), or chosen in Shape Data.',
+      'Shape Data shows what a cable should be, with Apply: Cat6a for 10G or 90 W PoE, fiber past 100 m, a DAC between SFP ports in one rack, and the patch-cord length between two devices in the same rack.',
+      'Data → Bill of Materials → Cable advice: every cable with its recommendation, Apply all in one step, and this client\'s own cable colours.',
+      'The Bill of Materials and quote list cords and bulk cable by colour ("Cat6 patch cord, blue · 2 ft"); one price in the price book covers every colour.',
+    ],
+  },
+  {
     version: '1.28.0',
     title: "Visio's office floor-plan shapes: more doors, conference tables, storage, restrooms and the break room",
     items: [

@@ -14,9 +14,11 @@ import { onSiteFromCurrent } from '@/lib/scenario';
 import { useEscape } from '@/lib/useEscape';
 import { useDialogFocus } from '@/lib/useDialogFocus';
 import { csvOf, tsvOf } from '@/lib/csv';
+import { cableAdvice, DEFAULT_JACKETS, JACKET_USES, JACKETS, jacketLabel, type Jacket } from '@/lib/cableAdvice';
 
 const CAP_HEADER = ['Device', 'Model', 'Ports', 'Used', 'Free', 'PoE ports', 'PoE W', 'PoE budget W', 'Check'];
-type Tab = 'bom' | 'quote' | 'capacity';
+type Tab = 'bom' | 'quote' | 'cables' | 'capacity';
+const ADVICE_HEADER = ['From', 'To', 'Cable', 'Length', 'Jacket', 'Recommended'];
 
 /** A price cell: edits locally, saves to the price book on Enter / leaving the cell; Escape undoes the typing (a second one closes the dialog). */
 function PriceInput({ value, onSave, label }: { value?: number; onSave: (v?: number) => void; label: string }) {
@@ -48,8 +50,8 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
   const updateProject = useDiagram((s) => s.updateProject);
   const { prices, book, savePrice } = usePriceBook();
   // Recounted when the drawing changes (pages, racks), not when a quote setting is typed.
-  const pages = project.pages, racks = project.racks;
-  const { sections, capacity, work } = useMemo(() => billOfMaterials({ ...project, pages, racks }, getStencil), [pages, racks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pages = project.pages, racks = project.racks, cableColors = project.cableColors;
+  const { sections, capacity, work } = useMemo(() => billOfMaterials({ ...project, pages, racks, cableColors }, getStencil), [pages, racks, cableColors]); // eslint-disable-line react-hooks/exhaustive-deps
   const qs: QuoteSettings = useMemo(() => project.quote ?? {}, [project.quote]);
   const set = { ...QUOTE_DEFAULTS, ...qs };
   const q = useMemo(() => priceQuote(sections, work, prices, qs), [sections, work, prices, qs]);
@@ -74,10 +76,18 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
   const allRows = sections.flatMap((s) => s.rows);
 
   const capRows = capacity.map((c) => [c.device, c.model, c.ports, c.used, c.free, c.poePorts || '', c.poeW || '', c.poeBudgetW || '', c.warning]);
-  const file = `${safeName(project.name)}-${tab === 'capacity' ? 'port-capacity' : 'quote'}`;
-  const [header, rows] = tab === 'capacity' ? [CAP_HEADER, capRows] : [QUOTE_HEADER, quoteRows(q, qs)];
+  const advice = useMemo(() => cableAdvice({ ...project, pages, racks, cableColors }, getStencil), [pages, racks, cableColors]); // eslint-disable-line react-hooks/exhaustive-deps
+  const todo = advice.filter((a) => Object.keys(a.patch).length);
+  const recText = (a: (typeof advice)[number]) => [a.advice.type && `${a.advice.type} (${a.advice.why})`, a.patch.length && `${a.patch.length} cord`].filter(Boolean).join(' · ');
+  const adviceRows = advice.map((a) => [a.from, a.to, a.cable, a.length ?? a.patch.length ?? '', jacketLabel(a.jacket ?? a.advice.jacket) ?? '', recText(a)]);
+  const applyAdvice = (list: typeof advice) => {
+    const n = useDiagram.getState().applyCableAdvice(list.map((a) => ({ pageId: a.pageId, id: a.id, patch: a.patch })));
+    notify(n ? `Updated ${n} cable${n === 1 ? '' : 's'}. Edit → Undo puts them back.` : 'Nothing to change.');
+  };
+  const file = `${safeName(project.name)}-${tab === 'capacity' ? 'port-capacity' : tab === 'cables' ? 'cable-advice' : 'quote'}`;
+  const [header, rows] = tab === 'capacity' ? [CAP_HEADER, capRows] : tab === 'cables' ? [ADVICE_HEADER, adviceRows] : [QUOTE_HEADER, quoteRows(q, qs)];
 
-  const toExcel = () => downloadBlob(`${file}.xlsx`, new Blob([writeXlsx(tab === 'capacity' ? 'Port capacity' : 'Quote', header, rows) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const toExcel = () => downloadBlob(`${file}.xlsx`, new Blob([writeXlsx(tab === 'capacity' ? 'Port capacity' : tab === 'cables' ? 'Cable advice' : 'Quote', header, rows) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const toCsv = () => {
     const csv = csvOf([header, ...rows]);
     downloadBlob(`${file}.csv`, new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
@@ -163,13 +173,13 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
           <button className="ml-auto rounded px-2 text-lg text-gray-500 hover:bg-gray-100" onClick={onClose} aria-label="Close">×</button>
         </div>
         <div className="flex items-center gap-1 border-b border-gray-200 px-4 py-1.5">
-          {([['bom', 'Materials'], ['quote', 'Labor & quote'], ['capacity', `Port capacity (${capacity.length})`]] as const).map(([t, label]) => (
+          {([['bom', 'Materials'], ['quote', 'Labor & quote'], ['cables', `Cable advice${todo.length ? ` (${todo.length})` : ''}`], ['capacity', `Port capacity (${capacity.length})`]] as const).map(([t, label]) => (
             <button key={t} className={`rounded px-3 py-1 text-sm ${tab === t ? 'bg-blue-50 font-medium text-blue-800' : 'text-gray-600 hover:bg-gray-50'}`} onClick={() => setTab(t)}>{label}</button>
           ))}
           <div className="ml-auto flex gap-1.5">
             <button className={btn} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
             <button className={btn} onClick={toCsv}>CSV</button>
-            {tab !== 'capacity' && <button className={btn} onClick={toWord} title="The quote as a Word document: materials by section, labor, totals, notes">Quote (Word)</button>}
+            {(tab === 'bom' || tab === 'quote') && <button className={btn} onClick={toWord} title="The quote as a Word document: materials by section, labor, totals, notes">Quote (Word)</button>}
             <button className="rounded bg-blue-600 px-2.5 py-1 text-sm font-medium text-white hover:bg-blue-700" onClick={toExcel}>Excel</button>
           </div>
         </div>
@@ -197,7 +207,7 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
                     <table className="w-full text-sm">
                       <tbody>
                         {s.rows.map((r) => {
-                          const price = r.price ?? prices[r.key];
+                          const price = r.price ?? prices[r.priceKey ?? r.key];
                           const have = onSiteQty(r, qs.onSite);
                           const order = r.qty - have;
                           return (
@@ -227,10 +237,10 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
                               </td>
                               <td className="w-28 py-1 pr-2 text-right">
                                 {r.price !== undefined
-                                  ? <span className="text-xs text-gray-500" title="The monthly cost recorded on the circuit (Shape Data → Circuit)">{cur(r.price)}</span>
+                                  ? <span className="text-xs text-gray-500" title={r.key.startsWith('eq|') ? 'The price set on the device (Shape Data → Quote)' : 'The monthly cost recorded on the circuit (Shape Data → Circuit)'}>{cur(r.price)}</span>
                                   : r.key.startsWith('circuit|')
                                     ? <span className="text-[11px] text-amber-700" title="Select the device and fill in Circuit → Monthly cost in Shape Data">set on the circuit</span>
-                                    : <PriceInput value={price} label={r.item} onSave={(v) => savePrice(r.key, v)} />}
+                                    : <PriceInput value={price} label={r.item} onSave={(v) => savePrice(r.priceKey ?? r.key, v)} />}
                               </td>
                               <td className="w-28 py-1 text-right tabular-nums text-gray-800">{price !== undefined && order ? cur(price * order) : ''}</td>
                             </tr>
@@ -300,6 +310,58 @@ export function BomDialog({ onClose }: { onClose: () => void }) {
                   {q.monthly > 0 && <><dt className="text-gray-600">Monthly recurring</dt><dd className="text-right">{cur(q.monthly)}</dd></>}
                 </dl>
                 {q.unpriced > 0 && <p className="text-xs text-amber-700">{q.unpriced} material item{q.unpriced === 1 ? ' has' : 's have'} no price yet (Materials tab).</p>}
+              </div>
+            </div>
+          )}
+
+          {tab === 'cables' && (
+            <div className="grid gap-6 md:grid-cols-[1fr_260px]">
+              <div>
+                <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-gray-600">
+                    {advice.length ? `${advice.length} cable${advice.length === 1 ? '' : 's'}; ${todo.length ? `${todo.length} to update` : 'all match the advice'}.` : 'No copper, fiber or DAC cables yet.'}
+                  </span>
+                  {todo.length > 0 && <button className="ml-auto rounded bg-blue-600 px-2.5 py-1 text-sm font-medium text-white hover:bg-blue-700" onClick={() => applyAdvice(todo)}>Apply all recommendations</button>}
+                </div>
+                <p className="mb-2 text-xs text-gray-500">Type from speed, PoE and distance (copper to 100 m, Cat6a for 10G and 90 W PoE, DAC inside a rack, fiber beyond). Cord length from the rack units between two devices in the same rack. Colour from what the cable does.</p>
+                {advice.length > 0 && (
+                  <table className="w-full text-sm">
+                    <thead><tr className="border-b border-gray-300 text-left text-xs text-gray-500">{ADVICE_HEADER.map((h) => <th key={h} className="py-1 pr-3 font-medium">{h}</th>)}<th /></tr></thead>
+                    <tbody>
+                      {advice.map((a) => {
+                        const jacket = a.jacket ?? a.advice.jacket;
+                        const hex = JACKETS.find((j) => j.value === jacket)?.hex;
+                        const rec = recText(a);
+                        return (
+                          <tr key={`${a.pageId}|${a.id}`} className="border-b border-gray-100">
+                            <td className="py-1 pr-3 text-xs">{a.from}</td>
+                            <td className="py-1 pr-3 text-xs">{a.to}</td>
+                            <td className="py-1 pr-3">{a.cable}</td>
+                            <td className="py-1 pr-3 tabular-nums">{a.length || <span className="text-xs text-amber-700">{a.patch.length ? '' : 'length needed'}</span>}</td>
+                            <td className="whitespace-nowrap py-1 pr-3">{hex && <span className="mr-1 inline-block h-2.5 w-2.5 rounded-full border border-gray-300 align-middle" style={{ background: hex }} />}{jacketLabel(jacket)}</td>
+                            <td className="py-1 pr-3 text-xs text-amber-800">{rec}</td>
+                            <td className="py-1 text-right">{rec && <button className="text-xs text-blue-700 hover:underline" onClick={() => applyAdvice([a])} aria-label={`Apply: ${a.from} to ${a.to}`}>Apply</button>}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              <div className="rounded border border-gray-200 bg-gray-50 p-3 text-sm">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">This client&apos;s cable colours</h3>
+                <div className="grid grid-cols-[1fr_auto] items-center gap-1.5">
+                  {JACKET_USES.map((u) => (
+                    <label key={u.value} className="contents">
+                      <span className="text-xs text-gray-600">{u.label}</span>
+                      <select className="rounded border border-gray-300 px-1 py-0.5 text-xs" aria-label={`Colour: ${u.label}`} value={cableColors?.[u.value] ?? DEFAULT_JACKETS[u.value]}
+                        onChange={(e) => updateProject({ cableColors: { ...cableColors, [u.value]: e.target.value as Jacket } })}>
+                        {JACKETS.map((j) => <option key={j.value} value={j.value}>{j.label}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-gray-500">Fiber is ordered by its type (single-mode yellow, multimode aqua), DAC black. A colour chosen on a cable wins.</p>
               </div>
             </div>
           )}

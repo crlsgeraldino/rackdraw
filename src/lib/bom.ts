@@ -11,6 +11,7 @@ import { lengthFt } from './length';
 import { allDevices } from './project';
 import { portMap, type PortMapRow } from './portMap';
 import { isPassThrough } from './trace';
+import { adviseCable, jacketLabel, rackSpots } from './cableAdvice';
 import type { CableData, CableEdge, DeviceNode, PortDef, Project, StencilDef } from './types';
 
 export type Stencils = (id: string) => StencilDef | undefined;
@@ -18,8 +19,10 @@ export type Stencils = (id: string) => StencilDef | undefined;
 export interface BomRow {
   /** Identifies the item in the price book (same item, same price, in every client). */
   key: string;
-  /** A price that comes with the item itself (a circuit's monthly cost), instead of the price book. */
+  /** A price that comes with the item itself (a circuit's monthly cost, a device's own price), instead of the price book. */
   price?: number;
+  /** The price book's key for the item when it differs from `key` (cords of another colour cost the same). */
+  priceKey?: string;
   item: string;
   detail: string;
   qty: number;
@@ -112,6 +115,8 @@ export interface WorkCounts {
   endpoints: number;
   racks: number;
   cords: number;
+  /** Hours set on devices themselves (Shape Data → Quote → Install hours), instead of the hours per device. */
+  deviceHours: number;
 }
 
 export function billOfMaterials(all: Project, stencil: Stencils): { sections: BomSection[]; capacity: CapacityRow[]; work: WorkCounts } {
@@ -119,13 +124,16 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
   const devices = allDevices(p);
   const byId = new Map(devices.map((d) => [d.id, d] as const));
   const edges: CableEdge[] = p.pages.flatMap((pg) => pg.edges).filter((e) => byId.has(e.source) && byId.has(e.target));
+  // Each cable's page (its devices and roles) for the cable advice: colour, and cord length inside a rack.
+  const pageNodes = new Map(p.pages.flatMap((pg) => pg.edges.map((e) => [e.id, pg.nodes] as const)));
+  const spots = rackSpots(p);
   const st = (d?: DeviceNode) => (d ? stencil(d.data.stencilId) : undefined);
   const portOf = (d: DeviceNode | undefined, id?: string | null): PortDef | undefined => (d && id ? st(d)?.ports.find((x) => x.id === id) : undefined);
   const count = <K,>(m: Map<K, number>, k: K, n = 1) => m.set(k, (m.get(k) ?? 0) + n);
 
   /* Equipment, by type and model. */
-  const equip = new Map<string, { key: string; item: string; detail: string; qty: number; work: Partial<WorkCounts> }>();
-  const work: WorkCounts = { copperRuns: 0, fiberRuns: 0, rackDevices: 0, endpoints: 0, racks: (p.racks ?? []).length, cords: 0 };
+  const equip = new Map<string, { key: string; priceKey?: string; price?: number; item: string; detail: string; qty: number; work: Partial<WorkCounts> }>();
+  const work: WorkCounts = { copperRuns: 0, fiberRuns: 0, rackDevices: 0, endpoints: 0, racks: (p.racks ?? []).length, cords: 0, deviceHours: 0 };
   const services = new Map<string, number>();
   // Circuits recorded on devices (Shape Data → Circuit) are listed one by one with their own monthly cost; they
   // replace the generic "Internet circuit" lines of the Internet clouds they stand for.
@@ -144,11 +152,22 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
     const item = s?.name ?? sid;
     const model = d.data.model?.trim() || s?.defaults?.model || '';
     const units = s?.rackUnits ? `${s.rackUnits}U` : '';
-    const k = `${item}|${model}`;
-    const row = equip.get(k) ?? { key: equipmentKey(d, s)!, item, detail: [model, units].filter(Boolean).join(' · '), qty: 0, work: {} };
+    // A device with its own price is its own line (same model, another price); the price book keeps the model's.
+    const own = typeof d.data.price === 'number' && Number.isFinite(d.data.price) ? d.data.price : undefined;
+    const k = `${item}|${model}|${own ?? ''}`;
+    const base = equipmentKey(d, s)!;
+    const row = equip.get(k) ?? {
+      key: own === undefined ? base : `${base}|@${own}`, ...(own === undefined ? {} : { priceKey: base, price: own }), item,
+      detail: [model, units, own === undefined ? '' : 'price set on the device'].filter(Boolean).join(' · '), qty: 0, work: {},
+    };
     row.qty++;
+    const hours = typeof d.data.installHours === 'number' && Number.isFinite(d.data.installHours) ? Math.max(0, d.data.installHours) : undefined;
     const job: keyof WorkCounts | undefined = s?.rackUnits ? 'rackDevices' : s?.category !== 'Cabling' && !isPassThrough(d, s) ? 'endpoints' : undefined;
-    if (job) {
+    if (hours !== undefined) {
+      // Its own install time replaces the hours per device of its kind.
+      work.deviceHours += hours;
+      row.work.deviceHours = (row.work.deviceHours ?? 0) + hours;
+    } else if (job) {
       work[job]++;
       row.work[job] = (row.work[job] ?? 0) + 1;
     }
@@ -160,6 +179,8 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
   const runs = new Map<string, number>();
   const runWork = new Map<string, number>();
   const cords = new Map<string, number>();
+  /** Item names with their colour → the same item without it (the price book's key). */
+  const plain = new Map<string, string>();
   const unknown = new Map<string, number>();
   const air = new Map<string, number>();
   const transceivers = new Map<string, number>();
@@ -191,16 +212,20 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
     // A drawn SFP module plugged into a port: the module is listed as equipment; that "cable" is not a cable.
     const ends = [[e.source, e.sourceHandle], [e.target, e.targetHandle]] as const;
     if (ends.some(([nid, h]) => byId.get(nid)?.data.stencilId === 'sfp-module' && h === 'HOST')) continue;
-    const ft = lengthFt(data.length);
+    // Its colour (chosen, else the client's colour for what it does) and, inside one rack, the cord it needs.
+    const adv = adviseCable(e, pageNodes.get(e.id) ?? [], stencil, spots, p.cableColors);
+    const colour = jacketLabel(adv.jacket)?.toLowerCase();
+    const tinted = (name: string) => { if (!colour) return name; const n = `${name}, ${colour}`; plain.set(n, name); return n; };
+    const ft = lengthFt(data.length) ?? adv.cordFt;
     if (ft === undefined) count(unknown, FIBER.has(t) ? FIBER_NAME[t] : `${t} cable`);
     else if (ft > CORD_MAX_FT && t !== 'DAC') {
-      const name = FIBER.has(t) ? FIBER_NAME[t] : COPPER.has(t) ? `${t} cable (bulk, plenum / riser)` : `${t} cable`;
+      const name = tinted(FIBER.has(t) ? FIBER_NAME[t] : COPPER.has(t) ? `${t} cable (bulk, plenum / riser)` : `${t} cable`);
       count(bulkFt, name, ft);
       count(runs, name);
       if (FIBER.has(t)) { work.fiberRuns++; count(runWork, `fiberRuns|${name}`); }
       else if (COPPER.has(t)) { work.copperRuns++; count(runWork, `copperRuns|${name}`); }
     } else {
-      count(cords, `${cordName(t)}|${Math.round(ft * 10) / 10} ft`);
+      count(cords, `${tinted(cordName(t))}|${Math.round(ft * 10) / 10} ft`);
       work.cords++;
     }
 
@@ -265,13 +290,16 @@ export function billOfMaterials(all: Project, stencil: Stencils): { sections: Bo
       title: 'Cabling',
       rows: [
         ...[...bulkFt].map(([name, ft]) => ({
-          key: `bulk|${name}`,
+          key: `bulk|${name}`, ...(plain.has(name) ? { priceKey: `bulk|${plain.get(name)}` } : {}),
           item: name,
           detail: bulkDetail(name, runs.get(name), withSlack(ft), ft),
           qty: withSlack(ft), unit: 'ft', runs: runs.get(name),
           work: { copperRuns: runWork.get(`copperRuns|${name}`), fiberRuns: runWork.get(`fiberRuns|${name}`) },
         })),
-        ...[...cords].sort().map(([k, n]) => { const [item, len] = k.split('|'); return { key: `cord|${k}`, item, detail: len, qty: n, unit: 'each', work: { cords: n } }; }),
+        ...[...cords].sort().map(([k, n]) => {
+          const [item, len] = k.split('|');
+          return { key: `cord|${k}`, ...(plain.has(item) ? { priceKey: `cord|${plain.get(item)}|${len}` } : {}), item, detail: len, qty: n, unit: 'each', work: { cords: n } };
+        }),
         ...[...unknown].map(([item, n]) => ({ key: `cable|${item}`, item, detail: 'length not set on the diagram', qty: n, unit: 'each' })),
       ],
     },
