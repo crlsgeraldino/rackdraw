@@ -1,5 +1,6 @@
 'use client';
 
+import { fixtureDef, fixtureParts } from '@/lib/fixtures';
 import { notify } from '@/components/MessageHost';
 import { Handle, NodeResizer, Position, useInternalNode, useReactFlow, type NodeProps } from '@xyflow/react';
 import { useBatchedUpdateNodeInternals } from './useBatchedNodeInternals';
@@ -24,7 +25,7 @@ import { DeviceQuickInfo, useQuickInfoHover } from './DeviceQuickInfo';
 import { useOverlaySize } from '@/lib/overlays';
 import { useDragOffset } from './useDragOffset';
 import { EDIT_TEXT_EVENT } from '@/lib/events';
-import { normDeg, turnedBox } from '@/lib/rotation';
+import { normDeg, snapAngle, turnedBox } from '@/lib/rotation';
 import { useIconPortOffsets } from './iconPorts';
 import MeasureNodeView from './MeasureNode';
 import { NodeBadges } from './NodeBadges';
@@ -556,6 +557,21 @@ type OutlineProps = { fill: string; fillOpacity?: number; stroke: string; stroke
 function outline(d: ShapeData, w: number, h: number, common: OutlineProps) {
   switch (d.kind) {
     case 'table': return null;
+    case 'fixture': {
+      // Stairs, cubicles, desks…: their outlines, desk tops lightly shaded in the line colour.
+      const k = fixtureDef(d.fixture)?.kind;
+      if (!k) return <rect x={1} y={1} width={w - 2} height={h - 2} {...common} />;
+      return (
+        <g strokeLinejoin="round" strokeLinecap="round">
+          {fixtureParts(k, w, h).map((p, i) => {
+            const pts = p.pts.map(([x, y]) => `${x},${y}`).join(' ');
+            const fill = p.fill === 'shape' ? common.fill : p.fill === 'tint' ? d.stroke : 'none';
+            const props = { fill, fillOpacity: p.fill === 'tint' ? 0.12 : p.fill === 'shape' ? common.fillOpacity : undefined, stroke: d.stroke, strokeWidth: common.strokeWidth * (p.weight ?? 1), strokeDasharray: common.strokeDasharray, vectorEffect: 'non-scaling-stroke' as const };
+            return p.closed ? <polygon key={i} points={pts} {...props} /> : <polyline key={i} points={pts} {...props} fill="none" />;
+          })}
+        </g>
+      );
+    }
     case 'offpage': {
       // Visio's off-page reference: a box with a pointed end.
       const tip = Math.min(h / 2, w / 3);
@@ -581,19 +597,26 @@ function outline(d: ShapeData, w: number, h: number, common: OutlineProps) {
       return <polyline points={(d.points ?? []).map(([px, py]) => `${px * w},${py * h}`).join(' ')} {...common} fill={d.fill === 'transparent' ? 'none' : d.fill} strokeLinecap="round" strokeLinejoin="round" />;
     case 'diamond': return <polygon points={`${w / 2},1 ${w - 1},${h / 2} ${w / 2},${h - 1} 1,${h / 2}`} {...common} />;
     case 'door': {
-      // Floor-plan door: the leaf (hinged bottom-left, drawn open) and its swing arc; flip mirrors the swing.
-      const r = Math.min(w, h) - 2;
+      // Floor-plan door: the leaf (hinged bottom-left, drawn open) and its swing arc; flip mirrors the swing. A double
+      // door has two leaves meeting in the middle, the right one hinged bottom-right.
+      const r = (d.double ? Math.min(w / 2, h) : Math.min(w, h)) - (d.double ? 1 : 2);
       const g = d.flip ? `matrix(-1 0 0 1 ${w} 0)` : undefined;
       // Partly open: the leaf turned that far from the wall, the swing arc only that long.
       const th = (Math.max(0, Math.min(100, d.doorOpen ?? 100)) / 100) * (Math.PI / 2);
       const tip = [1 + r * Math.cos(th), h - 1 - r * Math.sin(th)];
-      return (
-        <g transform={g}>
-          {/* Set into a wall: the doorway is cut out of it (the page colour over the wall). */}
-          {d.wallGap ? <rect x={1} y={h - 1 - d.wallGap / 2} width={r} height={d.wallGap} style={{ fill: 'var(--nc-page, #ffffff)' }} stroke="none" /> : null}
+      const leaf = (
+        <>
           <line x1={1} y1={h - 1} x2={r + 1} y2={h - 1} stroke={d.stroke} strokeWidth={1} strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />
           <line x1={1} y1={h - 1} x2={tip[0]} y2={tip[1]} stroke={d.stroke} strokeWidth={3} vectorEffect="non-scaling-stroke" />
           {th > 0.001 && <path d={`M${tip[0]} ${tip[1]} A${r} ${r} 0 0 1 ${r + 1} ${h - 1}`} fill="none" stroke={d.stroke} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />}
+        </>
+      );
+      return (
+        <g transform={g}>
+          {/* Set into a wall: the doorway is cut out of it (the page colour over the wall). */}
+          {d.wallGap ? <rect x={1} y={h - 1 - d.wallGap / 2} width={d.double ? w - 2 : r} height={d.wallGap} style={{ fill: 'var(--nc-page, #ffffff)' }} stroke="none" /> : null}
+          {leaf}
+          {d.double && <g transform={`matrix(-1 0 0 1 ${w} 0)`}>{leaf}</g>}
         </g>
       );
     }
@@ -646,8 +669,8 @@ function ShapeNodeView({ id, data, selected, width, height, positionAbsoluteX, p
   };
   const justify = data.align === 'left' ? 'justify-start' : data.align === 'right' ? 'justify-end' : 'justify-center';
   const items = data.valign === 'top' ? 'items-start' : data.valign === 'bottom' ? 'items-end' : 'items-center';
-  // Free rotation (Visio's rotation handle) for drawing shapes; doors turn in 90° steps, windows and callouts don't.
-  const rotatable = data.kind !== 'door' && data.kind !== 'window' && data.kind !== 'callout' && data.kind !== 'table';
+  // Free rotation (Visio's rotation handle) for drawing shapes, doors, windows and fixtures; callouts and tables don't turn.
+  const rotatable = data.kind !== 'callout' && data.kind !== 'table';
   const isTable = data.kind === 'table';
   const outer = useRef<HTMLDivElement>(null);
   // Insert → Field: codes like &[Client] or &[Page] show their values (the codes stay in the text while editing).
@@ -693,7 +716,7 @@ function ShapeNodeView({ id, data, selected, width, height, positionAbsoluteX, p
       {data.kind === 'callout' && data.target && <CalloutLeader target={data.target} x={positionAbsoluteX} y={positionAbsoluteY} w={w} h={h} color={data.stroke === 'transparent' ? '#d97706' : data.stroke} />}
       {isTable ? <TableBody id={id} data={data} /> : (
       <div className="absolute inset-0" style={{ transform: rotatable && data.rotation ? `rotate(${data.rotation}deg)` : undefined }}>
-      <svg className="absolute inset-0 overflow-visible" width={w} height={h} style={{ zIndex: data.kind === 'image' ? 1 : undefined, transform: data.kind === 'door' && data.rotation ? `rotate(${data.rotation}deg)` : undefined, filter: data.shadow ? 'drop-shadow(3px 4px 3px rgba(0,0,0,0.35))' : undefined }}>
+      <svg className="absolute inset-0 overflow-visible" width={w} height={h} style={{ zIndex: data.kind === 'image' ? 1 : undefined, filter: data.shadow ? 'drop-shadow(3px 4px 3px rgba(0,0,0,0.35))' : undefined }}>
         <ShapeOutline d={data} w={w} h={h} id={id} />
       </svg>
       {data.kind === 'image' && data.src && (
@@ -882,18 +905,13 @@ function DeviceRotateHandle({ id }: { id: string }) {
         ref={node}
         className="nc-ui nodrag nopan absolute left-1/2 h-3 w-3 -translate-x-1/2 cursor-grab rounded-full border-2 border-blue-600 bg-white"
         style={{ top: -26 }}
-        title="Drag to rotate (Shift: 15° steps)"
+        title="Drag to rotate all the way round (hold Shift for 15° steps)"
         onPointerDown={(e) => { if (e.button !== 0) return; e.stopPropagation(); snapshot(); active.current = true; (e.currentTarget as Element).setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => {
           if (!active.current) return;
           const r = (node.current!.parentElement as HTMLElement).getBoundingClientRect();
           let a = (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI + 90;
-          if (e.shiftKey) a = Math.round(a / 15) * 15;
-          else {
-            a = Math.round(a);
-            const right = Math.round(a / 90) * 90;
-            if (Math.abs(a - right) <= 4) a = right;
-          }
+          a = snapAngle(a, e.shiftKey);
           setRotation(id, a);
         }}
         onPointerUp={() => { active.current = false; }}
@@ -903,7 +921,7 @@ function DeviceRotateHandle({ id }: { id: string }) {
   );
 }
 
-/** Drag to turn the shape about its centre; snaps to whole degrees, to 15° steps with Shift, and to 0/90/180/270. */
+/** Drag to turn the shape about its centre, smoothly all the way round; in 15° steps with Shift. */
 function RotateHandle({ id, center }: { id: string; center: React.RefObject<HTMLDivElement | null> }) {
   const update = useDiagram((s) => s.updateNodeData);
   const snapshot = useDiagram((s) => s.snapshot);
@@ -912,12 +930,7 @@ function RotateHandle({ id, center }: { id: string; center: React.RefObject<HTML
     const r = center.current!.getBoundingClientRect();
     let a = (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI + 90;
     a = ((a % 360) + 360) % 360;
-    if (e.shiftKey) a = Math.round(a / 15) * 15;
-    else {
-      a = Math.round(a);
-      const right = Math.round(a / 90) * 90;
-      if (Math.abs(a - right) <= 4) a = right;
-    }
+    a = snapAngle(a, e.shiftKey);
     return a % 360;
   };
   return (
@@ -926,7 +939,7 @@ function RotateHandle({ id, center }: { id: string; center: React.RefObject<HTML
       <span
         className="nc-ui nodrag nopan absolute left-1/2 h-3 w-3 -translate-x-1/2 cursor-grab rounded-full border-2 border-blue-600 bg-white"
         style={{ top: -28 }}
-        title="Drag to rotate (Shift: 15° steps)"
+        title="Drag to rotate all the way round (hold Shift for 15° steps)"
         onPointerDown={(e) => { if (e.button !== 0) return; e.stopPropagation(); snapshot(); active.current = true; (e.currentTarget as Element).setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => { if (active.current) update(id, { rotation: angleAt(e) }); }}
         onPointerUp={() => { active.current = false; }}

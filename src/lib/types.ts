@@ -346,7 +346,7 @@ export interface BackdropData extends Record<string, unknown> {
   locked: boolean;
 }
 
-export type ShapeKind = 'text' | 'rect' | 'rounded' | 'ellipse' | 'diamond' | 'arrow' | 'door' | 'window' | 'callout' | 'freeform' | 'table' | 'image' | 'offpage';
+export type ShapeKind = 'text' | 'rect' | 'rounded' | 'ellipse' | 'diamond' | 'arrow' | 'door' | 'window' | 'callout' | 'freeform' | 'table' | 'image' | 'offpage' | 'fixture';
 
 /** A drawing shape for annotations (boxes, callouts, arrows, free text). */
 export interface ShapeData extends Record<string, unknown>, NodeExtras {
@@ -357,8 +357,10 @@ export interface ShapeData extends Record<string, unknown>, NodeExtras {
   textColor: string;
   fontSize: number;
   dashed?: boolean;
-  /** Arrow direction / door rotation in degrees (0 = arrow pointing right, door hinged bottom-left). */
+  /** Rotation in degrees, clockwise (0 = arrow pointing right, door hinged bottom-left, stairs going up the page). */
   rotation?: number;
+  /** Floor-plan fixture (kind 'fixture'): stairs, elevator, cubicles, desks… (see lib/fixtures). */
+  fixture?: string;
   /** Door swings the other way. */
   flip?: boolean;
   layer?: string;
@@ -411,6 +413,8 @@ export interface ShapeData extends Record<string, unknown>, NodeExtras {
   calloutStyle?: CalloutStyle;
   /** Door set into a wall: the wall's thickness, so the doorway is cut out of it. */
   wallGap?: number;
+  /** Door: two leaves meeting in the middle (a double door, twice as wide as it is deep). */
+  double?: boolean;
   /** Door: how far it is open, as a percentage of a right angle (Visio's door open %); missing = fully open. */
   doorOpen?: number;
   /** Picture flipped left-right / upside down (Arrange → Flip). */

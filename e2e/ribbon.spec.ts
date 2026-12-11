@@ -43,6 +43,12 @@ async function sweep(page: Page, label: string) {
     await tab(page, name);
     const count = await page.locator('header .ribbon-body button').count();
     for (let i = 0; i < count; i++) {
+      // The Shape tab shows only while something is selected; a button (or closing a dialog from its backdrop) can
+      // clear the selection, and then that tab is gone (its buttons need a selection), so stop there.
+      if (!(await page.locator('header [role=tab]', { hasText: new RegExp(`^${name}$`) }).count())) {
+        console.log(`${label}: the ${name} tab went away after ${i} of ${count} buttons`);
+        break;
+      }
       await tab(page, name);
       const b = page.locator('header .ribbon-body button').nth(i);
       if (!(await b.isVisible().catch(() => false)) || (await b.isDisabled().catch(() => true))) continue;

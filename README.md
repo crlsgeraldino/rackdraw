@@ -424,6 +424,22 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
 - **How far a door is open**: the *Open* slider in the right panel (0–100 %, like Visio's door open %) turns the
   leaf and shortens its swing; 0 % draws the door closed. Kept in Visio exports, and partly open Visio doors come in
   at their angle.
+- **Walls at an angle**: doors and windows snap into those too, turned to the wall's angle.
+- **Left and right doors** (Shapes window → Floor Plan, or Insert → Floor Plan): hinged on the left or the right as
+  drawn. *Hinge: Left / Right* in the right panel switches any door.
+- **Double doors** (Shapes window → Floor Plan, or Insert → Floor Plan → Double Door): two leaves meeting in the
+  middle, twice as wide as a door. They snap into walls and cut their doorway like doors; *Double door* in the right
+  panel turns any door into one (and back). Visio exports keep them.
+- **Stairs, cubicles and furniture** (Shapes window → Floor Plan): straight, L and U (switchback) stairs with the
+  up arrow, an elevator, a cubicle and pods of 2, 4 and 6, a desk, an L desk, a chair, a meeting table with ten seats
+  and a reception desk. They are placed true to the page's drawing scale (16 px per foot without one), the right
+  panel shows their real size, and their handles resize them. Type a seat or desk label like **C-12** on a cubicle
+  or desk. Visio exports draw them and keep them, so RackDraw opens them again.
+- **Turn anything to any angle**: doors, windows, stairs, furniture, devices and drawing shapes have a round handle
+  above them that turns them smoothly all the way round (hold **Shift** for 15° steps), plus an *Angle* box and a
+  turn slider in the right panel. **Rotate Left / Right**
+  (Home tab, right-click) turn windows too, and turn several selected items together around their middle. Turned
+  items print, export to PDF and Word, and go to Visio at their angle.
 - **Wall Lengths** (Insert → Floor Plan) shows the real length beside the selected walls, or every wall on the page
   when none is selected (click again to hide). It uses the page's drawing scale.
 

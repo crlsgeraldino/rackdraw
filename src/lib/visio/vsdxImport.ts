@@ -1,5 +1,7 @@
 'use client';
 
+import { fixtureDef, turnPoint } from '../fixtures';
+import { unturnBox } from '../rotation';
 import { CABLE_ROLES } from '../cableRole';
 import { libraryNameFromFile } from '../libraries';
 import { newPage } from '../project';
@@ -151,7 +153,37 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
     for (const it of items) {
       // Doors and windows RackDraw saved come back as doors and windows (their extra lines are drawn by them).
       const own = it.data[RD_SHAPE];
-      if (own === 'doorway' || own === 'window-glass' || own === 'redundancy' || own === 'camera-view') continue;
+      if (own === 'doorway' || own === 'window-glass' || own === 'redundancy' || own === 'camera-view' || own === 'fixture-part' || own === 'door-part') continue;
+      if (own === 'fixture') {
+        // A stair, cubicle, desk… RackDraw saved: the fixture again, at its angle (its outlines are drawn by it).
+        const rotation = Number(it.data.Rotation) || 0;
+        const box = unturnBox({ x: it.x, y: it.y, w: it.w, h: it.h }, rotation, Number(it.data.Aspect) || 1);
+        nodes.push({
+          id: `s-${uid()}`, type: 'shape', position: { x: box.x, y: box.y }, width: Math.max(4, box.w), height: Math.max(4, box.h),
+          data: {
+            kind: 'fixture', fixture: fixtureDef(it.data.Fixture)?.kind ?? 'stairs', text: it.text ?? '', rotation,
+            fill: '#ffffff', stroke: /^#[0-9a-f]{6}$/i.test(it.data.Color ?? '') ? it.data.Color : '#374151', textColor: it.textColor ?? '#111827', fontSize: Math.max(8, Math.min(48, Math.round(it.fontPx || 12))), lineWidth: 1.5,
+            layer: layerId(vp, it.layers),
+          },
+        } as AppNode);
+        summary.shapes++;
+        continue;
+      }
+      if (own === 'door' && it.data.Double === '1') {
+        // A double door RackDraw saved: its tagged box, at its angle (the leaves are drawn by it).
+        const rotation = Number(it.data.Rotation) || 0;
+        const box = unturnBox({ x: it.x, y: it.y, w: it.w, h: it.h }, rotation, Number(it.data.Aspect) || 0.5);
+        const open = it.data.Open != null && Number(it.data.Open) < 100 ? Math.max(0, Number(it.data.Open) || 0) : undefined;
+        nodes.push({
+          id: `s-${uid()}`, type: 'shape', position: { x: box.x, y: box.y }, width: Math.max(4, box.w), height: Math.max(4, box.h),
+          data: {
+            kind: 'door', double: true, text: '', rotation, wallGap: Number(it.data['Wall gap']) || undefined, doorOpen: open,
+            fill: 'transparent', stroke: /^#[0-9a-f]{6}$/i.test(it.data.Color ?? '') ? it.data.Color : '#374151', textColor: '#111827', fontSize: 14, layer: layerId(vp, it.layers),
+          },
+        } as AppNode);
+        summary.shapes++;
+        continue;
+      }
       if (own === 'door' || own === 'window') {
         const pts = it.points ?? [];
         const box = own === 'door' && pts.length
@@ -159,8 +191,16 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
           : { x: it.x, y: it.y, w: it.w, h: it.h };
         if (own === 'door' && pts.length) { box.w = Math.max(...pts.map((p) => p[0])) - box.x; box.h = Math.max(...pts.map((p) => p[1])) - box.y; }
         const rotation = Number(it.data.Rotation) || 0;
+        // A window saved at an angle: its own box, from the box round it and its proportions.
+        if (own === 'window' && rotation) Object.assign(box, unturnBox(box, rotation, Number(it.data.Aspect) || 0.1));
+        // A door at an angle that is not a right angle: its square from the hinge (the first point) and the leaf.
+        if (own === 'door' && rotation % 90 !== 0 && pts.length >= 2) {
+          const size = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+          const [hx, hy] = turnPoint([it.data.Flip === '1' ? size : 0, size], size, size, rotation);
+          Object.assign(box, { x: pts[0][0] - hx, y: pts[0][1] - hy, w: size, h: size });
+        }
         const doorOpen = own === 'door' && it.data.Open != null && Number(it.data.Open) < 100 ? Math.max(0, Number(it.data.Open) || 0) : undefined;
-        if (doorOpen != null) {
+        if (doorOpen != null && rotation % 90 === 0) {
           // A partly open door draws less than its square: find the square from what it draws (the same turn as saving).
           const r = Math.max(box.w, box.h);
           const s = Math.sin((doorOpen / 100) * (Math.PI / 2));
@@ -171,7 +211,7 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
         nodes.push({
           id: `s-${uid()}`, type: 'shape', position: { x: box.x, y: box.y }, width: Math.max(4, box.w), height: Math.max(4, box.h),
           data: {
-            kind: own, text: '', rotation: own === 'door' ? rotation : 0, flip: own === 'door' && it.data.Flip === '1' ? true : undefined, wallGap, doorOpen,
+            kind: own, text: '', rotation, flip: own === 'door' && it.data.Flip === '1' ? true : undefined, wallGap, doorOpen,
             fill: own === 'window' ? it.fill ?? 'transparent' : 'transparent', stroke: (own === 'door' ? it.lineColor : it.stroke) ?? '#374151',
             textColor: '#111827', fontSize: 14, layer: layerId(vp, it.layers),
           },

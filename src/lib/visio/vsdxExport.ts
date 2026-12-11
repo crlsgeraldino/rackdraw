@@ -7,6 +7,7 @@ import { DEFAULT_SETUP, pageBounds, PX_PER_IN, sheetSize } from '../pageSetup';
 import { editableCopy } from '../shapeCopy';
 import { realLength } from '../units';
 import { turnedBox } from '../rotation';
+import { fixtureDef, fixtureParts, turnPoint } from '../fixtures';
 import { expandFields } from '../headerFooter';
 import { allLinks, listLines, patternOf, type Crop, type TextLook } from '../types';
 import { resolveLink, safeMailto } from '../links';
@@ -301,6 +302,33 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
             const turn = (p: VPt): VPt => (rot === 90 ? { x: 1 - p.y, y: p.x } : rot === 180 ? { x: 1 - p.x, y: 1 - p.y } : rot === 270 ? { x: p.y, y: 1 - p.x } : p);
             pts = pts.map(turn);
             front.push({ kind: 'polygon', box: bb, points: pts, ...style, text });
+          } else if (d.kind === 'door' && d.double) {
+            // Double door: two leaves meeting in the middle, each with its swing (lines turned here), the doorway across
+            // the whole width, then a box tagged so RackDraw opens it again as a double door at its angle.
+            const r = Math.min(bb.w / 2, bb.h);
+            const open = Math.max(0, Math.min(100, d.doorOpen ?? 100));
+            const th = (open / 100) * (Math.PI / 2);
+            const at = (a: number): VPt => ({ x: (Math.cos(a) * r) / bb.w, y: 1 - (Math.sin(a) * r) / bb.h });
+            const left: VPt[] = [{ x: 0, y: 1 }, at(th)];
+            for (let k = 1; k <= 12; k++) left.push(at(th * (1 - k / 12)));
+            const turn = (p: VPt): VPt => { const [x, y] = turnPoint([p.x * bb.w, p.y * bb.h], bb.w, bb.h, rot); return { x: bb.x + x, y: bb.y + y }; };
+            const ink = d.stroke === 'transparent' ? '#374151' : d.stroke;
+            if (d.wallGap) {
+              const t2 = d.wallGap / 2 / b.h;
+              const corners = [{ x: 0, y: 1 - t2 }, { x: 1, y: 1 - t2 }, { x: 1, y: 1 + t2 }, { x: 0, y: 1 + t2 }].map(turn);
+              const gx = Math.min(...corners.map((p) => p.x)), gy = Math.min(...corners.map((p) => p.y));
+              const gw = Math.max(...corners.map((p) => p.x)) - gx, gh = Math.max(...corners.map((p) => p.y)) - gy;
+              const gap = { name: 'Doorway', fill: project.display?.pageColor ?? '#FFFFFF', line: null, data: [[RD_SHAPE, 'doorway']] as [string, string][] };
+              if (rot % 90 === 0) front.push({ kind: 'rect', box: { x: gx, y: gy, w: gw, h: gh }, ...gap });
+              else front.push({ kind: 'polygon', box: { x: gx, y: gy, w: gw, h: gh }, points: corners.map((p) => ({ x: gw ? (p.x - gx) / gw : 0, y: gh ? (p.y - gy) / gh : 0 })), ...gap });
+            }
+            for (const leaf of [left, left.map((p) => ({ x: 1 - p.x, y: p.y }))]) {
+              front.push({ kind: 'line', name: 'Door leaf', points: leaf.map(turn), line: ink, lineWeightPt: 1.5, data: [[RD_SHAPE, 'door-part']] });
+            }
+            const doorData: [string, string][] = [[RD_SHAPE, 'door'], ['Double', '1'], ['Rotation', String(rot)], ['Aspect', String(Math.round((b.h / Math.max(1, b.w)) * 10000) / 10000)], ['Color', ink]];
+            if (d.wallGap) doorData.push(['Wall gap', String(d.wallGap)]);
+            if (open < 100) doorData.push(['Open', String(open)]);
+            front.push({ kind: 'rect', name: 'Double door', box: bb, fill: null, line: null, angle: rot ? (-rot * Math.PI) / 180 : undefined, data: doorData });
           } else if (d.kind === 'door') {
             // Leaf and swing as one line (arc sampled), in the shape's own rotation and swing.
             const r = Math.min(bb.w, bb.h);
@@ -310,17 +338,22 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
             const at = (a: number): VPt => ({ x: (Math.cos(a) * r) / bb.w, y: 1 - (Math.sin(a) * r) / bb.h });
             const local: VPt[] = [{ x: 0, y: 1 }, at(th)];
             for (let k = 1; k <= 12; k++) local.push(at(th * (1 - k / 12)));
-            const rot = ((d.rotation ?? 0) % 360 + 360) % 360;
+            // The door's own drawing (fractions of its box) turned about the box's centre, any angle.
             const turn = (p: VPt): VPt => {
               const q = d.flip ? { x: 1 - p.x, y: p.y } : p;
-              return rot === 90 ? { x: 1 - q.y, y: q.x } : rot === 180 ? { x: 1 - q.x, y: 1 - q.y } : rot === 270 ? { x: q.y, y: 1 - q.x } : q;
+              const [x, y] = turnPoint([q.x * bb.w, q.y * bb.h], bb.w, bb.h, rot);
+              return { x: x / bb.w, y: y / bb.h };
             };
             // The doorway cut out of the wall (page colour), under the leaf.
             if (d.wallGap) {
               const t2 = d.wallGap / 2 / b.h;
               const corners = [{ x: 0, y: 1 - t2 }, { x: r / bb.w, y: 1 - t2 }, { x: r / bb.w, y: 1 + t2 }, { x: 0, y: 1 + t2 }].map(turn).map((p) => ({ x: bb.x + p.x * bb.w, y: bb.y + p.y * bb.h }));
               const gx = Math.min(...corners.map((p) => p.x)), gy = Math.min(...corners.map((p) => p.y));
-              front.push({ kind: 'rect', name: 'Doorway', box: { x: gx, y: gy, w: Math.max(...corners.map((p) => p.x)) - gx, h: Math.max(...corners.map((p) => p.y)) - gy }, fill: project.display?.pageColor ?? '#FFFFFF', line: null, data: [[RD_SHAPE, 'doorway']] });
+              const gw = Math.max(...corners.map((p) => p.x)) - gx, gh = Math.max(...corners.map((p) => p.y)) - gy;
+              const gap = { name: 'Doorway', fill: project.display?.pageColor ?? '#FFFFFF', line: null, data: [[RD_SHAPE, 'doorway']] as [string, string][] };
+              // Square to the page: a rectangle; at another angle, the turned outline.
+              if (rot % 90 === 0) front.push({ kind: 'rect', box: { x: gx, y: gy, w: gw, h: gh }, ...gap });
+              else front.push({ kind: 'polygon', box: { x: gx, y: gy, w: gw, h: gh }, points: corners.map((p) => ({ x: gw ? (p.x - gx) / gw : 0, y: gh ? (p.y - gy) / gh : 0 })), ...gap });
             }
             // Tagged so RackDraw opens it again as a door (swing, side and doorway kept).
             const doorData: [string, string][] = [[RD_SHAPE, 'door'], ['Rotation', String(rot)], ['Flip', d.flip ? '1' : '0']];
@@ -328,8 +361,30 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
             if (open < 100) doorData.push(['Open', String(open)]);
             front.push({ kind: 'line', name: 'Door', points: local.map(turn).map((p) => ({ x: bb.x + p.x * bb.w, y: bb.y + p.y * bb.h })), line: d.stroke === 'transparent' ? '#374151' : d.stroke, lineWeightPt: 1.5, data: doorData });
           } else if (d.kind === 'window') {
-            front.push({ kind: 'rect', name: 'Window', box: bb, fill: d.fill === 'transparent' ? null : d.fill, line: d.stroke, lineWeightPt: 1, data: [[RD_SHAPE, 'window']] });
-            front.push({ kind: 'line', name: 'Window glass', points: bb.h > bb.w ? [{ x: bb.x + bb.w / 2, y: bb.y }, { x: bb.x + bb.w / 2, y: bb.y + bb.h }] : [{ x: bb.x, y: bb.y + bb.h / 2 }, { x: bb.x + bb.w, y: bb.y + bb.h / 2 }], line: d.stroke, lineWeightPt: 0.75, data: [[RD_SHAPE, 'window-glass']] });
+            // Turned windows keep their angle and proportions, so RackDraw opens them as they were.
+            const winData: [string, string][] = [[RD_SHAPE, 'window']];
+            if (rot) winData.push(['Rotation', String(rot)], ['Aspect', String(Math.round((b.h / Math.max(1, b.w)) * 10000) / 10000)]);
+            front.push({ kind: 'rect', name: 'Window', box: bb, fill: d.fill === 'transparent' ? null : d.fill, line: d.stroke, lineWeightPt: 1, data: winData });
+            const glass = (bb.h > bb.w ? [[bb.w / 2, 0], [bb.w / 2, bb.h]] : [[0, bb.h / 2], [bb.w, bb.h / 2]]) as [number, number][];
+            front.push({ kind: 'line', name: 'Window glass', points: glass.map((p) => turnPoint(p, bb.w, bb.h, rot)).map(([x, y]) => ({ x: bb.x + x, y: bb.y + y })), line: d.stroke, lineWeightPt: 0.75, data: [[RD_SHAPE, 'window-glass']] });
+          } else if (d.kind === 'fixture') {
+            // Stairs, cubicles, desks…: their outlines (closed ones as shapes turned by Visio, lines turned here), then
+            // the label on top, tagged so RackDraw opens the fixture again.
+            const k = fixtureDef(d.fixture)?.kind;
+            const lw = d.lineWidth ?? 1.5;
+            const ink = d.stroke === 'transparent' ? '#374151' : d.stroke;
+            for (const part of k ? fixtureParts(k, b.w, b.h) : []) {
+              const tag: [string, string][] = [[RD_SHAPE, 'fixture-part']];
+              if (part.closed) {
+                front.push({ kind: 'polygon', name: 'Fixture part', box: bb, points: part.pts.map(([x, y]) => ({ x: x / b.w, y: y / b.h })),
+                  fill: part.fill === 'shape' ? style.fill : part.fill === 'tint' ? tintOf(ink) : null, line: ink, lineWeightPt: pt(lw * (part.weight ?? 1)), data: tag });
+              } else {
+                front.push({ kind: 'line', name: 'Fixture part', points: part.pts.map(([x, y]) => turnPoint([(x / b.w) * bb.w, (y / b.h) * bb.h], bb.w, bb.h, rot)).map(([x, y]) => ({ x: bb.x + x, y: bb.y + y })),
+                  line: ink, lineWeightPt: pt(lw * (part.weight ?? 1)), data: tag });
+              }
+            }
+            const fixData: [string, string][] = [[RD_SHAPE, 'fixture'], ['Fixture', k ?? 'stairs'], ['Color', ink], ['Rotation', String(rot)], ['Aspect', String(Math.round((b.h / Math.max(1, b.w)) * 10000) / 10000)]];
+            front.push({ kind: 'rect', name: fixtureDef(k)?.label ?? 'Fixture', box: bb, fill: null, line: null, text, data: fixData });
           } else if (d.kind === 'callout') {
             const cs = d.calloutStyle ?? 'box';
             if (cs === 'oval') front.push({ kind: 'ellipse', name: 'Callout', box: bb, ...style, text });
@@ -689,4 +744,13 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
     if (b >= 0 && !pg.background) pages[i].backPage = b;
   });
   return writeVsdx({ pages, media, title: project.name });
+}
+
+/** A light shade of a line colour (desk tops): 12% of it over white. */
+function tintOf(hex: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return '#F3F4F6';
+  const v = parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(255 - (255 - c) * 0.12).toString(16).padStart(2, '0');
+  return `#${mix(v >> 16)}${mix((v >> 8) & 255)}${mix(v & 255)}`.toUpperCase();
 }

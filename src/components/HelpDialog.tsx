@@ -76,6 +76,7 @@ const SECTIONS: { id: HelpSection; label: string; body: () => ReactNode }[] = [
         <><K>Pages</K>: new diagram pages and floor-plan pages (also from the + next to the page tabs at the bottom).</>,
         <><K>Pictures</K>: a picture or a PDF floor plan behind the page, images as devices, CAD drawings (DXF).</>,
         <><K>Shapes</K>: drawing shapes, zones, notes, callouts, tables, symbols, fields and hyperlinks.</>,
+        <><K>Floor Plan</K> (Shapes window): walls, left and right doors, double doors, windows, stairs, an elevator, cubicles, desks, chairs and tables, placed true to the drawing scale. Drag the round handle to turn one smoothly all the way round (Shift for 15° steps).</>,
         <><K>Stencils</K>: import Visio stencils (.vssx) or pictures as your own shapes; they appear under My libraries in the Shapes window.</>,
       ]} />
     ),

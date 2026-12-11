@@ -1305,7 +1305,11 @@ function InsertTab() {
       <Group label="Floor Plan">
         <Column>
           <Small icon="line" label="Wall" onClick={() => { const c = center(); s.addMeasure({ x: c.x - 150, y: c.y }, 'wall'); }} title="A wall; drag its ends" />
-          <Small icon="page" label="Door" onClick={() => shape('door')} />
+          <Small icon="page" label="Left Door" onClick={() => shape('door')} title="Door hinged on the left, as drawn" />
+          <Small icon="page" label="Right Door" onClick={() => s.addShape('door', center(), { flip: true })} title="Door hinged on the right, as drawn" />
+          <Small icon="page" label="Double Door" onClick={() => s.addShape('door', center(), { double: true })} title="Two leaves meeting in the middle" />
+        </Column>
+        <Column>
           <Small icon="grid" label="Window" onClick={() => shape('window')} />
         </Column>
         <Column>

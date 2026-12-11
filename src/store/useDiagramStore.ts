@@ -35,6 +35,7 @@ import { isWall, itemsInWall, snapIntoWall, wallsAround } from '@/lib/floorplan'
 import { turnedView } from '@/lib/cameraView';
 import { intersectAll, subtractAll, unionAll, type Ring } from '@/lib/polybool';
 import { normDeg, turnedBox } from '@/lib/rotation';
+import { fixtureDef, fixtureSize, type FixtureKind } from '@/lib/fixtures';
 import { mapPorts } from '@/lib/changeShape';
 import type { AppNode, BackdropData, CableData, CableEdge, CordRoute, DataLink, DeviceData, DeviceNode, DisplaySettings, Layer, Page, PageKind, PortData, Project, Rack, RackItem, PageScale, ShapeData, ShapeFormat, ShapeKind, ShapeNode, StencilDef, TextFormat, TextLook, TitleBlock } from '@/lib/types';
 
@@ -143,13 +144,17 @@ interface DiagramState {
   /** Space Shapes (Visio): puts exactly `gap` px between neighbouring selected items, left to right or top to bottom. */
   spaceSelected: (axis: 'h' | 'v', gap: number) => void;
   addNote: (position: { x: number; y: number }) => void;
-  addShape: (kind: ShapeKind, position: { x: number; y: number }) => void;
+  addShape: (kind: ShapeKind, position: { x: number; y: number }, opts?: { double?: boolean; flip?: boolean }) => void;
+  /** Makes a door a double door (twice as wide, same leaf length) or a single one again, about its middle. */
+  setDoubleDoor: (id: string, on: boolean) => void;
+  /** Adds a floor-plan fixture (stairs, cubicles, desks…) centred at `position`, true to the page's drawing scale. */
+  addFixture: (kind: FixtureKind, position: { x: number; y: number }) => void;
   /** Adds a dimension line (or a floor-plan wall) starting at `position`. */
   addMeasure: (position: { x: number; y: number }, variant?: 'dimension' | 'wall') => void;
   /** Turns a device to any angle (its box grows to fit the turned drawing). No undo step. */
   setDeviceRotation: (id: string, rotation: number) => void;
   /** Rotate Left / Right 90° for the selection: devices and drawing shapes (undoable). */
-  rotateSelection: (delta: 90 | -90) => void;
+  rotateSelection: (delta: number) => void;
   /** Moves and resizes one node (rotated-shape resize handles). No undo step: the drag takes one at its start. */
   setNodeBox: (id: string, position: { x: number; y: number }, width: number, height: number) => void;
   /** AutoConnect (Visio's blue arrows): adds a copy of the item next to it in that direction, connected to it. */
@@ -1118,12 +1123,26 @@ export const useDiagram = create<DiagramState>()(
             return { ...e, source: e.target, target: e.source, sourceHandle: e.targetHandle, targetHandle: e.sourceHandle, data: { ...d, arrows, labelAt: d.labelAt !== undefined ? 1 - d.labelAt : undefined } };
           }) });
         },
+        setDoubleDoor: (id, on) => {
+          const pg = page();
+          const n = pg.nodes.find((x) => x.id === id);
+          if (n?.type !== 'shape' || n.data.kind !== 'door' || n.data.locked || !!n.data.double === on) return;
+          get().snapshot();
+          const m = nodeSize(n);
+          const w0 = n.width ?? m.w, h0 = n.height ?? m.h;
+          // The leaf keeps its length; the door widens (or narrows) about its middle, so it stays in its wall.
+          const leaf = n.data.double ? Math.min(w0 / 2, h0) : Math.min(w0, h0);
+          const w = on ? leaf * 2 : leaf, cx = n.position.x + w0 / 2, cy = n.position.y + h0 / 2;
+          commit({ nodes: pg.nodes.map((x) => (x.id === id && x.type === 'shape'
+            ? { ...x, position: { x: cx - w / 2, y: cy - leaf / 2 }, width: w, height: leaf, style: { ...x.style, width: w, height: leaf }, data: { ...x.data, double: on || undefined, flip: on ? undefined : x.data.flip } }
+            : x)) });
+        },
         snapDoorWindow: (id) => {
           const pg = page();
           const n = pg.nodes.find((x) => x.id === id);
           if (n?.type !== 'shape' || (n.data.kind !== 'door' && n.data.kind !== 'window') || n.data.locked) return false;
           const m = nodeSize(n);
-          const hit = snapIntoWall(n.data.kind, { x: n.position.x, y: n.position.y, w: n.width ?? m.w, h: n.height ?? m.h }, pg.nodes.filter(isWall));
+          const hit = snapIntoWall(n.data.kind, { x: n.position.x, y: n.position.y, w: n.width ?? m.w, h: n.height ?? m.h }, pg.nodes.filter(isWall), !!n.data.double);
           if (!hit) {
             // Moved off its wall: no doorway to cut any more.
             if (n.data.wallGap) commit({ nodes: pg.nodes.map((x) => (x.id === id && x.type === 'shape' ? { ...x, data: { ...x.data, wallGap: undefined } } : x)) });
@@ -1260,15 +1279,34 @@ export const useDiagram = create<DiagramState>()(
         setDeviceRotation: (id, rotation) =>
           commit({ nodes: page().nodes.map((n) => (n.id === id && n.type === 'device' ? turnDevice(n, rotation, findStencil(n.data.stencilId, get().customStencils)) : n)) }),
         rotateSelection: (delta) => {
-          const sel = page().nodes.filter((n) => n.selected && !extras(n).locked && (n.type === 'device' || (n.type === 'shape' && n.data.kind !== 'window' && n.data.kind !== 'callout')));
+          const sel = page().nodes.filter((n) => n.selected && !extras(n).locked && (n.type === 'device' || (n.type === 'shape' && n.data.kind !== 'callout' && n.data.kind !== 'table')));
           if (!sel.length) return;
           get().snapshot();
           const ids = new Set(sel.map((n) => n.id));
+          // Several items turn together about the middle of the selection (as one group in Visio): each turns in
+          // place and its centre swings round. Items inside a zone keep their place in it.
+          const free = sel.filter((n) => !n.parentId);
+          const centreOf = (n: AppNode) => { const m = nodeSize(n); return { x: n.position.x + m.w / 2, y: n.position.y + m.h / 2 }; };
+          let mid: { x: number; y: number } | null = null;
+          // Only when everything selected turns: with walls, zones or notes in it (which stay put), each item turns in
+          // place so doors stay in their walls.
+          const allTurn = page().nodes.every((n) => !n.selected || ids.has(n.id));
+          if (free.length > 1 && allTurn) {
+            const cs = free.map(centreOf);
+            const xs = cs.map((c) => c.x), ys = cs.map((c) => c.y);
+            mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+          }
+          const a = (delta * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
           commit({
             nodes: page().nodes.map((n) => {
               if (!ids.has(n.id)) return n;
               const r = ((((n.data as { rotation?: number }).rotation ?? 0) + delta) % 360 + 360) % 360;
-              return n.type === 'device' ? turnDevice(n, r, findStencil(n.data.stencilId, get().customStencils)) : ({ ...n, data: { ...n.data, rotation: r } } as AppNode);
+              const turned = n.type === 'device' ? turnDevice(n, r, findStencil(n.data.stencilId, get().customStencils)) : ({ ...n, data: { ...n.data, rotation: r } } as AppNode);
+              if (!mid || n.parentId) return turned;
+              const c = centreOf(n);
+              const dx = c.x - mid.x, dy = c.y - mid.y;
+              const to = { x: mid.x + dx * ca - dy * sa, y: mid.y + dx * sa + dy * ca };
+              return { ...turned, position: { x: Math.round(turned.position.x + to.x - c.x), y: Math.round(turned.position.y + to.y - c.y) } } as AppNode;
             }),
           });
         },
@@ -1398,10 +1436,11 @@ export const useDiagram = create<DiagramState>()(
           commit({ nodes: [...page().nodes, node] });
         },
 
-        addShape: (kind, position) => {
+        addShape: (kind, position, opts) => {
           get().snapshot();
+          const double = kind === 'door' && !!opts?.double;
           const size = kind === 'text' ? { width: 180, height: 40 } : kind === 'arrow' ? { width: 140, height: 50 } : kind === 'diamond' ? { width: 140, height: 100 }
-            : kind === 'door' ? { width: 80, height: 80 } : kind === 'window' ? { width: 120, height: 14 } : { width: 160, height: 80 };
+            : kind === 'door' ? (double ? { width: 160, height: 80 } : { width: 80, height: 80 }) : kind === 'window' ? { width: 120, height: 14 } : { width: 160, height: 80 };
           const plan = kind === 'door' || kind === 'window';
           const node: AppNode = {
             id: `s-${uid()}`,
@@ -1416,7 +1455,28 @@ export const useDiagram = create<DiagramState>()(
               textColor: theme()?.text ?? '#111827',
               fontSize: kind === 'text' ? 18 : 14,
               rotation: 0,
+              ...(double ? { double: true } : {}),
+              ...(kind === 'door' && !double && opts?.flip ? { flip: true } : {}),
               layer: activeLayer(cur()),
+            },
+          };
+          commit({ nodes: [...page().nodes.map((n) => ({ ...n, selected: false })), { ...node, selected: true }] });
+        },
+        addFixture: (kind, position) => {
+          const def = fixtureDef(kind);
+          if (!def) return;
+          get().snapshot();
+          const size = fixtureSize(kind, page().scale);
+          const node: AppNode = {
+            id: `s-${uid()}`,
+            type: 'shape',
+            position: { x: Math.round(position.x - size.width / 2), y: Math.round(position.y - size.height / 2) },
+            ...size,
+            style: { width: size.width, height: size.height },
+            data: {
+              kind: 'fixture', fixture: kind, text: '',
+              fill: '#ffffff', stroke: theme()?.line ?? '#374151', textColor: theme()?.text ?? '#111827',
+              fontSize: 12, rotation: 0, lineWidth: 1.5, layer: activeLayer(cur()),
             },
           };
           commit({ nodes: [...page().nodes.map((n) => ({ ...n, selected: false })), { ...node, selected: true }] });
@@ -2338,7 +2398,7 @@ export const useDiagram = create<DiagramState>()(
               const d = n.data;
               if (d.kind === 'callout') return { ...n, data: { ...d, fill: t.calloutFill, stroke: t.calloutLine, textColor: t.text } };
               if (d.kind === 'text') return { ...n, data: { ...d, textColor: t.text } };
-              if (d.kind === 'door' || d.kind === 'window') return { ...n, data: { ...d, stroke: t.line } };
+              if (d.kind === 'door' || d.kind === 'window' || d.kind === 'fixture') return { ...n, data: { ...d, stroke: t.line } };
               return { ...n, data: { ...d, fill: d.fill === 'transparent' ? d.fill : t.fill, stroke: d.stroke === 'transparent' ? d.stroke : t.line, textColor: t.text } };
             });
           };
