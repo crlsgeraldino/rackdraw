@@ -1,6 +1,6 @@
 'use client';
 
-import { fixtureDef, fixtureParts } from '@/lib/fixtures';
+import { fixtureDef, fixtureParts, wallGapBox } from '@/lib/fixtures';
 import { notify } from '@/components/MessageHost';
 import { Handle, NodeResizer, Position, useInternalNode, useReactFlow, type NodeProps } from '@xyflow/react';
 import { useBatchedUpdateNodeInternals } from './useBatchedNodeInternals';
@@ -559,14 +559,18 @@ function outline(d: ShapeData, w: number, h: number, common: OutlineProps) {
     case 'table': return null;
     case 'fixture': {
       // Stairs, cubicles, desks…: their outlines, desk tops lightly shaded in the line colour.
-      const k = fixtureDef(d.fixture)?.kind;
-      if (!k) return <rect x={1} y={1} width={w - 2} height={h - 2} {...common} />;
+      const def = fixtureDef(d.fixture);
+      const k = def?.kind;
+      if (!def || !k) return <rect x={1} y={1} width={w - 2} height={h - 2} {...common} />;
+      // Set into a wall: the part of the wall it replaces is cut out (the page colour over the wall).
+      const gap = def.wall && d.wallGap ? wallGapBox(def, w, h, d.wallGap) : null;
       return (
         <g strokeLinejoin="round" strokeLinecap="round">
+          {gap && <rect x={gap.x} y={gap.y} width={gap.w} height={gap.h} style={{ fill: 'var(--nc-page, #ffffff)' }} stroke="none" />}
           {fixtureParts(k, w, h).map((p, i) => {
             const pts = p.pts.map(([x, y]) => `${x},${y}`).join(' ');
             const fill = p.fill === 'shape' ? common.fill : p.fill === 'tint' ? d.stroke : 'none';
-            const props = { fill, fillOpacity: p.fill === 'tint' ? 0.12 : p.fill === 'shape' ? common.fillOpacity : undefined, stroke: d.stroke, strokeWidth: common.strokeWidth * (p.weight ?? 1), strokeDasharray: common.strokeDasharray, vectorEffect: 'non-scaling-stroke' as const };
+            const props = { fill, fillOpacity: p.fill === 'tint' ? 0.12 : p.fill === 'shape' ? common.fillOpacity : undefined, stroke: d.stroke, strokeWidth: common.strokeWidth * (p.weight ?? 1), strokeDasharray: p.dashed ? '5 3' : common.strokeDasharray, vectorEffect: 'non-scaling-stroke' as const };
             return p.closed ? <polygon key={i} points={pts} {...props} /> : <polyline key={i} points={pts} {...props} fill="none" />;
           })}
         </g>

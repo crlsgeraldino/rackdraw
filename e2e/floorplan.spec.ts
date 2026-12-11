@@ -1,6 +1,7 @@
 /**
  * 1.27.0 floor plans in the real app: stairs and cubicles from the Shapes window, a seat label, turning by the angle
  * box, the slider and Rotate Right, left and right doors and a double door at any angle, and the Visio export carrying the turned items.
+ * 1.28.0: a sliding door set into a wall (the wall cut where it goes), Shapes window search finding the new shapes.
  */
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -62,6 +63,24 @@ test('stairs, cubicles and turned doors go on a floor plan and into Visio', asyn
     await expect(props.getByLabel('Angle (degrees)')).toHaveValue('200');
     await expect(fixtures.last().locator('svg line')).toHaveCount(4);
 
+    // A wall, then a sliding door dropped on it: it goes into the wall, cutting it where it is.
+    const wallTile = page.getByRole('button', { name: 'Wall: add to the page', exact: true });
+    await wallTile.scrollIntoViewIfNeeded();
+    await wallTile.press('Enter');
+    const search = page.getByLabel('Search shapes');
+    await search.fill('sliding');
+    const sliding = page.getByRole('button', { name: 'Sliding door: add to the page', exact: true });
+    await expect(page.getByRole('button', { name: 'Toilet: add to the page', exact: true })).toHaveCount(0);
+    await sliding.press('Enter');
+    await expect(fixtures).toHaveCount(before + 6);
+    await expect(props.getByText(/Floor plan · Sliding door/)).toBeVisible();
+    await expect(fixtures.last().locator('rect[style*="--nc-page"]')).toHaveCount(1);
+    // The search finds the restroom shapes under their heading.
+    await search.fill('toilet');
+    await expect(page.getByText('Restrooms and Break Room')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Toilet stall: add to the page', exact: true })).toBeVisible();
+    await search.fill('');
+
     // Visio: the fixtures and the turned door are in the drawing, tagged so RackDraw opens them again.
     const file = await exportAs(a, 'Visio drawing (.vsdx)');
     if (process.env.RD_KEEP_VSDX) fs.copyFileSync(file, process.env.RD_KEEP_VSDX);
@@ -72,6 +91,8 @@ test('stairs, cubicles and turned doors go on a floor plan and into Visio', asyn
     expect(xml).toContain('C-12');
     expect(xml).toMatch(/N="Value" V="135"/);
     expect(xml).toContain('Double door');
+    expect(xml).toMatch(/V="door-sliding"/);
+    expect(xml).toContain('Wall gap');
 
     // Opened again in RackDraw: the same shapes come back, the unlabelled stairs too, at their angles.
     const shapes = await fixtures.count();
@@ -85,6 +106,8 @@ test('stairs, cubicles and turned doors go on a floor plan and into Visio', asyn
     await expect(page.locator('.react-flow__node-shape div[style*="rotate(30deg)"]').first()).toBeAttached();
     await expect(page.locator('.react-flow__node-shape div[style*="rotate(135deg)"]').first()).toBeAttached();
     await expect(page.locator('.react-flow__node-shape div[style*="rotate(200deg)"]').first().locator('svg line')).toHaveCount(4);
+    // The sliding door is still cut into its wall.
+    await expect(page.locator('.react-flow__node-shape rect[style*="--nc-page"]')).toHaveCount(1);
     expect(a.errors).toEqual([]);
   } finally {
     await a.close();

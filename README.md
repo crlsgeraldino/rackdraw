@@ -435,6 +435,21 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
   and a reception desk. They are placed true to the page's drawing scale (16 px per foot without one), the right
   panel shows their real size, and their handles resize them. Type a seat or desk label like **C-12** on a cubicle
   or desk. Visio exports draw them and keep them, so RackDraw opens them again.
+- **Visio's office floor-plan shapes** (Shapes window, under their own headings, or Insert → Floor Plan → Furniture):
+  - *Doors, Openings and Columns*: sliding, pocket, bi-fold, overhead (garage or dock) and revolving doors and a
+    plain opening, which snap onto a wall and cut it where they go (dropped above or below it, the room side follows),
+    and square and round columns.
+  - *Building Core*: spiral stairs, a stair landing, a ramp and an escalator, beside the stairs and elevator.
+  - *Cubicles*: straight and U-shaped workstations, a panel you can stretch to any length and a pedestal.
+  - *Office Furniture*: racetrack, boat, round and training tables with their seats, a plain table, a credenza,
+    vertical and lateral file cabinets, a bookshelf, a storage unit, a sofa, a 2-seat sofa, a lounge chair, a guest
+    chair and a stool.
+  - *Office Equipment*: a copier, a projector and screen, a whiteboard, a plant, a coat rack, a waste bin, and power
+    outlet and data jack symbols.
+  - *Restrooms and Break Room*: a toilet, a urinal, a toilet stall, a sink counter, a kitchen sink, a refrigerator, a
+    microwave, a water cooler, a coffee maker and a vending machine.
+  All are drawn by RackDraw (no Visio artwork), true to the page's scale, turn to any angle and go to PDF and Visio.
+  The Shapes window search finds them by name or heading.
 - **Turn anything to any angle**: doors, windows, stairs, furniture, devices and drawing shapes have a round handle
   above them that turns them smoothly all the way round (hold **Shift** for 15° steps), plus an *Angle* box and a
   turn slider in the right panel. **Rotate Left / Right**

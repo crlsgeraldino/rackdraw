@@ -1,11 +1,13 @@
 /*
+ * 1.28.0: Visio's office floor-plan shapes (more doors set into walls, columns, building core, cubicle parts, tables
+ * and storage, office equipment, restrooms and the break room).
  * 1.27.0 floor plans: stairs, an elevator, cubicles and furniture drawn true to the page's scale; doors, windows and
  * fixtures turning to any angle (smoothly by hand, Shift for 15° steps); double doors; several items turning together; doors and windows
  * snapping into walls drawn at an angle; turned items still counted by the Wi-Fi estimate.
  */
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { FIXTURES, fixtureParts, fixtureSize, PX_PER_FT, turnPoint } from '../src/lib/fixtures';
+import { FIXTURE_GROUPS, FIXTURES, fixtureDef, fixtureParts, fixtureSize, PX_PER_FT, turnPoint, wallGapBox } from '../src/lib/fixtures';
 import { itemsInWall, snapIntoWall } from '../src/lib/floorplan';
 import { activePage } from '../src/lib/project';
 import { snapAngle, turnedBox, unturnBox } from '../src/lib/rotation';
@@ -267,3 +269,78 @@ describe('Wi-Fi openings', () => {
   });
 });
 
+describe('1.28.0 floor-plan shapes', () => {
+  it('every shape has its own kind and a Shapes window heading, and every heading has shapes', () => {
+    assert.equal(new Set(FIXTURES.map((f) => f.kind)).size, FIXTURES.length);
+    for (const f of FIXTURES) assert.ok(FIXTURE_GROUPS.some((g) => g.group === f.group), f.kind);
+    for (const g of FIXTURE_GROUPS) assert.ok(FIXTURES.some((f) => f.group === g.group), g.title);
+    assert.ok(FIXTURES.length >= 60);
+  });
+  it('the tables have their seats', () => {
+    const seatsOf = (k: Parameters<typeof fixtureParts>[0], w: number, h: number) => fixtureParts(k, w, h).filter((p) => p.closed && p.fill === 'shape').length;
+    assert.equal(seatsOf('table-racetrack', 224, 112), 10);
+    assert.equal(seatsOf('table-boat', 256, 112), 12);
+    assert.equal(seatsOf('table-round', 96, 96), 4);
+    assert.equal(seatsOf('table-training', 96, 64), 2);
+  });
+  it('the overhead door and the pocket draw dashed; only the pocket door leaves part of the wall standing', () => {
+    assert.ok(fixtureParts('door-overhead', 160, 32).some((p) => p.dashed));
+    assert.ok(fixtureParts('door-pocket', 96, 16).some((p) => p.dashed));
+    assert.deepEqual(wallGapBox(fixtureDef('door-pocket')!, 96, 16, 8), { x: 0, y: 4, w: 48, h: 8 });
+    assert.deepEqual(wallGapBox(fixtureDef('door-sliding')!, 96, 16, 8), { x: 0, y: 4, w: 96, h: 8 });
+    assert.deepEqual(FIXTURES.filter((f) => f.wall).map((f) => f.kind), ['door-sliding', 'door-pocket', 'door-bifold', 'door-overhead', 'door-revolving', 'opening']);
+  });
+});
+
+describe('doors set into walls', () => {
+  const h = wall('h', 0, 100, 400, 0), v = wall('v', 100, 0, 0, 400);
+  it('centre on a level wall, the room side where they were dropped', () => {
+    assert.deepEqual(snapIntoWall('inwall', { x: 50, y: 70, w: 96, h: 16 }, [h]), { box: { x: 50, y: 92, w: 96, h: 16 }, rotation: 0, thickness: 8 });
+    assert.deepEqual(snapIntoWall('inwall', { x: 50, y: 105, w: 96, h: 16 }, [h]), { box: { x: 50, y: 92, w: 96, h: 16 }, rotation: 180, thickness: 8 });
+  });
+  it('turn 90 or 270 on an upright wall, centred on it', () => {
+    const r = snapIntoWall('inwall', { x: 105, y: 150, w: 96, h: 16 }, [v])!;
+    assert.equal(r.rotation, 90);
+    assert.deepEqual(r.box, { x: 52, y: 150, w: 96, h: 16 });
+    assert.equal(snapIntoWall('inwall', { x: -10, y: 150, w: 96, h: 16 }, [v])!.rotation, 270);
+  });
+  it('already on the wall, keep the side they face (so they move with it either way round)', () => {
+    for (const rot of [0, 180]) {
+      const d = shape('s', 'fixture', 50, 92, 96, 16, { fixture: 'door-overhead', rotation: rot });
+      assert.deepEqual(itemsInWall(h, [h, d]), ['s'], `at ${rot}`);
+    }
+    for (const rot of [90, 270]) {
+      const d = shape('s', 'fixture', 52, 150, 96, 16, { fixture: 'door-sliding', rotation: rot });
+      assert.deepEqual(itemsInWall(v, [v, d]), ['s'], `at ${rot}`);
+    }
+    // Furniture is never in a wall.
+    assert.deepEqual(itemsInWall(h, [h, shape('c', 'fixture', 50, 92, 96, 16, { fixture: 'desk' })]), []);
+  });
+  it('lie centred along a wall at an angle', () => {
+    const diag = wall('d', 0, 0, 300, 300);
+    const a = snapIntoWall('inwall', { x: 100, y: 100, w: 96, h: 16 }, [diag])!;
+    assert.deepEqual([a.box.w, a.box.h], [96, 16]);
+    close(a.box.x + 48, a.box.y + 8, 1.5); // centre on y = x
+    assert.equal((a.rotation % 180 + 180) % 180, 45);
+    const d = shape('s', 'fixture', a.box.x, a.box.y, 96, 16, { fixture: 'door-sliding', rotation: a.rotation });
+    assert.deepEqual(itemsInWall(diag, [diag, d]), ['s']);
+  });
+  it('Add drops one into a wall nearby, cut into it; one dropped in the open stays put', () => {
+    load([h]);
+    S().addFixture('door-sliding', { x: 200, y: 90 });
+    const s = page().nodes.at(-1) as ShapeNode;
+    assert.equal(s.data.fixture, 'door-sliding');
+    assert.equal(s.data.wallGap, 8);
+    assert.equal(s.data.rotation, 0);
+    close(s.position.y + (s.height ?? 0) / 2, 100, 0.6);
+    S().undo();
+    assert.equal(page().nodes.length, 1);
+    S().addFixture('door-sliding', { x: 200, y: 400 });
+    const t = page().nodes.at(-1) as ShapeNode;
+    assert.equal(t.data.wallGap, undefined);
+    // Moving it onto the wall later sets it in.
+    useDiagram.setState((st) => ({ projects: { p1: { ...st.projects.p1, pages: st.projects.p1.pages.map((p) => ({ ...p, nodes: p.nodes.map((n) => (n.id === t.id ? { ...n, position: { x: 150, y: 95 } } : n)) })) } } }));
+    assert.equal(S().snapDoorWindow(t.id), true);
+    assert.equal((page().nodes.find((n) => n.id === t.id) as ShapeNode).data.wallGap, 8);
+  });
+});

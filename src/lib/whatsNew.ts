@@ -11,6 +11,19 @@ export interface ReleaseNotes {
 
 export const RELEASES: ReleaseNotes[] = [
   {
+    version: '1.28.0',
+    title: "Visio's office floor-plan shapes: more doors, conference tables, storage, restrooms and the break room",
+    items: [
+      'Sliding, pocket, bi-fold, overhead and revolving doors and a plain opening snap onto a wall and cut it where they go (Shapes window → Doors, Openings and Columns).',
+      'Square and round columns, spiral stairs, a stair landing, a ramp and an escalator (Shapes window → Building Core).',
+      'Straight and U-shaped workstations, a cubicle panel you can stretch to any length and a pedestal (Shapes window → Cubicles).',
+      'Racetrack, boat, round and training tables with seats, file cabinets, a bookshelf, a credenza, storage, sofas, a lounge chair, a guest chair and a stool (Shapes window → Office Furniture).',
+      'A copier, a projector and screen, a whiteboard, plants, a coat rack, a waste bin, and power outlet and data jack symbols (Shapes window → Office Equipment).',
+      'A toilet, urinal, toilet stall, sink counter, kitchen sink, refrigerator, microwave, water cooler, coffee maker and vending machine (Shapes window → Restrooms and Break Room).',
+      'All of them are in Insert → Floor Plan → Furniture too, and the Shapes window search finds them by name.',
+    ],
+  },
+  {
     version: '1.27.0',
     title: 'Stairs, cubicles, furniture and double doors on floor plans; turn anything all the way round',
     items: [
