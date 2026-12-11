@@ -4,6 +4,7 @@
  */
 import { cleanChangeLog } from './changeLog';
 import { cleanAccess, cleanContacts, cleanRenewals } from './clientInfo';
+import { JACKET_USES, JACKETS } from './cableAdvice';
 import { cleanCameraView } from './cameraView';
 import { cleanPhotos } from './photos';
 import { migrateProject } from './project';
@@ -62,6 +63,7 @@ function cleanCable(d: unknown) {
   out.cable = typeof out.cable === 'string' && out.cable ? out.cable : 'Cat6';
   for (const k of ['labelAt', 'weight']) if (out[k] !== undefined && !finite(out[k])) delete out[k];
   if (out.showLength !== undefined) out.showLength = out.showLength === true;
+  if (out.jacket !== undefined && !JACKETS.some((j) => j.value === out.jacket)) delete out.jacket;
   delete out.via; // worked out when drawn
   return out;
 }
@@ -80,7 +82,7 @@ function cleanDevice(d: Record<string, unknown>) {
   if (out.labelFields !== undefined && !(Array.isArray(out.labelFields) && out.labelFields.every((f) => typeof f === 'string'))) delete out.labelFields;
   if (out.labelOffset !== undefined && !(isObj(out.labelOffset) && finite(out.labelOffset.x) && finite(out.labelOffset.y))) delete out.labelOffset;
   if (out.rotation !== undefined && !finite(out.rotation)) delete out.rotation;
-  for (const k of ['powerW', 'weightLb']) if (out[k] !== undefined && !finite(out[k])) delete out[k];
+  for (const k of ['powerW', 'weightLb', 'price', 'installHours']) if (out[k] !== undefined && !(finite(out[k]) && (out[k] as number) >= 0)) delete out[k];
   if (isObj(out.ups)) { const u = { ...out.ups }; for (const k of ['capacityW', 'runtimeHalfMin']) if (u[k] !== undefined && !finite(u[k])) delete u[k]; out.ups = u; }
   if (isObj(out.circuit) && out.circuit.monthlyCost !== undefined && !finite(out.circuit.monthlyCost)) out.circuit = { ...out.circuit, monthlyCost: undefined };
   if (out.showOn !== undefined && out.showOn !== 'rack') delete out.showOn;
@@ -200,6 +202,9 @@ export function sanitizeProject(raw: unknown, fallbackName = 'Imported client'):
     display: obj(p.display),
     dataLink: obj(p.dataLink),
     quote: obj(p.quote),
+    cableColors: isObj(p.cableColors)
+      ? Object.fromEntries(Object.entries(p.cableColors).filter(([k, v]) => JACKET_USES.some((u) => u.value === k) && JACKETS.some((j) => j.value === v))) as Project['cableColors']
+      : undefined,
     compliance: obj(p.compliance),
     headerFooter: headerFooter && strings(headerFooter.header) && strings(headerFooter.footer) ? headerFooter : undefined,
     titleBlock: titleBlock ? { ...titleBlock, revisions: list(titleBlock.revisions) } : undefined,

@@ -66,7 +66,7 @@ describe('prices', () => {
   });
   it('counts a price of 0 as priced', () => {
     const q = priceQuote([{ title: 'Equipment', rows: [{ key: 'k', item: 'Free thing', detail: '', qty: 2, unit: 'each' }] }],
-      { copperRuns: 0, fiberRuns: 0, rackDevices: 0, endpoints: 0, racks: 0, cords: 0 }, { k: 0 });
+      { copperRuns: 0, fiberRuns: 0, rackDevices: 0, endpoints: 0, racks: 0, cords: 0, deviceHours: 0 }, { k: 0 });
     assert.equal(q.unpriced, 0);
     assert.equal(q.materials, 0);
   });

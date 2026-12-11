@@ -84,7 +84,12 @@ switch ports, and flags the ones nearly full or above 80%. **File → New** show
   back and a sign-off; moves in the order they can be done (cables that swap ports flagged), and warnings for ports
   with too many cables and for equipment still powered from a UPS or PDU that comes out. Print, Word or CSV.
 - **Bill of Materials**: what to order (equipment, cable footage, patch cords, transceivers, jacks, racks), with a
-  price book, labor estimate, markup, tax and a Word / Excel quote; port and PoE capacity per switch.
+  price book, labor estimate, markup, tax and a Word / Excel quote; port and PoE capacity per switch. A device can
+  have its own price and install hours (Shape Data → Quote). Cords and cable are listed by jacket colour (automatic
+  from what each cable does, or the client's own scheme), and **Cable advice** recommends the type (Cat6a for 10G,
+  fiber past 100 m, DAC inside a rack) and the patch-cord length between devices in the same rack, with Apply all.
+- **Rack picker**: Shape Data → Rack puts a device in a rack (first free units, or on a shelf), moves it to another
+  unit, or takes it out.
 - **Labels**: cable labels, asset labels with QR codes, patch panel strips, on Avery sheets.
 - **Cable function and text**: every cable knows what it is for - WAN uplink, Uplink, Backbone, Access, Patch,
   Server link, Storage, Stacking, HA / sync, Management, Console - worked out from the devices and ports it connects

@@ -17,12 +17,12 @@ const cable = (id: string, a: string, ah: string, b: string, bh: string, data: R
 const project = (nodes: AppNode[], edges: CableEdge[], extra: Partial<Project> = {}): Project =>
   ({ id: 'p', name: 'P', activePageId: 'pg', createdAt: 0, updatedAt: 0, pages: [{ id: 'pg', name: 'N', kind: 'network', nodes, edges }], ...extra }) as Project;
 
-/** A patch panel with `old` existing drops of `oldFt` and one new drop of `newFt` to a planned AP. */
+/** A patch panel with `old` existing drops of `oldFt` and one new drop of `newFt` to a planned desk (the same blue cable). */
 function drops(old: number, oldFt: number, newFt: number) {
-  const nodes = [dev('pp', 'patch-panel-24'), dev('ap', 'access-point', { status: 'planned' })];
+  const nodes = [dev('pp', 'patch-panel-24'), dev('ap', 'workstation', { status: 'planned' })];
   const edges: CableEdge[] = [];
   for (let i = 0; i < old; i++) { nodes.push(dev(`pc${i}`, 'workstation')); edges.push(cable(`e${i}`, 'pp', `P${i + 1}`, `pc${i}`, 'NIC1', { length: `${oldFt} ft` })); }
-  edges.push(cable('new', 'pp', 'P24', 'ap', 'ETH', { length: `${newFt} ft` }));
+  edges.push(cable('new', 'pp', 'P24', 'ap', 'NIC1', { length: `${newFt} ft` }));
   return project(nodes, edges);
 }
 

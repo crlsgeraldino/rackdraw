@@ -217,6 +217,7 @@ function device(d: DeviceData, o: RedactOptions): DeviceData {
     if (o.notes) c = drop(c, ['notes']);
     x.circuit = c;
   }
+  if (o.money) x = drop(x, ['price']);
   if (o.notes) x = notesOff(x);
   if (o.myFields) x = drop(x, ['extraFields']);
   if (o.photos) x = drop(x, ['photos']);

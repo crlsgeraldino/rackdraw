@@ -13,7 +13,10 @@ import { isAccessPoint } from '@/lib/wifi';
 import { ApWifiFields, WallMaterialField } from './WifiPlan';
 import { CABLE_ROLES, CABLE_TAGS, edgeRole, roleLabel, type CableRole, type CableTag } from '@/lib/cableRole';
 import { CIRCUIT_KINDS, daysUntil, LIFE_STATES, stateOf, whenText, type CircuitInfo } from '@/lib/lifecycle';
-import { parsePrice } from '@/lib/quote';
+import { LABOR_TASKS, money, parsePrice } from '@/lib/quote';
+import { equipmentKey } from '@/lib/bom';
+import { isShelfDevice, rackUnitsOf } from '@/lib/autoRack';
+import { usePriceBook } from './usePriceBook';
 import { parseMeasureText, parseNumberText } from '@/lib/numberText';
 import { subnetUsage } from '@/lib/ipam';
 import { pathLength, tracePath } from '@/lib/trace';
@@ -27,7 +30,8 @@ import { useMemo, useRef, useState } from 'react';
 import { loadImageFile } from '@/lib/imageImport';
 import { CABLE_STYLES, DEFAULT_INFO_FIELDS, EXTRA_FIELD_SUGGESTIONS, INFO_BOX_FIELDS, type ExtraField, type InfoBoxPorts, type InfoBoxSettings, DEFAULT_LABEL_FIELDS, isDocumented, type PortData, type PortDef, PORT_SPEEDS, POE_CLASSES, PORT_STATUSES, type PortStatus, DEVICE_LABEL_FIELDS, DEVICE_STATUSES, type CableEdge, type DeviceLabelField, type BackdropNode, type CableArrows, type CableData, type CableRoute, type CableType, type DeviceNode, type ShapeData, type ShapeNode, patternOf, type LinePattern, type ExtraLink } from '@/lib/types';
 import { allDevices } from '@/lib/project';
-import { findStencil, useCurrentPage, useCurrentProject, useDiagram, useStencil } from '@/store/useDiagramStore';
+import { findStencil, getStencil, useCurrentPage, useCurrentProject, useDiagram, useStencil } from '@/store/useDiagramStore';
+import { adviseCable, isPhysical, JACKETS, jacketLabel, rackSpots, type Jacket } from '@/lib/cableAdvice';
 import { activePage } from '@/lib/project';
 import { PAGE_LINK, resolveLink } from '@/lib/links';
 import { ArrangeButtons } from './ArrangeMenu';
@@ -146,7 +150,7 @@ function NextFreeIp({ onPick }: { onPick: (ip: string) => void }) {
  * A number field that keeps exactly what is typed ("49.", "1,0") until it is left (or Enter), then stores the number:
  * turning each keystroke into a number made decimals and thousands impossible to type.
  */
-function NumField({ label, value, onChange, price, signed, unit }: { label: string; value?: number; onChange: (v: number | undefined) => void; price?: boolean; signed?: boolean; unit?: 'W' | 'lb' }) {
+function NumField({ label, value, onChange, price, signed, unit, placeholder, title }: { label: string; value?: number; onChange: (v: number | undefined) => void; price?: boolean; signed?: boolean; unit?: 'W' | 'lb'; placeholder?: string; title?: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
@@ -158,11 +162,13 @@ function NumField({ label, value, onChange, price, signed, unit }: { label: stri
     setDraft(null);
   };
   return (
-    <label className="mb-2 block">
+    <label className="mb-2 block min-w-0 flex-1" title={title}>
       <span className="mb-0.5 block text-[11px] font-medium text-gray-500">{label}</span>
       <input
         className="w-full rounded border border-gray-300 px-2 py-1 font-mono text-sm outline-none focus:border-blue-500"
         inputMode="decimal"
+        aria-label={label}
+        placeholder={placeholder}
         value={draft ?? (value === undefined ? '' : String(value))}
         onFocus={armSnapshot}
         onChange={(e) => setDraft(e.target.value)}
@@ -279,6 +285,63 @@ function CameraSection({ node }: { node: DeviceNode }) {
   );
 }
 
+/** Which rack a device is in and at what unit: pick one to mount it there (first free unit), or none to take it out. */
+function RackPicker({ node }: { node: DeviceNode }) {
+  const racks = useCurrentProject().racks ?? [];
+  const setDeviceRack = useDiagram((s) => s.setDeviceRack);
+  const mount = racks.flatMap((rack) => rack.items.filter((it) => it.nodeId === node.id).map((item) => ({ rack, item })))[0];
+  const [msg, setMsg] = useState('');
+  const go = (rackId: string | null, u?: number) => {
+    const ok = setDeviceRack(node.id, rackId, u);
+    setMsg(ok ? '' : rackId ? (u === undefined ? 'No free space for it in that rack.' : `It doesn't fit at U${u}.`) : '');
+  };
+  return (
+    <div className="mb-2">
+      <div className="flex gap-2">
+        <label className="block min-w-0 flex-1">
+          <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Rack</span>
+          <select className="w-full rounded border border-gray-300 px-1.5 py-1 text-sm" aria-label="Rack" value={mount?.rack.id ?? ''} onChange={(e) => go(e.target.value || null)}>
+            <option value="">Not in a rack</option>
+            {racks.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </label>
+        {mount && !mount.item.shelf && !mount.item.zeroU && (
+          <NumField label="Unit (bottom)" value={mount.item.u} title="The lowest rack unit it takes" onChange={(v) => { if (v !== undefined && v >= 1) go(mount.rack.id, Math.round(v)); }} />
+        )}
+      </div>
+      {msg && <p className="mt-0.5 text-[11px] text-amber-700" role="status">{msg}</p>}
+    </div>
+  );
+}
+
+/** What this device costs on the quote and how long it takes to install, when it differs from the usual. */
+function QuoteSection({ node }: { node: DeviceNode }) {
+  const project = useCurrentProject();
+  const update = useDiagram((s) => s.updateNodeData);
+  const snapshot = useDiagram((s) => s.snapshot);
+  const stencil = useStencil(node.data.stencilId);
+  const { prices } = usePriceBook();
+  const d = node.data;
+  const key = equipmentKey(node, stencil ?? undefined);
+  const book = key ? prices[key] : undefined;
+  const currency = project.quote?.currency ?? 'USD';
+  const task = stencil?.rackUnits ? 'rackDevices' : 'endpoints';
+  const usual = project.quote?.hours?.[task] ?? LABOR_TASKS.find((t) => t.key === task)?.hours;
+  return (
+    <Section title="Quote">
+      <div className="flex gap-2">
+        <NumField label="Unit price" price value={d.price} placeholder={book !== undefined ? money(book, currency) : 'price book'}
+          title="This device's own price on the quote. Leave empty to use the price book's price for its model (Data → Bill of Materials)."
+          onChange={(v) => { snapshot(); update(node.id, { price: v }); }} />
+        <NumField label="Install hours" value={d.installHours} placeholder={usual !== undefined ? `${usual} h` : ''}
+          title="Hours to install and set up this device. Leave empty to use the quote's hours per device."
+          onChange={(v) => { snapshot(); update(node.id, { installHours: v }); }} />
+      </div>
+      <p className="text-[11px] text-gray-400">Empty fields use the price book and the quote&apos;s usual hours.</p>
+    </Section>
+  );
+}
+
 function DeviceProps({ node }: { node: DeviceNode }) {
   const project = useCurrentProject();
   const pg = useCurrentPage();
@@ -359,15 +422,15 @@ function DeviceProps({ node }: { node: DeviceNode }) {
           <NumField label="Runtime ½ load (min)" value={d.ups?.runtimeHalfMin} onChange={(v) => update(node.id, { ups: { ...d.ups, runtimeHalfMin: v } })} />
         </div>
       )}
-      {mount ? (
+      {(project.racks ?? []).length > 0 && (mount || (stencil && (rackUnitsOf(stencil) > 0 || isShelfDevice(stencil)))) && <RackPicker node={node} />}
+      {mount && (
         <p className="mb-2 text-xs text-gray-600">
           Mounted in <button className="font-medium text-blue-600 hover:underline" onClick={() => { selectRack(mount.rack.id); selectRackItem(mount.item.id); setView('racks'); }}>{mount.rack.name} · {rackLabel(mount.item)}</button>
         </p>
-      ) : (project.racks ?? []).length ? (
-        <p className="mb-2 text-xs text-gray-400">Not in a rack. Use the Racks view to mount it.</p>
-      ) : null}
+      )}
       <Field label="Notes" value={d.notes} onChange={set('notes')} area />
       </Section>
+      <QuoteSection node={node} />
       <Section title={`Photos${d.photos?.length ? ` (${d.photos.length})` : ''}`}>
         <PhotoStrip photos={d.photos ?? []} subject={d.name || 'this device'} onChange={(photos) => { snapshot(); update(node.id, { photos: photos.length ? photos : undefined }); }} />
       </Section>
@@ -959,6 +1022,7 @@ function CableProps({ edge }: { edge: CableEdge }) {
       <CableFunction edges={[edge]} />
       <CableLength id={id} data={data} />
       <CableSpeed edge={edge} />
+      <CableAdviceBox edge={edge} />
       <label className="mb-2 block">
         <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Change <span className="font-normal text-gray-400">(current vs proposed)</span></span>
         <select className="w-full rounded border border-gray-300 px-1.5 py-1 text-sm" value={data.change ?? ''} onChange={(e) => { snapshot(); update(id, { change: (e.target.value || undefined) as CableData['change'] }); }}>
@@ -989,6 +1053,40 @@ function CableProps({ edge }: { edge: CableEdge }) {
         </label>
       </div>
       <LayerSelect value={data.layer} onChange={(layer) => { snapshot(); update(id, { layer }); }} />
+    </>
+  );
+}
+
+/** The jacket colour to order, and what the cable should be (type, cord length) from what it connects, with Apply. */
+function CableAdviceBox({ edge }: { edge: CableEdge }) {
+  const project = useCurrentProject();
+  const pg = useCurrentPage();
+  const update = useDiagram((s) => s.updateEdgeData);
+  const snapshot = useDiagram((s) => s.snapshot);
+  const data = (edge.data ?? { cable: 'Cat6' }) as CableData;
+  const spots = useMemo(() => rackSpots(project), [project.racks]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!isPhysical(data.cable ?? 'Cat6')) return null;
+  const adv = adviseCable(edge, pg.nodes, getStencil, spots, project.cableColors);
+  const auto = adviseCable({ ...edge, data: { ...data, jacket: undefined } }, pg.nodes, getStencil, spots, project.cableColors).jacket;
+  const patch: Partial<CableData> = { ...(adv.type ? { cable: adv.type } : {}), ...(adv.cordFt !== undefined ? { length: `${adv.cordFt} ft` } : {}) };
+  const tips = [adv.type && `${adv.type}: ${adv.why}`, adv.cordFt !== undefined && `${adv.cordFt} ft cord (in the same rack)`].filter(Boolean) as string[];
+  return (
+    <>
+      <label className="mb-2 block" title="The colour of the cable to order (Bill of Materials). Automatic follows what the cable does: blue data, yellow PoE, red uplinks, green WAN…">
+        <span className="mb-0.5 block text-[11px] font-medium text-gray-500">Jacket colour</span>
+        <select className="w-full rounded border border-gray-300 px-1.5 py-1 text-sm" aria-label="Jacket colour" value={data.jacket ?? ''}
+          onChange={(e) => { snapshot(); update(edge.id, { jacket: (e.target.value || undefined) as Jacket | undefined }); }}>
+          <option value="">Automatic ({jacketLabel(auto)?.toLowerCase() ?? 'none'})</option>
+          {JACKETS.map((j) => <option key={j.value} value={j.value}>{j.label}</option>)}
+        </select>
+      </label>
+      {tips.length > 0 && (
+        <div className="mb-2 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-900" role="note" aria-label="Cable recommendation">
+          <div className="font-medium">Recommended</div>
+          {tips.map((t) => <div key={t}>{t}</div>)}
+          <button className="mt-1 rounded border border-amber-300 bg-white px-2 py-0.5 text-xs hover:bg-amber-100" onClick={() => { snapshot(); update(edge.id, patch); }}>Apply</button>
+        </div>
+      )}
     </>
   );
 }

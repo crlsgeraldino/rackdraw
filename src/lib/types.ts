@@ -226,6 +226,10 @@ export interface DeviceData extends Record<string, unknown>, NodeExtras, TextLoo
   rotation?: number;
   /** An outline round the device (Home → Line / Weight); missing = none. */
   border?: DeviceBorder;
+  /** This device's own unit price for the quote (Shape Data → Quote); missing = the price book's price for its model. */
+  price?: number;
+  /** Hours to install and set up this device (Shape Data → Quote); missing = the quote's hours per device of its kind. */
+  installHours?: number;
 }
 
 export interface DeviceBorder {
@@ -554,6 +558,8 @@ export interface CableData extends Record<string, unknown>, TextLook {
   role?: import('./cableRole').CableRole | 'none';
   /** The text this cable shows; missing = the client's setting (Design → Cable Text). */
   tag?: import('./cableRole').CableTag;
+  /** Jacket colour to order (Bill of Materials); missing = the client's colour for what the cable does (lib/cableAdvice.ts). */
+  jacket?: import('./cableAdvice').Jacket;
 }
 
 export type DeviceStatus = 'active' | 'planned' | 'offline' | 'retired';
@@ -806,6 +812,8 @@ export interface Project {
   reports?: import('./report').ReportDef[];
   /** Cost estimate / quote settings (Data → Bill of Materials → Labor & quote). */
   quote?: import('./quote').QuoteSettings;
+  /** The client's cable colours by use (Bill of Materials → Cable advice); missing = the common scheme. */
+  cableColors?: Partial<Record<import('./cableAdvice').JacketUse, import('./cableAdvice').Jacket>>;
   /** Compliance scope and data flows (Data → Compliance; lib/compliance.ts). */
   compliance?: import('./compliance').Compliance;
   /** VLAN / IP plan (Data → IP Plan). */
