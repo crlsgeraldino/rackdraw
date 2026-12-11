@@ -1076,7 +1076,15 @@ function ShapeProps({ node }: { node: ShapeNode }) {
       {d.kind === 'door' && (
         <div className="mb-2">
           <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={!!d.double} onChange={(e) => useDiagram.getState().setDoubleDoor(node.id, e.target.checked)} /> Double door</label>
-          {!d.double && <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={!!d.flip} onChange={(e) => set({ flip: e.target.checked || undefined })} /> Swing the other way</label>}
+          {!d.double && (
+            <div className="mt-1 flex items-center gap-1 text-sm" role="group" aria-label="Hinge">
+              <span className="mr-1 text-[11px] font-medium text-gray-500">Hinge</span>
+              {([['Left', false], ['Right', true]] as const).map(([label, f]) => (
+                <button key={label} aria-pressed={!!d.flip === f} className={`rounded border px-2 py-0.5 text-xs ${!!d.flip === f ? 'border-blue-400 bg-blue-50' : 'border-gray-300 hover:bg-gray-50'}`}
+                  onClick={() => { if (!!d.flip !== f) set({ flip: f || undefined }); }}>{label}</button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {d.kind === 'door' && (

@@ -144,7 +144,7 @@ interface DiagramState {
   /** Space Shapes (Visio): puts exactly `gap` px between neighbouring selected items, left to right or top to bottom. */
   spaceSelected: (axis: 'h' | 'v', gap: number) => void;
   addNote: (position: { x: number; y: number }) => void;
-  addShape: (kind: ShapeKind, position: { x: number; y: number }, opts?: { double?: boolean }) => void;
+  addShape: (kind: ShapeKind, position: { x: number; y: number }, opts?: { double?: boolean; flip?: boolean }) => void;
   /** Makes a door a double door (twice as wide, same leaf length) or a single one again, about its middle. */
   setDoubleDoor: (id: string, on: boolean) => void;
   /** Adds a floor-plan fixture (stairs, cubicles, desks…) centred at `position`, true to the page's drawing scale. */
@@ -1456,6 +1456,7 @@ export const useDiagram = create<DiagramState>()(
               fontSize: kind === 'text' ? 18 : 14,
               rotation: 0,
               ...(double ? { double: true } : {}),
+              ...(kind === 'door' && !double && opts?.flip ? { flip: true } : {}),
               layer: activeLayer(cur()),
             },
           };

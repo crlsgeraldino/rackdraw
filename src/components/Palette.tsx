@@ -397,7 +397,8 @@ export function Palette() {
           <div className="grid grid-cols-3 gap-1">
             {[
               { id: '__wall', label: 'Wall', title: 'Drag onto the page, then drag its ends', icon: <path d="M3 11h28" stroke="#4b5563" strokeWidth="5" /> },
-              { id: '__shape:door', label: 'Door', title: 'Door with its swing; rotate or flip it in the panel', icon: <><path d="M10 19V5" stroke="#374151" strokeWidth="2.5" /><path d="M10 5A14 14 0 0 1 24 19" stroke="#374151" fill="none" /><path d="M10 19h14" stroke="#374151" strokeDasharray="2 2" /></> },
+              { id: '__shape:door', label: 'Left door', title: 'Door hinged on the left (as drawn), with its swing', icon: <><path d="M10 19V5" stroke="#374151" strokeWidth="2.5" /><path d="M10 5A14 14 0 0 1 24 19" stroke="#374151" fill="none" /><path d="M10 19h14" stroke="#374151" strokeDasharray="2 2" /></> },
+              { id: '__door:right', label: 'Right door', title: 'Door hinged on the right (as drawn), with its swing', icon: <><path d="M24 19V5" stroke="#374151" strokeWidth="2.5" /><path d="M24 5A14 14 0 0 0 10 19" stroke="#374151" fill="none" /><path d="M10 19h14" stroke="#374151" strokeDasharray="2 2" /></> },
               { id: '__door:double', label: 'Double door', title: 'Double door: two leaves meeting in the middle', icon: <><path d="M3 19V7M31 19V7" stroke="#374151" strokeWidth="2.5" /><path d="M3 7A14 12 0 0 1 17 19M31 7A14 12 0 0 0 17 19" stroke="#374151" fill="none" /><path d="M3 19h28" stroke="#374151" strokeDasharray="2 2" /></> },
               { id: '__shape:window', label: 'Window', title: 'Window frame; stretch it along a wall', icon: <><rect x="3" y="8" width="28" height="6" fill="#fff" stroke="#374151" /><path d="M3 11h28" stroke="#374151" /></> },
             ].map((s) => (

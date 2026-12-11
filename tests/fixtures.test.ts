@@ -173,6 +173,26 @@ describe('walls at an angle', () => {
   });
 });
 
+describe('left and right doors', () => {
+  it('a right door is hinged on the right (flipped); a left door is not', () => {
+    load([]);
+    S().addShape('door', { x: 100, y: 100 });
+    S().addShape('door', { x: 300, y: 100 }, { flip: true });
+    const [l, r] = page().nodes as ShapeNode[];
+    assert.equal(l.data.flip, undefined);
+    assert.equal(r.data.flip, true);
+    assert.deepEqual([r.width, r.height], [80, 80]);
+  });
+  it('a right door still snaps into a wall and keeps its hinge side', () => {
+    const h = wall('h', 0, 100, 400, 0);
+    load([h, shape('d', 'door', 100, 30, 80, 80, { flip: true })]);
+    assert.equal(S().snapDoorWindow('d'), true);
+    const d = page().nodes.find((n) => n.id === 'd') as ShapeNode;
+    assert.equal(d.data.flip, true);
+    assert.deepEqual([d.position.y, d.data.rotation], [20, 0]);
+  });
+});
+
 describe('double doors', () => {
   const h = wall('h', 0, 100, 400, 0), v = wall('v', 100, 0, 0, 400);
   it('go on the page twice as wide as deep, and undo', () => {

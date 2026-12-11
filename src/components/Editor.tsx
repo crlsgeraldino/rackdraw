@@ -442,8 +442,9 @@ function Canvas() {
     if (id === '__measure') return useDiagram.getState().addMeasure({ x: pos.x - 100, y: pos.y });
     if (id === '__wall') return useDiagram.getState().addMeasure({ x: pos.x - 150, y: pos.y }, 'wall');
     if (id.startsWith('__fixture:')) return useDiagram.getState().addFixture(id.slice(10) as FixtureKind, pos);
-    if (id.startsWith('__shape:') || id === '__door:double') {
+    if (id.startsWith('__shape:') || id.startsWith('__door:')) {
       if (id === '__door:double') addShape('door', pos, { double: true });
+      else if (id === '__door:right') addShape('door', pos, { flip: true });
       else addShape(id.slice(8) as ShapeKind, pos);
       const made = activePage(useDiagram.getState().projects[useDiagram.getState().currentId]).nodes.at(-1);
       if (made) useDiagram.getState().snapDoorWindow(made.id);

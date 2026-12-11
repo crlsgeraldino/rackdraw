@@ -1,6 +1,6 @@
 /**
  * 1.27.0 floor plans in the real app: stairs and cubicles from the Shapes window, a seat label, turning by the angle
- * box, the slider and Rotate Right, a door and a double door at any angle, and the Visio export carrying the turned items.
+ * box, the slider and Rotate Right, left and right doors and a double door at any angle, and the Visio export carrying the turned items.
  */
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -32,7 +32,7 @@ test('stairs, cubicles and turned doors go on a floor plan and into Visio', asyn
     await expect(pod.locator('div[style*="rotate(30deg)"]').first()).toBeAttached();
 
     // A door, turned past the right angles with Rotate Right (90° from where it is).
-    const door = page.getByRole('button', { name: 'Door: add to the page', exact: true });
+    const door = page.getByRole('button', { name: 'Left door: add to the page', exact: true });
     await door.scrollIntoViewIfNeeded();
     await door.press('Enter');
     await expect(fixtures).toHaveCount(before + 3);
@@ -41,11 +41,22 @@ test('stairs, cubicles and turned doors go on a floor plan and into Visio', asyn
     await page.locator('header').getByRole('button', { name: 'Rotate Right' }).first().click();
     await expect(props.getByLabel('Angle (degrees)')).toHaveValue('135');
 
+    // A right door: hinged on the right (drawn mirrored); the Hinge buttons switch it.
+    const right = page.getByRole('button', { name: 'Right door: add to the page', exact: true });
+    await right.scrollIntoViewIfNeeded();
+    await right.press('Enter');
+    await expect(props.getByRole('button', { name: 'Right', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(fixtures.last().locator('g[transform^="matrix(-1"]')).toHaveCount(1);
+    await props.getByRole('button', { name: 'Left', exact: true }).click();
+    await expect(fixtures.last().locator('g[transform^="matrix(-1"]')).toHaveCount(0);
+    await props.getByRole('button', { name: 'Right', exact: true }).click();
+    await expect(fixtures).toHaveCount(before + 4);
+
     // A double door: two leaves, turned with the slider.
     const dbl = page.getByRole('button', { name: 'Double door: add to the page', exact: true });
     await dbl.scrollIntoViewIfNeeded();
     await dbl.press('Enter');
-    await expect(fixtures).toHaveCount(before + 4);
+    await expect(fixtures).toHaveCount(before + 5);
     await expect(props.getByLabel('Double door')).toBeChecked();
     await props.getByLabel('Turn (slider)').fill('200');
     await expect(props.getByLabel('Angle (degrees)')).toHaveValue('200');

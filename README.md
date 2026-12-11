@@ -425,6 +425,8 @@ Bug reports, Visio files that don't import well, ideas and pull requests are wel
   leaf and shortens its swing; 0 % draws the door closed. Kept in Visio exports, and partly open Visio doors come in
   at their angle.
 - **Walls at an angle**: doors and windows snap into those too, turned to the wall's angle.
+- **Left and right doors** (Shapes window → Floor Plan, or Insert → Floor Plan): hinged on the left or the right as
+  drawn. *Hinge: Left / Right* in the right panel switches any door.
 - **Double doors** (Shapes window → Floor Plan, or Insert → Floor Plan → Double Door): two leaves meeting in the
   middle, twice as wide as a door. They snap into walls and cut their doorway like doors; *Double door* in the right
   panel turns any door into one (and back). Visio exports keep them.
