@@ -1,6 +1,6 @@
 /*
  * 1.27.0 floor plans: stairs, an elevator, cubicles and furniture drawn true to the page's scale; doors, windows and
- * fixtures turning to any angle (15° steps by hand, Shift free); several items turning together; doors and windows
+ * fixtures turning to any angle (smoothly by hand, Shift for 15° steps); double doors; several items turning together; doors and windows
  * snapping into walls drawn at an angle; turned items still counted by the Wi-Fi estimate.
  */
 import { strict as assert } from 'node:assert';
@@ -71,12 +71,15 @@ describe('fixtures', () => {
 });
 
 describe('turning', () => {
-  it('the handle snaps to 15° steps; Shift turns to the degree', () => {
-    assert.equal(snapAngle(37, false), 30);
-    assert.equal(snapAngle(38, false), 45);
-    assert.equal(snapAngle(37.4, true), 37);
-    assert.equal(snapAngle(-10, false), 345);
-    assert.equal(snapAngle(359, false), 0);
+  it('the handle turns smoothly all the way round; Shift snaps to 15° steps', () => {
+    assert.equal(snapAngle(37.4, false), 37);
+    assert.equal(snapAngle(193, false), 193);
+    assert.equal(snapAngle(-10, false), 350);
+    assert.equal(snapAngle(359.6, false), 0);
+    assert.equal(snapAngle(37, true), 30);
+    assert.equal(snapAngle(38, true), 45);
+    assert.equal(snapAngle(-10, true), 345);
+    assert.equal(snapAngle(359, true), 0);
   });
   it('a turned box comes back from the box round it', () => {
     for (const deg of [0, 30, 45, 90, 135, 200, 315]) {
@@ -167,6 +170,69 @@ describe('walls at an angle', () => {
   it('straight walls still snap as before', () => {
     const hit = snapIntoWall('window', { x: 40, y: 95, w: 60, h: 14 }, [wall('h', 0, 100, 200, 0)]);
     assert.deepEqual(hit, { box: { x: 40, y: 96, w: 60, h: 8 }, rotation: 0, thickness: 8 });
+  });
+});
+
+describe('double doors', () => {
+  const h = wall('h', 0, 100, 400, 0), v = wall('v', 100, 0, 0, 400);
+  it('go on the page twice as wide as deep, and undo', () => {
+    load([]);
+    S().addShape('door', { x: 200, y: 200 }, { double: true });
+    const d = page().nodes[0] as ShapeNode;
+    assert.equal(d.data.double, true);
+    assert.deepEqual([d.width, d.height, d.position.x, d.position.y], [160, 80, 120, 160]);
+    S().undo();
+    assert.equal(page().nodes.length, 0);
+  });
+  it('snap into a straight wall with the whole opening on its line', () => {
+    const above = snapIntoWall('door', { x: 100, y: 30, w: 160, h: 80 }, [h], true)!;
+    assert.deepEqual(above, { box: { x: 100, y: 20, w: 160, h: 80 }, rotation: 0, thickness: 8 });
+    const below = snapIntoWall('door', { x: 100, y: 110, w: 160, h: 80 }, [h], true)!;
+    assert.deepEqual(below, { box: { x: 100, y: 100, w: 160, h: 80 }, rotation: 180, thickness: 8 });
+    // A vertical wall: turned 90°, the opening (bottom edge turned) on x = 100 across 160 px of wall.
+    const right = snapIntoWall('door', { x: 110, y: 100, w: 160, h: 80 }, [v], true)!;
+    assert.equal(right.rotation, 90);
+    const [ax, ay] = turnPoint([0, 80], 160, 80, 90), [bx, by] = turnPoint([160, 80], 160, 80, 90);
+    close(right.box.x + ax, 100); close(right.box.x + bx, 100);
+    close(Math.abs(by - ay), 160);
+    // The turned door lies to the right of the wall.
+    assert.ok(right.box.x + right.box.w / 2 > 100);
+    const left = snapIntoWall('door', { x: -60, y: 100, w: 160, h: 80 }, [v], true)!;
+    assert.equal(left.rotation, 270);
+    assert.ok(left.box.x + left.box.w / 2 < 100);
+  });
+  it('snap into an angled wall, centred off its line by half their depth', () => {
+    const diag = wall('d', 0, 0, 300, 300);
+    const a = snapIntoWall('door', { x: 120, y: 80, w: 120, h: 60 }, [diag], true)!;
+    assert.equal(a.box.w, 120); assert.equal(a.box.h, 60);
+    const cx = a.box.x + 60, cy = a.box.y + 30;
+    close(Math.abs(cx - cy) / Math.SQRT2, 30, 1.5);
+    const [ox, oy] = turnPoint([60, 60], 120, 60, a.rotation);
+    close(a.box.x + ox, a.box.y + oy, 1.5);
+  });
+  it('move with their wall', () => {
+    for (const [w, drop] of [[h, { x: 100, y: 30 }], [v, { x: 110, y: 100 }]] as const) {
+      const hit = snapIntoWall('door', { ...drop, w: 160, h: 80 }, [w], true)!;
+      const d = shape('dd', 'door', hit.box.x, hit.box.y, hit.box.w, hit.box.h, { rotation: hit.rotation, double: true });
+      assert.deepEqual(itemsInWall(w, [w, d]), ['dd']);
+    }
+  });
+  it('a door turns double and back about its middle, staying in its wall', () => {
+    const hit = snapIntoWall('door', { x: 100, y: 30, w: 80, h: 80 }, [h])!;
+    load([h, shape('d', 'door', hit.box.x, hit.box.y, hit.box.w, hit.box.h, { rotation: hit.rotation, flip: true })]);
+    S().setDoubleDoor('d', true);
+    let d = page().nodes.find((n) => n.id === 'd') as ShapeNode;
+    assert.equal(d.data.double, true);
+    assert.equal(d.data.flip, undefined);
+    assert.deepEqual([d.width, d.height], [160, 80]);
+    close(d.position.x + 80, hit.box.x + 40);
+    assert.deepEqual(itemsInWall(h, page().nodes), ['d']);
+    S().setDoubleDoor('d', false);
+    d = page().nodes.find((n) => n.id === 'd') as ShapeNode;
+    assert.equal(d.data.double, undefined);
+    assert.deepEqual([d.position.x, d.position.y, d.width, d.height], [hit.box.x, hit.box.y, 80, 80]);
+    S().undo();
+    assert.equal((page().nodes.find((n) => n.id === 'd') as ShapeNode).data.double, true);
   });
 });
 

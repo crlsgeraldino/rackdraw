@@ -530,7 +530,7 @@ export class VisioPackage {
 
       // A floor-plan fixture RackDraw saved: its tagged box (the outlines around it are drawn again by RackDraw), even
       // with no label to draw.
-      if (data['RackDraw shape'] === 'fixture') {
+      if (data['RackDraw shape'] === 'fixture' || (data['RackDraw shape'] === 'door' && data.Double === '1')) {
         items.push({ ...base, kind: 'box', fill: null, stroke: null });
         continue;
       }

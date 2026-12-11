@@ -1,6 +1,6 @@
 /**
  * 1.27.0 floor plans in the real app: stairs and cubicles from the Shapes window, a seat label, turning by the angle
- * box and Rotate Right, a door at any angle, and the Visio export carrying the turned items.
+ * box, the slider and Rotate Right, a door and a double door at any angle, and the Visio export carrying the turned items.
  */
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -41,6 +41,16 @@ test('stairs, cubicles and turned doors go on a floor plan and into Visio', asyn
     await page.locator('header').getByRole('button', { name: 'Rotate Right' }).first().click();
     await expect(props.getByLabel('Angle (degrees)')).toHaveValue('135');
 
+    // A double door: two leaves, turned with the slider.
+    const dbl = page.getByRole('button', { name: 'Double door: add to the page', exact: true });
+    await dbl.scrollIntoViewIfNeeded();
+    await dbl.press('Enter');
+    await expect(fixtures).toHaveCount(before + 4);
+    await expect(props.getByLabel('Double door')).toBeChecked();
+    await props.getByLabel('Turn (slider)').fill('200');
+    await expect(props.getByLabel('Angle (degrees)')).toHaveValue('200');
+    await expect(fixtures.last().locator('svg line')).toHaveCount(4);
+
     // Visio: the fixtures and the turned door are in the drawing, tagged so RackDraw opens them again.
     const file = await exportAs(a, 'Visio drawing (.vsdx)');
     if (process.env.RD_KEEP_VSDX) fs.copyFileSync(file, process.env.RD_KEEP_VSDX);
@@ -50,6 +60,7 @@ test('stairs, cubicles and turned doors go on a floor plan and into Visio', asyn
     expect(xml).toMatch(/V="cubicle-4"/);
     expect(xml).toContain('C-12');
     expect(xml).toMatch(/N="Value" V="135"/);
+    expect(xml).toContain('Double door');
 
     // Opened again in RackDraw: the same shapes come back, the unlabelled stairs too, at their angles.
     const shapes = await fixtures.count();
@@ -62,6 +73,7 @@ test('stairs, cubicles and turned doors go on a floor plan and into Visio', asyn
     await expect(fixtures.filter({ hasText: 'C-12' })).toHaveCount(1);
     await expect(page.locator('.react-flow__node-shape div[style*="rotate(30deg)"]').first()).toBeAttached();
     await expect(page.locator('.react-flow__node-shape div[style*="rotate(135deg)"]').first()).toBeAttached();
+    await expect(page.locator('.react-flow__node-shape div[style*="rotate(200deg)"]').first().locator('svg line')).toHaveCount(4);
     expect(a.errors).toEqual([]);
   } finally {
     await a.close();

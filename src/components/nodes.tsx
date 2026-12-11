@@ -597,19 +597,26 @@ function outline(d: ShapeData, w: number, h: number, common: OutlineProps) {
       return <polyline points={(d.points ?? []).map(([px, py]) => `${px * w},${py * h}`).join(' ')} {...common} fill={d.fill === 'transparent' ? 'none' : d.fill} strokeLinecap="round" strokeLinejoin="round" />;
     case 'diamond': return <polygon points={`${w / 2},1 ${w - 1},${h / 2} ${w / 2},${h - 1} 1,${h / 2}`} {...common} />;
     case 'door': {
-      // Floor-plan door: the leaf (hinged bottom-left, drawn open) and its swing arc; flip mirrors the swing.
-      const r = Math.min(w, h) - 2;
+      // Floor-plan door: the leaf (hinged bottom-left, drawn open) and its swing arc; flip mirrors the swing. A double
+      // door has two leaves meeting in the middle, the right one hinged bottom-right.
+      const r = (d.double ? Math.min(w / 2, h) : Math.min(w, h)) - (d.double ? 1 : 2);
       const g = d.flip ? `matrix(-1 0 0 1 ${w} 0)` : undefined;
       // Partly open: the leaf turned that far from the wall, the swing arc only that long.
       const th = (Math.max(0, Math.min(100, d.doorOpen ?? 100)) / 100) * (Math.PI / 2);
       const tip = [1 + r * Math.cos(th), h - 1 - r * Math.sin(th)];
-      return (
-        <g transform={g}>
-          {/* Set into a wall: the doorway is cut out of it (the page colour over the wall). */}
-          {d.wallGap ? <rect x={1} y={h - 1 - d.wallGap / 2} width={r} height={d.wallGap} style={{ fill: 'var(--nc-page, #ffffff)' }} stroke="none" /> : null}
+      const leaf = (
+        <>
           <line x1={1} y1={h - 1} x2={r + 1} y2={h - 1} stroke={d.stroke} strokeWidth={1} strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />
           <line x1={1} y1={h - 1} x2={tip[0]} y2={tip[1]} stroke={d.stroke} strokeWidth={3} vectorEffect="non-scaling-stroke" />
           {th > 0.001 && <path d={`M${tip[0]} ${tip[1]} A${r} ${r} 0 0 1 ${r + 1} ${h - 1}`} fill="none" stroke={d.stroke} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />}
+        </>
+      );
+      return (
+        <g transform={g}>
+          {/* Set into a wall: the doorway is cut out of it (the page colour over the wall). */}
+          {d.wallGap ? <rect x={1} y={h - 1 - d.wallGap / 2} width={d.double ? w - 2 : r} height={d.wallGap} style={{ fill: 'var(--nc-page, #ffffff)' }} stroke="none" /> : null}
+          {leaf}
+          {d.double && <g transform={`matrix(-1 0 0 1 ${w} 0)`}>{leaf}</g>}
         </g>
       );
     }
@@ -898,7 +905,7 @@ function DeviceRotateHandle({ id }: { id: string }) {
         ref={node}
         className="nc-ui nodrag nopan absolute left-1/2 h-3 w-3 -translate-x-1/2 cursor-grab rounded-full border-2 border-blue-600 bg-white"
         style={{ top: -26 }}
-        title="Drag to rotate (15° steps; hold Shift to turn freely)"
+        title="Drag to rotate all the way round (hold Shift for 15° steps)"
         onPointerDown={(e) => { if (e.button !== 0) return; e.stopPropagation(); snapshot(); active.current = true; (e.currentTarget as Element).setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => {
           if (!active.current) return;
@@ -914,7 +921,7 @@ function DeviceRotateHandle({ id }: { id: string }) {
   );
 }
 
-/** Drag to turn the shape about its centre: in 15° steps, or to the whole degree with Shift. */
+/** Drag to turn the shape about its centre, smoothly all the way round; in 15° steps with Shift. */
 function RotateHandle({ id, center }: { id: string; center: React.RefObject<HTMLDivElement | null> }) {
   const update = useDiagram((s) => s.updateNodeData);
   const snapshot = useDiagram((s) => s.snapshot);
@@ -932,7 +939,7 @@ function RotateHandle({ id, center }: { id: string; center: React.RefObject<HTML
       <span
         className="nc-ui nodrag nopan absolute left-1/2 h-3 w-3 -translate-x-1/2 cursor-grab rounded-full border-2 border-blue-600 bg-white"
         style={{ top: -28 }}
-        title="Drag to rotate (15° steps; hold Shift to turn freely)"
+        title="Drag to rotate all the way round (hold Shift for 15° steps)"
         onPointerDown={(e) => { if (e.button !== 0) return; e.stopPropagation(); snapshot(); active.current = true; (e.currentTarget as Element).setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => { if (active.current) update(id, { rotation: angleAt(e) }); }}
         onPointerUp={() => { active.current = false; }}

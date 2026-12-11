@@ -11,7 +11,7 @@ export const WALL_SNAP = 30;
  * new box and rotation, or null when no wall is near. Windows lie along the wall, as thick as it is; doors sit with
  * their opening on the wall line, swinging into the side they were dropped on.
  */
-export function snapIntoWall(kind: 'door' | 'window', box: Box, walls: MeasureNode[]): { box: Box; rotation: number; thickness: number } | null {
+export function snapIntoWall(kind: 'door' | 'window', box: Box, walls: MeasureNode[], double = false): { box: Box; rotation: number; thickness: number } | null {
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
   let best: { wall: MeasureNode; d: number; dc: number; horiz: boolean } | null = null;
   for (const w of walls) {
@@ -26,7 +26,7 @@ export function snapIntoWall(kind: 'door' | 'window', box: Box, walls: MeasureNo
     const dc = horiz ? Math.abs(cy - y0) : Math.abs(cx - x0);
     if (d <= WALL_SNAP && (!best || d < best.d || (d === best.d && dc < best.dc))) best = { wall: w, d, dc, horiz };
   }
-  if (!best) return angledSnap(kind, box, walls);
+  if (!best) return angledSnap(kind, box, walls, double);
   const w = best.wall;
   const t = w.data.thickness ?? 8;
   const len = Math.max(box.w, box.h);
@@ -41,21 +41,23 @@ export function snapIntoWall(kind: 'door' | 'window', box: Box, walls: MeasureNo
     const y = clamp(cy - len / 2, y0, Math.max(y0, y1 - len));
     return { box: { x: Math.round(x0 - t / 2), y: Math.round(y), w: t, h: len }, rotation: 0, thickness: t };
   }
-  // Door: a square box with the opening along its bottom edge at rotation 0 (left edge at 90, top at 180, right at 270).
-  const size = Math.max(box.w, box.h);
+  // Door: a box with the opening along its bottom edge at rotation 0 (left edge at 90, top at 180, right at 270);
+  // square, or twice as wide as deep for a double door. Its box is the unturned one, about the same centre.
+  const along = Math.max(box.w, box.h), depth = double ? along / 2 : along;
   if (best.horiz) {
-    const x = Math.round(clamp(cx - size / 2, x0, Math.max(x0, x1 - size)));
-    return cy <= y0 ? { box: { x, y: Math.round(y0 - size), w: size, h: size }, rotation: 0, thickness: t } : { box: { x, y: Math.round(y0), w: size, h: size }, rotation: 180, thickness: t };
+    const x = Math.round(clamp(cx - along / 2, x0, Math.max(x0, x1 - along)));
+    return cy <= y0 ? { box: { x, y: Math.round(y0 - depth), w: along, h: depth }, rotation: 0, thickness: t } : { box: { x, y: Math.round(y0), w: along, h: depth }, rotation: 180, thickness: t };
   }
-  const y = Math.round(clamp(cy - size / 2, y0, Math.max(y0, y1 - size)));
-  return cx >= x0 ? { box: { x: Math.round(x0), y, w: size, h: size }, rotation: 90, thickness: t } : { box: { x: Math.round(x0 - size), y, w: size, h: size }, rotation: 270, thickness: t };
+  const yc = clamp(cy - along / 2, y0, Math.max(y0, y1 - along)) + along / 2;
+  const xc = cx >= x0 ? x0 + depth / 2 : x0 - depth / 2;
+  return { box: { x: Math.round(xc - along / 2), y: Math.round(yc - depth / 2), w: along, h: depth }, rotation: cx >= x0 ? 90 : 270, thickness: t };
 }
 
 /**
  * snapIntoWall for walls at an angle: the item turned to the wall's angle and set on its line (a window along it, a
  * door with its opening on it, swinging into the side it was dropped on). Straight walls are handled above.
  */
-function angledSnap(kind: 'door' | 'window', box: Box, walls: MeasureNode[]): { box: Box; rotation: number; thickness: number } | null {
+function angledSnap(kind: 'door' | 'window', box: Box, walls: MeasureNode[], double = false): { box: Box; rotation: number; thickness: number } | null {
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
   let best: { wall: MeasureNode; d: number; t: number; len: number; ux: number; uy: number } | null = null;
   for (const w of walls) {
@@ -86,8 +88,9 @@ function angledSnap(kind: 'door' | 'window', box: Box, walls: MeasureNode[]): { 
   const side = (cx - px) * nx + (cy - py) * ny;
   const rot = side > 0 ? (deg + 180) % 360 : deg;
   const k = side > 0 ? 1 : -1;
-  const ccx = px + nx * k * (size / 2), ccy = py + ny * k * (size / 2);
-  return { box: { x: Math.round(ccx - size / 2), y: Math.round(ccy - size / 2), w: size, h: size }, rotation: Math.round(rot), thickness: th };
+  const depth = double ? size / 2 : size;
+  const ccx = px + nx * k * (depth / 2), ccy = py + ny * k * (depth / 2);
+  return { box: { x: Math.round(ccx - size / 2), y: Math.round(ccy - depth / 2), w: size, h: depth }, rotation: Math.round(rot), thickness: th };
 }
 
 /** The four walls round a box (centre lines on its outline). */
@@ -114,7 +117,7 @@ export function itemsInWall(wall: MeasureNode, nodes: AppNode[]): string[] {
     const w = n.width ?? n.measured?.width ?? (typeof st.width === 'number' ? st.width : 0);
     const h = n.height ?? n.measured?.height ?? (typeof st.height === 'number' ? st.height : 0);
     if (!w || !h) continue;
-    const hit = snapIntoWall(n.data.kind, { x: n.position.x, y: n.position.y, w, h }, [wall]);
+    const hit = snapIntoWall(n.data.kind, { x: n.position.x, y: n.position.y, w, h }, [wall], !!n.data.double);
     const near = (a: number, b: number) => Math.abs(a - b) <= 1;
     if (hit && near(hit.box.x, n.position.x) && near(hit.box.y, n.position.y) && near(hit.box.w, w) && near(hit.box.h, h)
       && near(((hit.rotation - (n.data.rotation ?? 0)) % (n.data.kind === 'window' ? 180 : 360) + 360) % (n.data.kind === 'window' ? 180 : 360), 0)) out.push(n.id);

@@ -153,7 +153,7 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
     for (const it of items) {
       // Doors and windows RackDraw saved come back as doors and windows (their extra lines are drawn by them).
       const own = it.data[RD_SHAPE];
-      if (own === 'doorway' || own === 'window-glass' || own === 'redundancy' || own === 'camera-view' || own === 'fixture-part') continue;
+      if (own === 'doorway' || own === 'window-glass' || own === 'redundancy' || own === 'camera-view' || own === 'fixture-part' || own === 'door-part') continue;
       if (own === 'fixture') {
         // A stair, cubicle, desk… RackDraw saved: the fixture again, at its angle (its outlines are drawn by it).
         const rotation = Number(it.data.Rotation) || 0;
@@ -164,6 +164,21 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
             kind: 'fixture', fixture: fixtureDef(it.data.Fixture)?.kind ?? 'stairs', text: it.text ?? '', rotation,
             fill: '#ffffff', stroke: /^#[0-9a-f]{6}$/i.test(it.data.Color ?? '') ? it.data.Color : '#374151', textColor: it.textColor ?? '#111827', fontSize: Math.max(8, Math.min(48, Math.round(it.fontPx || 12))), lineWidth: 1.5,
             layer: layerId(vp, it.layers),
+          },
+        } as AppNode);
+        summary.shapes++;
+        continue;
+      }
+      if (own === 'door' && it.data.Double === '1') {
+        // A double door RackDraw saved: its tagged box, at its angle (the leaves are drawn by it).
+        const rotation = Number(it.data.Rotation) || 0;
+        const box = unturnBox({ x: it.x, y: it.y, w: it.w, h: it.h }, rotation, Number(it.data.Aspect) || 0.5);
+        const open = it.data.Open != null && Number(it.data.Open) < 100 ? Math.max(0, Number(it.data.Open) || 0) : undefined;
+        nodes.push({
+          id: `s-${uid()}`, type: 'shape', position: { x: box.x, y: box.y }, width: Math.max(4, box.w), height: Math.max(4, box.h),
+          data: {
+            kind: 'door', double: true, text: '', rotation, wallGap: Number(it.data['Wall gap']) || undefined, doorOpen: open,
+            fill: 'transparent', stroke: /^#[0-9a-f]{6}$/i.test(it.data.Color ?? '') ? it.data.Color : '#374151', textColor: '#111827', fontSize: 14, layer: layerId(vp, it.layers),
           },
         } as AppNode);
         summary.shapes++;

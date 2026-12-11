@@ -144,7 +144,9 @@ interface DiagramState {
   /** Space Shapes (Visio): puts exactly `gap` px between neighbouring selected items, left to right or top to bottom. */
   spaceSelected: (axis: 'h' | 'v', gap: number) => void;
   addNote: (position: { x: number; y: number }) => void;
-  addShape: (kind: ShapeKind, position: { x: number; y: number }) => void;
+  addShape: (kind: ShapeKind, position: { x: number; y: number }, opts?: { double?: boolean }) => void;
+  /** Makes a door a double door (twice as wide, same leaf length) or a single one again, about its middle. */
+  setDoubleDoor: (id: string, on: boolean) => void;
   /** Adds a floor-plan fixture (stairs, cubicles, desks…) centred at `position`, true to the page's drawing scale. */
   addFixture: (kind: FixtureKind, position: { x: number; y: number }) => void;
   /** Adds a dimension line (or a floor-plan wall) starting at `position`. */
@@ -1121,12 +1123,26 @@ export const useDiagram = create<DiagramState>()(
             return { ...e, source: e.target, target: e.source, sourceHandle: e.targetHandle, targetHandle: e.sourceHandle, data: { ...d, arrows, labelAt: d.labelAt !== undefined ? 1 - d.labelAt : undefined } };
           }) });
         },
+        setDoubleDoor: (id, on) => {
+          const pg = page();
+          const n = pg.nodes.find((x) => x.id === id);
+          if (n?.type !== 'shape' || n.data.kind !== 'door' || n.data.locked || !!n.data.double === on) return;
+          get().snapshot();
+          const m = nodeSize(n);
+          const w0 = n.width ?? m.w, h0 = n.height ?? m.h;
+          // The leaf keeps its length; the door widens (or narrows) about its middle, so it stays in its wall.
+          const leaf = n.data.double ? Math.min(w0 / 2, h0) : Math.min(w0, h0);
+          const w = on ? leaf * 2 : leaf, cx = n.position.x + w0 / 2, cy = n.position.y + h0 / 2;
+          commit({ nodes: pg.nodes.map((x) => (x.id === id && x.type === 'shape'
+            ? { ...x, position: { x: cx - w / 2, y: cy - leaf / 2 }, width: w, height: leaf, style: { ...x.style, width: w, height: leaf }, data: { ...x.data, double: on || undefined, flip: on ? undefined : x.data.flip } }
+            : x)) });
+        },
         snapDoorWindow: (id) => {
           const pg = page();
           const n = pg.nodes.find((x) => x.id === id);
           if (n?.type !== 'shape' || (n.data.kind !== 'door' && n.data.kind !== 'window') || n.data.locked) return false;
           const m = nodeSize(n);
-          const hit = snapIntoWall(n.data.kind, { x: n.position.x, y: n.position.y, w: n.width ?? m.w, h: n.height ?? m.h }, pg.nodes.filter(isWall));
+          const hit = snapIntoWall(n.data.kind, { x: n.position.x, y: n.position.y, w: n.width ?? m.w, h: n.height ?? m.h }, pg.nodes.filter(isWall), !!n.data.double);
           if (!hit) {
             // Moved off its wall: no doorway to cut any more.
             if (n.data.wallGap) commit({ nodes: pg.nodes.map((x) => (x.id === id && x.type === 'shape' ? { ...x, data: { ...x.data, wallGap: undefined } } : x)) });
@@ -1420,10 +1436,11 @@ export const useDiagram = create<DiagramState>()(
           commit({ nodes: [...page().nodes, node] });
         },
 
-        addShape: (kind, position) => {
+        addShape: (kind, position, opts) => {
           get().snapshot();
+          const double = kind === 'door' && !!opts?.double;
           const size = kind === 'text' ? { width: 180, height: 40 } : kind === 'arrow' ? { width: 140, height: 50 } : kind === 'diamond' ? { width: 140, height: 100 }
-            : kind === 'door' ? { width: 80, height: 80 } : kind === 'window' ? { width: 120, height: 14 } : { width: 160, height: 80 };
+            : kind === 'door' ? (double ? { width: 160, height: 80 } : { width: 80, height: 80 }) : kind === 'window' ? { width: 120, height: 14 } : { width: 160, height: 80 };
           const plan = kind === 'door' || kind === 'window';
           const node: AppNode = {
             id: `s-${uid()}`,
@@ -1438,6 +1455,7 @@ export const useDiagram = create<DiagramState>()(
               textColor: theme()?.text ?? '#111827',
               fontSize: kind === 'text' ? 18 : 14,
               rotation: 0,
+              ...(double ? { double: true } : {}),
               layer: activeLayer(cur()),
             },
           };

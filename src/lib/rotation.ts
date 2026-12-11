@@ -1,8 +1,8 @@
 /** Geometry for turned devices: the box a w×h drawing needs when turned by `deg` degrees. */
 
-/** A dragged rotation angle: in 15° steps, or to the whole degree when `free` (Shift held). Always 0–359. */
-export function snapAngle(deg: number, free: boolean): number {
-  const a = free ? Math.round(deg) : Math.round(deg / 15) * 15;
+/** A dragged rotation angle: smooth (to the whole degree), or in 15° steps when `snap` (Shift held). Always 0–359. */
+export function snapAngle(deg: number, snap: boolean): number {
+  const a = snap ? Math.round(deg / 15) * 15 : Math.round(deg);
   return ((a % 360) + 360) % 360;
 }
 

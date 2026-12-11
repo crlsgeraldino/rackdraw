@@ -302,6 +302,33 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
             const turn = (p: VPt): VPt => (rot === 90 ? { x: 1 - p.y, y: p.x } : rot === 180 ? { x: 1 - p.x, y: 1 - p.y } : rot === 270 ? { x: p.y, y: 1 - p.x } : p);
             pts = pts.map(turn);
             front.push({ kind: 'polygon', box: bb, points: pts, ...style, text });
+          } else if (d.kind === 'door' && d.double) {
+            // Double door: two leaves meeting in the middle, each with its swing (lines turned here), the doorway across
+            // the whole width, then a box tagged so RackDraw opens it again as a double door at its angle.
+            const r = Math.min(bb.w / 2, bb.h);
+            const open = Math.max(0, Math.min(100, d.doorOpen ?? 100));
+            const th = (open / 100) * (Math.PI / 2);
+            const at = (a: number): VPt => ({ x: (Math.cos(a) * r) / bb.w, y: 1 - (Math.sin(a) * r) / bb.h });
+            const left: VPt[] = [{ x: 0, y: 1 }, at(th)];
+            for (let k = 1; k <= 12; k++) left.push(at(th * (1 - k / 12)));
+            const turn = (p: VPt): VPt => { const [x, y] = turnPoint([p.x * bb.w, p.y * bb.h], bb.w, bb.h, rot); return { x: bb.x + x, y: bb.y + y }; };
+            const ink = d.stroke === 'transparent' ? '#374151' : d.stroke;
+            if (d.wallGap) {
+              const t2 = d.wallGap / 2 / b.h;
+              const corners = [{ x: 0, y: 1 - t2 }, { x: 1, y: 1 - t2 }, { x: 1, y: 1 + t2 }, { x: 0, y: 1 + t2 }].map(turn);
+              const gx = Math.min(...corners.map((p) => p.x)), gy = Math.min(...corners.map((p) => p.y));
+              const gw = Math.max(...corners.map((p) => p.x)) - gx, gh = Math.max(...corners.map((p) => p.y)) - gy;
+              const gap = { name: 'Doorway', fill: project.display?.pageColor ?? '#FFFFFF', line: null, data: [[RD_SHAPE, 'doorway']] as [string, string][] };
+              if (rot % 90 === 0) front.push({ kind: 'rect', box: { x: gx, y: gy, w: gw, h: gh }, ...gap });
+              else front.push({ kind: 'polygon', box: { x: gx, y: gy, w: gw, h: gh }, points: corners.map((p) => ({ x: gw ? (p.x - gx) / gw : 0, y: gh ? (p.y - gy) / gh : 0 })), ...gap });
+            }
+            for (const leaf of [left, left.map((p) => ({ x: 1 - p.x, y: p.y }))]) {
+              front.push({ kind: 'line', name: 'Door leaf', points: leaf.map(turn), line: ink, lineWeightPt: 1.5, data: [[RD_SHAPE, 'door-part']] });
+            }
+            const doorData: [string, string][] = [[RD_SHAPE, 'door'], ['Double', '1'], ['Rotation', String(rot)], ['Aspect', String(Math.round((b.h / Math.max(1, b.w)) * 10000) / 10000)], ['Color', ink]];
+            if (d.wallGap) doorData.push(['Wall gap', String(d.wallGap)]);
+            if (open < 100) doorData.push(['Open', String(open)]);
+            front.push({ kind: 'rect', name: 'Double door', box: bb, fill: null, line: null, angle: rot ? (-rot * Math.PI) / 180 : undefined, data: doorData });
           } else if (d.kind === 'door') {
             // Leaf and swing as one line (arc sampled), in the shape's own rotation and swing.
             const r = Math.min(bb.w, bb.h);

@@ -423,7 +423,9 @@ function DeviceProps({ node }: { node: DeviceNode }) {
               <button key={a} className={`rounded border px-1.5 py-0.5 text-xs ${Math.round(d.rotation ?? 0) === a ? 'border-blue-400 bg-blue-50' : 'border-gray-300 hover:bg-gray-50'}`} onClick={() => { useDiagram.getState().snapshot(); useDiagram.getState().setDeviceRotation(node.id, a); }}>{a}°</button>
             ))}
           </div>
-          <span className="text-[10px] text-gray-400">Or drag the round handle above the selected device (15° steps; Shift turns freely).</span>
+          <input type="range" min={0} max={359} step={1} className="mt-1 w-full" aria-label="Turn (slider)" value={Math.round(d.rotation ?? 0)}
+            onPointerDown={armSnapshot} onKeyDown={armSnapshot} onChange={(e) => useDiagram.getState().setDeviceRotation(node.id, Number(e.target.value))} />
+          <span className="text-[10px] text-gray-400">Or drag the round handle above the selected device all the way round (hold Shift for 15° steps).</span>
         </div>
       </Section>
     </>
@@ -1073,7 +1075,8 @@ function ShapeProps({ node }: { node: ShapeNode }) {
       )}
       {d.kind === 'door' && (
         <div className="mb-2">
-          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={!!d.flip} onChange={(e) => set({ flip: e.target.checked || undefined })} /> Swing the other way</label>
+          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={!!d.double} onChange={(e) => useDiagram.getState().setDoubleDoor(node.id, e.target.checked)} /> Double door</label>
+          {!d.double && <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={!!d.flip} onChange={(e) => set({ flip: e.target.checked || undefined })} /> Swing the other way</label>}
         </div>
       )}
       {d.kind === 'door' && (
@@ -1097,7 +1100,9 @@ function ShapeProps({ node }: { node: ShapeNode }) {
               <button key={a} className={`rounded border px-1.5 py-0.5 text-xs ${Math.round(d.rotation ?? 0) === a ? 'border-blue-400 bg-blue-50' : 'border-gray-300 hover:bg-gray-50'}`} onClick={() => set({ rotation: a })}>{a}°</button>
             ))}
           </div>
-          <span className="text-[10px] text-gray-400">Or drag the round handle above the selected shape (15° steps; Shift turns freely).</span>
+          <input type="range" min={0} max={359} step={1} className="mt-1 w-full" aria-label="Turn (slider)" value={Math.round(d.rotation ?? 0)}
+            onPointerDown={armSnapshot} onKeyDown={armSnapshot} onChange={(e) => set({ rotation: Number(e.target.value) })} />
+          <span className="text-[10px] text-gray-400">Or drag the round handle above the selected shape all the way round (hold Shift for 15° steps).</span>
         </div>
       )}
       <LayerSelect value={d.layer} onChange={(layer) => set({ layer })} />
