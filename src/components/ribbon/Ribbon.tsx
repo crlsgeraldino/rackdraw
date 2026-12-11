@@ -68,6 +68,7 @@ import { describeStep, type HistoryState } from '@/lib/history';
 import { setPref, usePref } from '@/lib/prefs';
 import { printProject, type PrintOptions } from '@/lib/print';
 import { activePage, allNodes } from '@/lib/project';
+import { FIXTURE_GROUPS, FIXTURES } from '@/lib/fixtures';
 import { realLength, SCALE_PRESETS, SET_SCALE_EVENT, sizeAtScale } from '@/lib/units';
 import type { AppNode, CableColorBy, CalloutStyle, DeviceColorBy, LinePattern, Page, Project, ShapeKind, ShapeNode, ZoneNode, ZoneStyle } from '@/lib/types';
 import { allLinks, dashFor, FRAME_COLOR } from '@/lib/types';
@@ -1312,6 +1313,24 @@ function InsertTab() {
         <Column>
           <Small icon="grid" label="Window" onClick={() => shape('window')} />
         </Column>
+        <div className="flex items-start pt-1">
+          <Drop width={340} trigger={(open) => <Big icon="floorplan" label="Furniture" onClick={open} title="Doors, stairs, cubicles, furniture, equipment, restrooms and the break room, drawn true to the page's scale (also in the Shapes window)" />}>
+            {(close) => (
+              <div className="max-h-[70vh] overflow-y-auto py-1">
+                {FIXTURE_GROUPS.map((g) => (
+                  <div key={g.group} className="pb-1">
+                    <div className="px-3 pt-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{g.title}</div>
+                    <div className="grid grid-cols-2">
+                      {FIXTURES.filter((f) => f.group === g.group).map((f) => (
+                        <button key={f.kind} className="px-3 py-0.5 text-left text-xs hover:bg-blue-50" title={f.title} onClick={() => { s.addFixture(f.kind, center()); close(); }}>{f.label}</button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Drop>
+        </div>
         <Column>
           <Small icon="dimension" label="Wall Lengths" onClick={() => { const pg = activePage(useDiagram.getState().projects[useDiagram.getState().currentId]); const walls = pg.nodes.filter((n) => n.type === 'measure' && n.data.variant === 'wall'); const pick = walls.some((w) => w.selected) ? walls.filter((w) => w.selected) : walls; const on = !pick.every((w) => w.type === 'measure' && w.data.showLength); if (!s.setWallLengths(on)) notify('There are no walls on this page yet.'); else if (!pg.scale) notify('Wall lengths show once the page has a drawing scale (Design → Drawing Scale).'); }} title="Show or hide the real length beside the selected walls (or every wall on the page)" />
           <Small icon="zone" label="Convert to Walls" onClick={() => { if (!s.convertToWalls()) notify('Select the rooms (zones) or rectangles to turn into walls first.'); }} title="Walls round the selected zones and rectangles (rectangles are replaced; zones stay as rooms), like Visio's Convert to Walls" />

@@ -161,7 +161,7 @@ export async function importVsdx(file: File): Promise<VsdxImport> {
         nodes.push({
           id: `s-${uid()}`, type: 'shape', position: { x: box.x, y: box.y }, width: Math.max(4, box.w), height: Math.max(4, box.h),
           data: {
-            kind: 'fixture', fixture: fixtureDef(it.data.Fixture)?.kind ?? 'stairs', text: it.text ?? '', rotation,
+            kind: 'fixture', fixture: fixtureDef(it.data.Fixture)?.kind ?? 'stairs', text: it.text ?? '', rotation, wallGap: Number(it.data['Wall gap']) || undefined,
             fill: '#ffffff', stroke: /^#[0-9a-f]{6}$/i.test(it.data.Color ?? '') ? it.data.Color : '#374151', textColor: it.textColor ?? '#111827', fontSize: Math.max(8, Math.min(48, Math.round(it.fontPx || 12))), lineWidth: 1.5,
             layer: layerId(vp, it.layers),
           },

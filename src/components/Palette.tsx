@@ -1,6 +1,6 @@
 'use client';
 
-import { FIXTURES, fixtureDef, fixtureParts, type FixtureKind } from '@/lib/fixtures';
+import { FIXTURE_GROUPS, FIXTURES, fixtureDef, fixtureParts, type FixtureDef, type FixtureKind } from '@/lib/fixtures';
 import { ask, notify } from '@/components/MessageHost';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { readStencilLibrary, saveStencilLibrary } from '@/lib/export';
@@ -166,6 +166,20 @@ export function Palette() {
         .filter((x) => x.stencils.length && !net),
     [libraries, term, net],
   );
+  // Floor-plan fixtures by Shapes window heading, narrowed by the search box (label, description or heading).
+  const fixturesFor = (group: FixtureDef['group']) => {
+    const heading = FIXTURE_GROUPS.find((g) => g.group === group)?.title.toLowerCase() ?? '';
+    return FIXTURES.filter((f) => f.group === group && (!term || `${f.label} ${f.title} ${heading}`.toLowerCase().includes(term)));
+  };
+  const fixtureTile = (f: FixtureDef) => {
+    const id = `__fixture:${f.kind}`;
+    return (
+      <div key={id} draggable onDragStart={(e) => drag(e, id)} {...insertable(id, f.label)} className="flex cursor-grab flex-col items-center gap-0.5 rounded border border-gray-200 p-1 text-center text-[10px] leading-tight text-gray-600 hover:bg-gray-50" title={`${f.title} (${f.ft[0]} × ${f.ft[1]} ft; true to the page's scale)`}>
+        <FixtureIcon kind={f.kind} />
+        {f.label}
+      </div>
+    );
+  };
   const groups = useMemo(() => {
     const list = STENCILS.filter((s) => (!term || searchText(s).includes(term)) && (!net || s.networks?.includes(net)));
     return STENCIL_CATEGORIES.map((c) => ({ c, items: list.filter((s) => s.category === c) })).filter((g) => g.items.length);
@@ -393,7 +407,8 @@ export function Palette() {
             </div>
           </div>
         </StencilBar>
-        <StencilBar title="Floor Plan" open={!isCollapsed('builtin:FloorPlan')} onToggle={(o) => setFolderOpen('builtin:FloorPlan', o)}>
+        {(!term || 'floor plan wall door window'.includes(term) || fixturesFor('Walls').length > 0) && (
+        <StencilBar title="Walls, Doors and Windows" open={!!term || !isCollapsed('builtin:FloorPlan')} onToggle={(o) => setFolderOpen('builtin:FloorPlan', o)}>
           <div className="grid grid-cols-3 gap-1">
             {[
               { id: '__wall', label: 'Wall', title: 'Drag onto the page, then drag its ends', icon: <path d="M3 11h28" stroke="#4b5563" strokeWidth="5" /> },
@@ -401,23 +416,25 @@ export function Palette() {
               { id: '__door:right', label: 'Right door', title: 'Door hinged on the right (as drawn), with its swing', icon: <><path d="M24 19V5" stroke="#374151" strokeWidth="2.5" /><path d="M24 5A14 14 0 0 0 10 19" stroke="#374151" fill="none" /><path d="M10 19h14" stroke="#374151" strokeDasharray="2 2" /></> },
               { id: '__door:double', label: 'Double door', title: 'Double door: two leaves meeting in the middle', icon: <><path d="M3 19V7M31 19V7" stroke="#374151" strokeWidth="2.5" /><path d="M3 7A14 12 0 0 1 17 19M31 7A14 12 0 0 0 17 19" stroke="#374151" fill="none" /><path d="M3 19h28" stroke="#374151" strokeDasharray="2 2" /></> },
               { id: '__shape:window', label: 'Window', title: 'Window frame; stretch it along a wall', icon: <><rect x="3" y="8" width="28" height="6" fill="#fff" stroke="#374151" /><path d="M3 11h28" stroke="#374151" /></> },
-            ].map((s) => (
+            ].filter((s) => !term || `${s.label} ${s.title}`.toLowerCase().includes(term) || 'floor plan'.includes(term)).map((s) => (
               <div key={s.id} draggable onDragStart={(e) => drag(e, s.id)} {...insertable(s.id, s.label)} className="flex cursor-grab flex-col items-center gap-0.5 rounded border border-gray-200 p-1 text-[10px] text-gray-600 hover:bg-gray-50" title={s.title}>
                 <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden>{s.icon}</svg>
                 {s.label}
               </div>
             ))}
-            {FIXTURES.map((f) => {
-              const id = `__fixture:${f.kind}`;
-              return (
-                <div key={id} draggable onDragStart={(e) => drag(e, id)} {...insertable(id, f.label)} className="flex cursor-grab flex-col items-center gap-0.5 rounded border border-gray-200 p-1 text-[10px] text-gray-600 hover:bg-gray-50" title={`${f.title} (${f.ft[0]} × ${f.ft[1]} ft; true to the page's scale)`}>
-                  <FixtureIcon kind={f.kind} />
-                  {f.label}
-                </div>
-              );
-            })}
+            {fixturesFor('Walls').map(fixtureTile)}
           </div>
         </StencilBar>
+        )}
+        {FIXTURE_GROUPS.filter((g) => g.group !== 'Walls').map(({ group, title }) => {
+          const items = fixturesFor(group);
+          if (!items.length) return null;
+          return (
+            <StencilBar key={group} title={title} count={items.length} open={!!term || !isCollapsed(`builtin:fixtures:${group}`)} onToggle={(o) => setFolderOpen(`builtin:fixtures:${group}`, o)}>
+              <div className="grid grid-cols-3 gap-1">{items.map(fixtureTile)}</div>
+            </StencilBar>
+          );
+        })}
       </div>
       <p className="border-t border-gray-200 p-2 text-[10px] leading-snug text-gray-500">
         Drag a shape onto the canvas (or Tab to it and press Enter). Drag from one port to another to draw a cable.
@@ -445,18 +462,22 @@ export function Palette() {
 
 /** A fixture's drawing, fitted into a Shapes window tile. */
 function FixtureIcon({ kind }: { kind: FixtureKind }) {
-  const [fw, fh] = fixtureDef(kind)!.ft;
+  const def = fixtureDef(kind)!;
+  const [fw, fh] = def.ft;
   const k = Math.min(30 / fw, 20 / fh);
   const w = fw * k, h = fh * k;
+  const [g0, g1] = def.gap ?? [0, 1];
   return (
     <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden>
+      {/* Set into a wall: the wall either side, cut where it goes. */}
+      {def.wall && <path d={`M0 11H${(34 - w) / 2 + g0 * w}M${(34 - w) / 2 + g1 * w} 11H34`} stroke="#9ca3af" strokeWidth="3" />}
       <g transform={`translate(${(34 - w) / 2} ${(22 - h) / 2})`} strokeLinejoin="round">
         {fixtureParts(kind, w, h).map((p, i) => {
           const pts = p.pts.map(([x, y]) => `${x},${y}`).join(' ');
           const fill = p.fill === 'tint' ? '#e5e7eb' : p.fill === 'shape' ? '#fff' : 'none';
           return p.closed
-            ? <polygon key={i} points={pts} fill={fill} stroke="#374151" strokeWidth={0.7 * (p.weight ?? 1)} />
-            : <polyline key={i} points={pts} fill="none" stroke="#374151" strokeWidth={0.7 * (p.weight ?? 1)} />;
+            ? <polygon key={i} points={pts} fill={fill} stroke="#374151" strokeWidth={0.7 * (p.weight ?? 1)} strokeDasharray={p.dashed ? '2 1.5' : undefined} />
+            : <polyline key={i} points={pts} fill="none" stroke="#374151" strokeWidth={0.7 * (p.weight ?? 1)} strokeDasharray={p.dashed ? '2 1.5' : undefined} />;
         })}
       </g>
     </svg>

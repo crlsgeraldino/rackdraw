@@ -31,7 +31,7 @@ import { projectFromTemplate, templateFromProject, type Template } from '@/lib/t
 import { guideZoom, snapToGuides, SNAP_PX, useGuides } from '@/lib/guides';
 import { getPref, setPref } from '@/lib/prefs';
 import { PAGE_LINK } from '@/lib/links';
-import { isWall, itemsInWall, snapIntoWall, wallsAround } from '@/lib/floorplan';
+import { isWall, itemsInWall, snapIntoWall, wallItemKind, wallsAround } from '@/lib/floorplan';
 import { turnedView } from '@/lib/cameraView';
 import { intersectAll, subtractAll, unionAll, type Ring } from '@/lib/polybool';
 import { normDeg, turnedBox } from '@/lib/rotation';
@@ -1140,16 +1140,17 @@ export const useDiagram = create<DiagramState>()(
         snapDoorWindow: (id) => {
           const pg = page();
           const n = pg.nodes.find((x) => x.id === id);
-          if (n?.type !== 'shape' || (n.data.kind !== 'door' && n.data.kind !== 'window') || n.data.locked) return false;
+          const kind = n?.type === 'shape' ? wallItemKind(n.data) : null;
+          if (n?.type !== 'shape' || !kind || n.data.locked) return false;
           const m = nodeSize(n);
-          const hit = snapIntoWall(n.data.kind, { x: n.position.x, y: n.position.y, w: n.width ?? m.w, h: n.height ?? m.h }, pg.nodes.filter(isWall), !!n.data.double);
+          const hit = snapIntoWall(kind, { x: n.position.x, y: n.position.y, w: n.width ?? m.w, h: n.height ?? m.h }, pg.nodes.filter(isWall), !!n.data.double, n.data.rotation ?? 0);
           if (!hit) {
             // Moved off its wall: no doorway to cut any more.
             if (n.data.wallGap) commit({ nodes: pg.nodes.map((x) => (x.id === id && x.type === 'shape' ? { ...x, data: { ...x.data, wallGap: undefined } } : x)) });
             return false;
           }
           const { box, rotation } = hit;
-          const gap = n.data.kind === 'door' ? hit.thickness : undefined;
+          const gap = kind === 'window' ? undefined : hit.thickness;
           commit({ nodes: pg.nodes.map((x) => (x.id === id && x.type === 'shape' ? { ...x, position: { x: box.x, y: box.y }, width: box.w, height: box.h, style: { ...x.style, width: box.w, height: box.h }, data: { ...x.data, rotation, wallGap: gap } } : x)) });
           return true;
         },
@@ -1480,6 +1481,8 @@ export const useDiagram = create<DiagramState>()(
             },
           };
           commit({ nodes: [...page().nodes.map((n) => ({ ...n, selected: false })), { ...node, selected: true }] });
+          // Doors and openings set into a wall: dropped near one, they go into it.
+          if (def.wall) get().snapDoorWindow(node.id);
         },
         setPageWifi: (patch) => {
           const pg = page();

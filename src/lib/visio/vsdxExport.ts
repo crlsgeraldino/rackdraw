@@ -7,7 +7,7 @@ import { DEFAULT_SETUP, pageBounds, PX_PER_IN, sheetSize } from '../pageSetup';
 import { editableCopy } from '../shapeCopy';
 import { realLength } from '../units';
 import { turnedBox } from '../rotation';
-import { fixtureDef, fixtureParts, turnPoint } from '../fixtures';
+import { fixtureDef, fixtureParts, turnPoint, wallGapBox } from '../fixtures';
 import { expandFields } from '../headerFooter';
 import { allLinks, listLines, patternOf, type Crop, type TextLook } from '../types';
 import { resolveLink, safeMailto } from '../links';
@@ -370,20 +370,33 @@ export async function exportVsdx(project: Project, ctx: ExportContext): Promise<
           } else if (d.kind === 'fixture') {
             // Stairs, cubicles, desks…: their outlines (closed ones as shapes turned by Visio, lines turned here), then
             // the label on top, tagged so RackDraw opens the fixture again.
-            const k = fixtureDef(d.fixture)?.kind;
+            const def = fixtureDef(d.fixture);
+            const k = def?.kind;
             const lw = d.lineWidth ?? 1.5;
             const ink = d.stroke === 'transparent' ? '#374151' : d.stroke;
+            // Set into a wall: the part of the wall it replaces, cut out in the page colour (turned with it).
+            if (def?.wall && d.wallGap) {
+              const g = wallGapBox(def, b.w, b.h, d.wallGap);
+              const corners = ([[g.x, g.y], [g.x + g.w, g.y], [g.x + g.w, g.y + g.h], [g.x, g.y + g.h]] as [number, number][])
+                .map(([x, y]) => turnPoint([(x / b.w) * bb.w, (y / b.h) * bb.h], bb.w, bb.h, rot)).map(([x, y]) => ({ x: bb.x + x, y: bb.y + y }));
+              const gx = Math.min(...corners.map((p) => p.x)), gy = Math.min(...corners.map((p) => p.y));
+              const gw = Math.max(...corners.map((p) => p.x)) - gx, gh = Math.max(...corners.map((p) => p.y)) - gy;
+              const gap = { name: 'Doorway', fill: project.display?.pageColor ?? '#FFFFFF', line: null, data: [[RD_SHAPE, 'doorway']] as [string, string][] };
+              if (rot % 90 === 0) front.push({ kind: 'rect', box: { x: gx, y: gy, w: gw, h: gh }, ...gap });
+              else front.push({ kind: 'polygon', box: { x: gx, y: gy, w: gw, h: gh }, points: corners.map((p) => ({ x: gw ? (p.x - gx) / gw : 0, y: gh ? (p.y - gy) / gh : 0 })), ...gap });
+            }
             for (const part of k ? fixtureParts(k, b.w, b.h) : []) {
               const tag: [string, string][] = [[RD_SHAPE, 'fixture-part']];
               if (part.closed) {
                 front.push({ kind: 'polygon', name: 'Fixture part', box: bb, points: part.pts.map(([x, y]) => ({ x: x / b.w, y: y / b.h })),
-                  fill: part.fill === 'shape' ? style.fill : part.fill === 'tint' ? tintOf(ink) : null, line: ink, lineWeightPt: pt(lw * (part.weight ?? 1)), data: tag });
+                  fill: part.fill === 'shape' ? style.fill : part.fill === 'tint' ? tintOf(ink) : null, line: ink, lineWeightPt: pt(lw * (part.weight ?? 1)), dashed: part.dashed, data: tag });
               } else {
                 front.push({ kind: 'line', name: 'Fixture part', points: part.pts.map(([x, y]) => turnPoint([(x / b.w) * bb.w, (y / b.h) * bb.h], bb.w, bb.h, rot)).map(([x, y]) => ({ x: bb.x + x, y: bb.y + y })),
-                  line: ink, lineWeightPt: pt(lw * (part.weight ?? 1)), data: tag });
+                  line: ink, lineWeightPt: pt(lw * (part.weight ?? 1)), dashed: part.dashed, data: tag });
               }
             }
             const fixData: [string, string][] = [[RD_SHAPE, 'fixture'], ['Fixture', k ?? 'stairs'], ['Color', ink], ['Rotation', String(rot)], ['Aspect', String(Math.round((b.h / Math.max(1, b.w)) * 10000) / 10000)]];
+            if (def?.wall && d.wallGap) fixData.push(['Wall gap', String(d.wallGap)]);
             front.push({ kind: 'rect', name: fixtureDef(k)?.label ?? 'Fixture', box: bb, fill: null, line: null, text, data: fixData });
           } else if (d.kind === 'callout') {
             const cs = d.calloutStyle ?? 'box';
